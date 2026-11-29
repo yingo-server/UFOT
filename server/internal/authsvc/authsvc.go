@@ -598,10 +598,10 @@ func tokenHash(token string) string {
 // newID returns a random hex identifier of n bytes.
 func newID(n int) string {
 	b := make([]byte, n)
+	// crypto/rand 失败是致命级事件：绝不能回退到可预测的时间戳
+	// （challenge id / family id 可预测 = 登录流程可被劫持）。
 	if _, err := rand.Read(b); err != nil {
-		// crypto/rand failure is fatal-grade; fall back to a time-based id so
-		// we never emit an empty identifier (still unique enough to not collide).
-		return fmt.Sprintf("%d", time.Now().UnixNano())
+		panic("authsvc: crypto/rand failed: " + err.Error())
 	}
 	return hex.EncodeToString(b)
 }
@@ -609,16 +609,17 @@ func newID(n int) string {
 func newSecret(n int) string {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
-		return fmt.Sprintf("%d", time.Now().UnixNano())
+		panic("authsvc: crypto/rand failed: " + err.Error())
 	}
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
 // randomCode returns a 6 digit OTP (uniform, crypto/rand).
+// RNG 失败直接 panic：回退到固定 OTP 会让所有验证码可预测。
 func randomCode() string {
 	var b [4]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return devOTPCode
+		panic("authsvc: crypto/rand failed: " + err.Error())
 	}
 	n := (uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])) % 1000000
 	return fmt.Sprintf("%06d", n)

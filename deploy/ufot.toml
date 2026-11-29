@@ -27,13 +27,12 @@ metrics_listen = "127.0.0.1:9090"
 # 对外站点，用于生成绝对 URL、CORS 与 Cookie 域
 public_origin = "https://chat.example.com"
 
-# CORS 策略：allow_any（默认，独立前端）/ allow_list / off。
-# allow_any 时任意来源的浏览器客户端都能调用本服务（前端是独立程序，
-# 不由本服务托管，因此不存在本站页面被跨站滥用的路径）。
-cors_mode = "allow_any"
-# allow_list 模式下的额外来源（逗号分隔，public_origin 始终在内）
-cors_origins = ""
-# WS 握手是否放行任意 Origin（独立前端默认 true）
+# CORS 策略：allow_list（推荐，凭据可跨源携带）/ allow_any（凭据强制关闭）。
+# 独立托管前端必须列出确切来源；allow_any + 凭据等于任意站点可携带受害者
+# Cookie 读取 token（账号接管），服务端对 allow_any 不再发送 Allow-Credentials。
+cors_mode = "allow_list"
+cors_origins = "https://chat.example.com"
+# WS 握手：独立前端跨源时需要 true；同域部署改 false。
 allow_any_origin = true
 
 # access_token Cookie 的 SameSite 属性："lax"（默认，同站 UI）/

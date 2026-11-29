@@ -22,8 +22,11 @@ func TestCORSAllowAnyReflectsForeignOrigin(t *testing.T) {
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://client.example.com" {
 		t.Fatalf("Allow-Origin = %q, want the reflected origin", got)
 	}
-	if rec.Header().Get("Access-Control-Allow-Credentials") != "true" {
-		t.Fatalf("Allow-Credentials must be true for a credentialed client")
+	// allow_any 反射 Origin 但绝不携带凭据：反射 + Allow-Credentials=true
+	// 会让任意站点带着受害者 Cookie 读取 token（账号接管）。需要凭据的
+	// 部署必须用 allow_list，见 TestCORSAllowListCarriesCredentials。
+	if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+		t.Fatalf("allow_any must not emit Allow-Credentials, got %q", got)
 	}
 	if got := rec.Header().Get("Access-Control-Allow-Methods"); got == "" || got == "POST, OPTIONS" {
 		t.Fatalf("Allow-Methods = %q, want GET included (the discovery endpoint is GET)", got)

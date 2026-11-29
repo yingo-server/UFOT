@@ -93,13 +93,19 @@ func (p Policy) Allows(origin string) bool {
 
 // Apply writes the CORS headers for an allowed origin. It reports whether
 // the origin was allowed (and therefore answered).
+//
+// 安全红线：Allow-Origin 反射 + Allow-Credentials=true 的组合会让任意第三方
+// 页面携带受害者 Cookie 读取响应（token 泄露 → 账号接管）。因此
+// allow_any 模式强制不带凭据；需要凭据的部署必须用 allow_list。
 func (p Policy) Apply(w http.ResponseWriter, origin string) bool {
 	if !p.Allows(origin) {
 		return false
 	}
 	h := w.Header()
 	h.Set("Access-Control-Allow-Origin", origin)
-	h.Set("Access-Control-Allow-Credentials", "true")
+	if p.Mode == ModeAllowList {
+		h.Set("Access-Control-Allow-Credentials", "true")
+	}
 	h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 	h.Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 	h.Set("Access-Control-Max-Age", "600")

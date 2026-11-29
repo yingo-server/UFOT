@@ -302,7 +302,11 @@ function handleFrame(frame: {
     case Kind.MSG_DELIVERED: {
       const payload = frame.payload ?? {};
       const convId = frame.convId || Number(payload.conv_id ?? 0);
-      if (convId) msg.applyReceipt(convId, payload);
+      // 服务端下行是 {"receipts":[{msg_id,user_id,at,rtype}]}，不是平铺字段。
+      const receipts = Array.isArray(payload.receipts) ? payload.receipts : [];
+      for (const receipt of receipts) {
+        if (receipt && typeof receipt === 'object') msg.applyReceipt(convId, receipt as Record<string, unknown>);
+      }
       break;
     }
     case Kind.MSG_DELETE:
@@ -322,7 +326,10 @@ function handleFrame(frame: {
       const payload = frame.payload ?? {};
       const ok = Boolean(payload.ok);
       const errorText = typeof payload.error === 'string' ? payload.error : '';
-      const requestId = typeof payload.requestId === 'string' ? payload.requestId : frame.requestId;
+      // 请求配对只用 envelope 的 request_id：服务端 wire.DataResult 可能
+      // 不带 requestId 字段，payload 里的值是不同语义（或空串）时会配不上，
+      // 导致请求永远超时。envelope 是独一无二的真相源。
+      const requestId = frame.requestId;
       const bodyRaw = typeof payload.body === 'string' ? payload.body : '';
       let body: unknown;
       if (bodyRaw) {

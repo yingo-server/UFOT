@@ -27,7 +27,14 @@ export function ConversationList() {
   const replaceAll = useConvStore((s) => s.replaceAll);
   const loading = useConvStore((s) => s.loading);
   const pushToast = useUiStore((s) => s.pushToast);
-  const visible = useConvStore((s) => s.visible);
+  // 不调用 store 方法生成新数组（zustand v5 的 useSyncExternalStore 陷阱）：
+  // 直接订阅稳定的原始引用，本地 useMemo 派生。
+  const conversations = useConvStore((s) => s.conversations);
+  const order = useConvStore((s) => s.order);
+  const items = useMemo(
+    () => order.map((id) => conversations[id]).filter((c): c is NonNullable<typeof c> => Boolean(c)),
+    [order, conversations],
+  );
   const [manualId, setManualId] = useState('');
 
   const refresh = async () => {
@@ -52,7 +59,6 @@ export function ConversationList() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const items = visible();
   const pinned = useMemo(() => items.filter((c) => c.pinned), [items]);
   const others = useMemo(() => items.filter((c) => !c.pinned), [items]);
 
