@@ -76,7 +76,16 @@ type Router struct {
 
 // New 构造 router。
 func New(sess Session, lim *limit.Limiter, pol *policy.Policy, fwd *bridge.Forwarder, flags *featureflags.Flags, logger *log.Logger) *Router {
-	return &Router{sess: sess, lim: lim, pol: pol, fwd: fwd, flags: flags, logger: logger}
+	r := &Router{sess: sess, lim: lim, pol: pol, fwd: fwd, flags: flags, logger: logger}
+	// 被限流丢弃的帧此前完全不可见（静默丢帧表现为"客户端发了没回包"，
+	// 生产排查耗时数小时）。任何 Drop/Throttle 都必须留痕；OnDrop 仍可被
+	// 装配层覆盖为计数器/指标。
+	if logger != nil {
+		r.OnDrop = func(kind uint32, v limit.Verdict) {
+			logger.Warn("router: frame dropped by limiter", "kind", kinds.KindName(kind), "verdict", v.String())
+		}
+	}
+	return r
 }
 
 // UpEvent 是 router 的上行事件视图（acceptor 的 ws.FrameEvent 适配而来，
