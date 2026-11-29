@@ -11,6 +11,7 @@ package mailbox
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"hash/fnv"
 	"sync"
 
@@ -185,9 +186,15 @@ func (h *MailboxHub) Ack(ctx context.Context, uid, cursor int64) error {
 		u.mu.Unlock()
 		return nil // 幂等：乱序/重复 ACK 无害
 	}
+	// 先落盘再推进内存视图：持久化失败时内存 cursor 不得超前，
+	// 否则 Pump 会跳过未确认条目（消息丢失且无任何错误可见）。
+	if err := h.store.MarkAcked(ctx, uid, cursor); err != nil {
+		u.mu.Unlock()
+		return fmt.Errorf("mailbox: ack uid=%d cursor=%d: %w", uid, cursor, err)
+	}
 	u.cursor = cursor
 	u.mu.Unlock()
-	return h.store.MarkAcked(ctx, uid, cursor)
+	return nil
 }
 
 // Restore 从持久层重建某 uid 的 head/cursor 下界（重启路径，S-5：cursor 不回退）。

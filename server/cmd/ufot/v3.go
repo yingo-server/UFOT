@@ -41,9 +41,9 @@ type WireV3 struct {
 func NewWireV3(db *sql.DB, flagsFn func() map[string]any, planeCfg delivery.Config) *WireV3 {
 	store := mailbox.NewStore(db)
 	hub := mailbox.NewHub(store, flagsFn, mailbox.HubConfig{})
-	// AckFn 适配：plane 回调不带 error，持久化失败只留观测（cursor 仍单调）。
-	ackFn := delivery.AckFn(func(ctx context.Context, uid, cursor int64) {
-		_ = hub.Ack(ctx, uid, cursor)
+	// AckFn 把持久化错误传回 Plane：ACK 未落盘时不推进 credit/cursor。
+	ackFn := delivery.AckFn(func(ctx context.Context, uid, cursor int64) error {
+		return hub.Ack(ctx, uid, cursor)
 	})
 	plane := delivery.NewPlane(store, ackFn, planeCfg)
 

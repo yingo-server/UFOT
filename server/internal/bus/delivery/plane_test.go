@@ -131,7 +131,7 @@ func (s *fakeSender) seqs() []int64 {
 }
 
 func newTestPlane(rd MailReader, cfg Config) *Plane {
-	return NewPlane(rd, func(_ context.Context, uid, cursor int64) {}, cfg)
+	return NewPlane(rd, func(_ context.Context, uid, cursor int64) error { return nil }, cfg)
 }
 
 // ---- T-SV-2：credit 流控：credit=512 发 1000 条 → 488 条滞留 mailbox、0 丢弃；

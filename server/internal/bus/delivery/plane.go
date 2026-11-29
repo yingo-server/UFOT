@@ -48,7 +48,7 @@ type SendFn func(ctx context.Context, seq int64, envelope []byte) error
 
 // AckFn 是累积游标推进回调（kind 15 语义，§4.2）。cursor 单调；
 // 由组装层接到 MailboxHub.Ack（持久化 MarkAcked + 内存视图推进）。
-type AckFn func(ctx context.Context, uid, cursor int64)
+type AckFn func(ctx context.Context, uid, cursor int64) error
 
 // Config 是 credit 流控机制参数（数值属策略，来自 §6 flag）。
 type Config struct {
@@ -281,29 +281,35 @@ func (p *Plane) Pump(ctx context.Context, c *Conn) PumpResult {
 // OnAck 处理一批累积 ACK（kind 15，§3.2/§4.2）：cursor 单调推进（后退幂等忽略），
 // credit += n 并解除 PAUSED（如有余量）；cursor 前进时调用 AckFn（持久化在组装层）。
 func (p *Plane) OnAck(ctx context.Context, c *Conn, cursor int64, n int) error {
+	if cursor < 0 {
+		cursor = 0
+	}
+	if n < 0 {
+		n = 0
+	}
 	c.mu.Lock()
 	if cursor > c.cursor {
 		c.cursor = cursor
 	}
-	if n > 0 {
-		c.credit += n
+	// credit 归还量由客户端计数决定，但严格受 inflight（已发未确认）上限
+	// 约束：伪造 n 最多 credit=inflight、inflight=0，不能凭空放大。
+	grant := n
+	if grant > c.inflight {
+		grant = c.inflight
 	}
-	if c.inflight >= n && n > 0 {
-		c.inflight -= n
-	} else if n > 0 {
-		c.inflight = 0
-	}
+	c.credit += grant
+	c.inflight -= grant
 	if c.credit > 0 {
-		c.pausedAt = time.Time{} // 解除 PAUSED
+		c.pausedAt = time.Time{}
 	}
-	advanced := cursor > c.lastAcked
+	advanced := c.cursor > c.lastAcked
 	if advanced {
-		c.lastAcked = cursor
+		c.lastAcked = c.cursor
 	}
 	c.mu.Unlock()
 
 	if advanced && p.ack != nil {
-		p.ack(ctx, c.uid, cursor)
+		return p.ack(ctx, c.uid, c.cursor)
 	}
 	return nil
 }
