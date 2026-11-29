@@ -80,7 +80,7 @@ export function ConversationList() {
           <span className="uf-faint">{formatTime(time)}</span>
         </span>
         <span className="uf-conv__row">
-          <span className="uf-conv__preview truncate">{lastText || '还没有消息'}</span>
+          <span className="uf-conv__preview truncate">{lastText || t('msg.empty')}</span>
           {muted ? <Icon name="bell" size="sm" className="uf-faint" /> : null}
           {isPinned ? <Icon name="list" size="sm" className="uf-faint" /> : null}
           {unread > 0 ? <Badge count={unread} tone="blue" /> : null}

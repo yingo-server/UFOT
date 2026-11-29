@@ -1,6 +1,7 @@
 /** 会话详情：顶栏、消息流、输入区。 */
 
 import { useEffect, useRef, useState } from 'react';
+import { t } from '@/core/i18n/messages';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Icon } from '@/ui/primitives/Icon';
 import { Avatar, Button, EmptyState, IconButton, TextInput } from '@/ui/primitives/controls';
@@ -156,13 +157,13 @@ export function ChatPage() {
         onRetry={handleRetry}
       />
 
-      <Dialog open={editOpen} onClose={() => setEditOpen(false)} title="编辑消息"
-        actions={<><Button onClick={() => setEditOpen(false)}>取消</Button><Button variant="primary" onClick={submitEdit}>保存</Button></>}>
-        <TextInput value={editText} onChange={(e) => setEditText(e.target.value)} maxLength={2000} aria-label="消息内容" />
+      <Dialog open={editOpen} onClose={() => setEditOpen(false)} title={t('msg.editTitle')}
+        actions={<><Button onClick={() => setEditOpen(false)}>{t("common.cancel")}</Button><Button variant="primary" onClick={submitEdit}>{t("common.save")}</Button></>}>
+        <TextInput value={editText} onChange={(e) => setEditText(e.target.value)} maxLength={2000} aria-label={t("msg.contentAria")} />
       </Dialog>
 
-      <Dialog open={forwardOpen} onClose={() => setForwardOpen(false)} title="转发到"
-        actions={<><Button onClick={() => setForwardOpen(false)}>取消</Button><Button variant="primary" disabled={!forwardTarget} onClick={submitForward}>转发</Button></>}>
+      <Dialog open={forwardOpen} onClose={() => setForwardOpen(false)} title={t('msg.forwardTitle')}
+        actions={<><Button onClick={() => setForwardOpen(false)}>{t("common.cancel")}</Button><Button variant="primary" disabled={!forwardTarget} onClick={submitForward}>{t("msg.forward")}</Button></>}>
         <div className="uf-col" style={{ gap: 'var(--sp-2)' }}>
           {Object.values(useConvStore.getState().conversations)
             .filter((c) => c.convId !== convId)
@@ -215,7 +216,7 @@ export function ConversationInfoDialog({
               pushToast(conv?.pinned ? '已取消置顶' : '已置顶', 'info');
             }}
           >
-            {conv?.pinned ? '取消置顶' : '置顶'}
+            {conv?.pinned ? t('chat.unpin') : t('chat.pin')}
           </Button>
           <Button
             icon="bell"
@@ -224,7 +225,7 @@ export function ConversationInfoDialog({
               pushToast(conv?.muted ? '已取消静音' : '已静音', 'info');
             }}
           >
-            {conv?.muted ? '取消静音' : '静音'}
+            {conv?.muted ? t('chat.unmute') : t('chat.mute')}
           </Button>
         </div>
         {conv?.members?.length ? (
@@ -235,7 +236,7 @@ export function ConversationInfoDialog({
               <div key={member.userId} className="uf-row">
                 <Avatar name={`U${member.userId}`} size="sm" />
                 <span className="uf-grow">成员 {member.userId}</span>
-                <span className="uf-faint">{member.role === 1 ? '群主' : '成员'}</span>
+                <span className="uf-faint">{member.role === 1 ? t('chat.roleOwner') : t('chat.roleMember')}</span>
               </div>
             ))}
           </>

@@ -1,6 +1,7 @@
 /** 消息流：按天分组、气泡、媒体预览、状态标记、消息操作。 */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { t } from '@/core/i18n/messages';
 import { Icon } from '@/ui/primitives/Icon';
 import { IconButton } from '@/ui/primitives/controls';
 import { useReplyStore } from './replyStore';
@@ -108,7 +109,7 @@ export function MessageList({
               <div className={`uf-bubble ${mine ? 'uf-bubble--mine' : ''} ${message.tombstone ? 'uf-bubble--tomb' : ''}`}>
                 {reply ? (
                   <div className="uf-quote">
-                    <span className="uf-quote__text truncate">{reply.text || '[图片]'}</span>
+                    <span className="uf-quote__text truncate">{reply.text || t('common.imagePlaceholder')}</span>
                   </div>
                 ) : null}
 

@@ -1,6 +1,7 @@
 /** 输入区：文本、附件上传、发送、输入中上报、回复引用。 */
 
 import { useEffect, useRef, useState } from 'react';
+import { t } from '@/core/i18n/messages';
 import { Icon } from '@/ui/primitives/Icon';
 import { IconButton, Spinner } from '@/ui/primitives/controls';
 import { useMsgStore, nextLocalId } from '@/core/store/msg';
@@ -100,7 +101,7 @@ export function Composer({ convId }: { convId: number }) {
       {replyTo ? (
         <div className="uf-composer__reply">
           <Icon name="reply" size="sm" />
-          <span className="truncate uf-grow">{replyTo.text || '[图片]'}</span>
+          <span className="truncate uf-grow">{replyTo.text || t('common.imagePlaceholder')}</span>
           <IconButton icon="close" label="取消回复" size="sm" onClick={() => setReplyTo(null)} />
         </div>
       ) : null}

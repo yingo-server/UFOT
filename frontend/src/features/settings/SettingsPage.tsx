@@ -9,7 +9,7 @@ import { useConnStore } from '@/core/store/bridge';
 import { env } from '@/core/config/env';
 import { request } from '@/core/net/http';
 import { requestUpdateProfile } from '@/core/store/bridge';
-import { getLang, setLang } from '@/core/i18n/messages';
+import { getLang, setLang, t } from '@/core/i18n/messages';
 
 function base64UrlToUint8Array(base64: string): Uint8Array {
   const padding = '='.repeat((4 - (base64.length % 4)) % 4);
@@ -100,12 +100,12 @@ export function SettingsPage() {
   return (
     <div className="uf-page">
       <header className="uf-topbar">
-        <span className="uf-topbar__title">我的</span>
+        <span className="uf-topbar__title">{t('settings.title')}</span>
       </header>
 
       <div className="uf-page__body">
         <section className="uf-card">
-          <h3 className="uf-card__title">账号</h3>
+          <h3 className="uf-card__title">{t('settings.card.account')}</h3>
           <div className="uf-row" style={{ marginBottom: 'var(--sp-3)' }}>
             <Icon name="user" />
             <span className="uf-grow truncate">
@@ -118,7 +118,7 @@ export function SettingsPage() {
         </section>
 
         <section className="uf-card">
-          <h3 className="uf-card__title">昵称</h3>
+          <h3 className="uf-card__title">{t('settings.card.nickname')}</h3>
           <Field label="显示昵称" hint="最多 32 个字符，保存后对方可见">
             {(id) => (
               <TextInput
@@ -135,7 +135,7 @@ export function SettingsPage() {
         </section>
 
         <section className="uf-card">
-          <h3 className="uf-card__title">安全</h3>
+          <h3 className="uf-card__title">{t('settings.card.security')}</h3>
           <Field label="新密码" hint="至少 10 个字符">
             {(id) => (
               <TextInput
@@ -153,7 +153,7 @@ export function SettingsPage() {
         </section>
 
         <section className="uf-card">
-          <h3 className="uf-card__title">外观</h3>
+          <h3 className="uf-card__title">{t('settings.card.appearance')}</h3>
           <div className="uf-row">
             <Button
               variant={getLang() === 'zh' ? 'primary' : 'default'}
@@ -194,11 +194,11 @@ export function SettingsPage() {
         </section>
 
         <section className="uf-card">
-          <h3 className="uf-card__title">通知</h3>
+          <h3 className="uf-card__title">{t('settings.card.notifications')}</h3>
           <div className="uf-row">
             <Icon name="bell" />
-            <span className="uf-grow">Web Push 通知</span>
-            <Button onClick={() => void enablePush()} disabled={!env.vapidPublicKey}>开启</Button>
+            <span className="uf-grow">{t('settings.pushLabel')}</span>
+            <Button onClick={() => void enablePush()} disabled={!env.vapidPublicKey}>{t('common.enable')}</Button>
           </div>
           <div className="uf-faint" style={{ marginTop: 'var(--sp-2)' }}>
             如无法开启通知，请稍后再试或联系管理员。
@@ -206,10 +206,10 @@ export function SettingsPage() {
         </section>
 
         <section className="uf-card">
-          <h3 className="uf-card__title">连接</h3>
+          <h3 className="uf-card__title">{t('settings.card.connection')}</h3>
           <div className="uf-row">
             <Icon name="online" />
-            <span className="uf-grow">连接状态</span>
+            <span className="uf-grow">{t('conn.statusTitle')}</span>
             <span className="uf-faint">{connLabel}{conn.latencyMs ? ` · ${conn.latencyMs} 毫秒` : ''}</span>
           </div>
         </section>

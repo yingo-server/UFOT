@@ -47,6 +47,9 @@ export const MESSAGES = {
   'auth.passwordUpdated': { zh: '密码已更新。', en: 'Password updated.' },
   'auth.passwordChangeFailed': { zh: '修改密码失败', en: 'Failed to update password' },
 
+  'chat.other': { zh: '其他', en: 'Other' },
+  'chat.refreshing': { zh: '正在刷新…', en: 'Refreshing…' },
+  'chat.typing': { zh: '正在输入…', en: 'Typing…' },
   'chat.listTitle': { zh: '会话', en: 'Chats' },
   'chat.refreshAria': { zh: '刷新会话', en: 'Refresh conversations' },
   'chat.searchPlaceholder': { zh: '搜索会话', en: 'Search conversations' },
@@ -105,6 +108,8 @@ export const MESSAGES = {
   'media.unsupportedType': { zh: '不支持的文件类型（.{ext}）。仅支持 {list}。', en: 'Unsupported file type (.{ext}). Supported: {list}.' },
   'media.tooLarge': { zh: '文件超过上限（{n}MB）。', en: 'File exceeds the size limit ({n}MB).' },
 
+  'settings.saveNickname': { zh: '保存昵称', en: 'Save nickname' },
+  'settings.changePassword': { zh: '修改密码', en: 'Change password' },
   'settings.title': { zh: '我的', en: 'Me' },
   'settings.card.account': { zh: '账号', en: 'Account' },
   'settings.card.nickname': { zh: '昵称', en: 'Nickname' },
@@ -120,7 +125,7 @@ export const MESSAGES = {
   'settings.nicknameSaved': { zh: '昵称已保存', en: 'Nickname saved' },
   'settings.saveFailed': { zh: '保存失败，请重试', en: 'Failed to save. Please try again.' },
   'settings.updateFailed': { zh: '修改失败', en: 'Failed to update' },
-  'settings.theme.dark': { zh: '深色', en: 'Dark' },
+  'settings.theme.dark': { zh: '暗色', en: 'Dark' },
   'settings.theme.light': { zh: '浅色', en: 'Light' },
   'settings.theme.system': { zh: '跟随系统', en: 'System' },
   'settings.pushLabel': { zh: 'Web Push 通知', en: 'Web Push notifications' },
