@@ -17,9 +17,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/yingo-server/UFOT/server/internal/bus/delivery"
+	"github.com/yingo-server/UFOT/server/internal/proto/gen/chatpb"
 	"github.com/yingo-server/UFOT/server/internal/user/app"
+	"github.com/yingo-server/UFOT/server/internal/user/net/frame"
 	"github.com/yingo-server/UFOT/server/internal/user/net/ws"
 )
 
@@ -101,8 +104,24 @@ func (h *v3ConnLifecycle) Connected(c *ws.Conn) func() {
 	// send 把 DeliveryPlane 的 (ctx, mailbox_seq, envelope) 写回调适配到
 	// ws.Conn 的非阻塞写缓冲：false（缓冲满 / 连接已关）→ error，Pump 立即
 	// 停止且不推进 cursor，条目留给重连续传。seq/ctx 在 user 层不解释。
+	//
+	// 形态适配：mailbox 条目是 protobuf Envelope blob（offerTo 编码），而
+	// 浏览器连接是 JSON 模式——必须转成 JSON 文本帧再写，否则客户端
+	// JSON.parse 失败、帧被静默丢弃（实测 v3 全量开启时 102/202 全丢的根因）。
 	var send delivery.SendFn = func(_ context.Context, _ int64, blob []byte) error {
-		if !c.Write(blob) {
+		out := blob
+		if c.JSONMode() {
+			env := &chatpb.Envelope{}
+			if uerr := env.Unmarshal(blob); uerr != nil {
+				return fmt.Errorf("v3: mailbox blob unparsable: %w", uerr)
+			}
+			jsonBytes, jerr := frame.EncodeJSON(env)
+			if jerr != nil {
+				return fmt.Errorf("v3: mailbox blob json encode: %w", jerr)
+			}
+			out = jsonBytes
+		}
+		if !c.Write(out) {
 			return errV3ConnWrite
 		}
 		return nil

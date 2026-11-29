@@ -122,6 +122,11 @@ func (c *Conn) CreatedAt() time.Time { return c.createdAt }
 // Dropped 写缓冲满导致的丢弃计数。
 func (c *Conn) Dropped() uint64 { return c.dropped.Load() }
 
+// JSONMode 报告本连接的线格式是否为 JSON 文本帧（浏览器）。
+// v3 mailbox 投递按此选择编码：mailbox 条目是 protobuf blob，投给 JSON
+// 连接前必须转成 JSON 文本帧，否则浏览器解析失败、帧被静默丢弃。
+func (c *Conn) JSONMode() bool { return c.jsonMode.Load() }
+
 // Write 非阻塞写一帧到发送缓冲；缓冲满或已关闭返回 false（不阻塞读循环）。
 func (c *Conn) Write(b []byte) bool {
 	select {

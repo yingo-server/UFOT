@@ -61,7 +61,7 @@ type config struct {
 
 	// Flags are the boot-time feature-flag defaults written into the hot DB
 	// and served to clients (SIGHUP re-publishes them).
-	Flags map[string]bool
+	Flags map[string]string
 
 	// TurnURL 是自建 TURN 地址（turn:/turns:），仅管理面 TURN 自检用
 	//（OPS-2：admin diagnostics ProbeTURN；空 = 自检返回"未配置"）。
@@ -99,7 +99,7 @@ func defaultConfig() *config {
 		// Rate limiting is ON by default: flipping it off is a capacity-test
 		// switch, never a production setting (security-spec §1 红线).
 		RateLimitEnabled: true,
-		Flags:            map[string]bool{},
+		Flags:            map[string]string{},
 	}
 }
 
@@ -187,10 +187,13 @@ func loadConfig(path string) (*config, error) {
 			cfg.TurnURL = v
 		}
 	}
-	// [feature_flags] section overrides the compiled defaults.
+	// [feature_flags] section overrides the compiled defaults. Values are
+	// strings in TOML; numeric flags (v3_bus_percent) must survive as ints,
+	// so we keep the raw string and let the flag loader coerce it — a bool
+	// conversion here silently turned v3_bus_percent=100 into false.
 	if sec, ok := doc.sections["feature_flags"]; ok {
 		for k, v := range sec {
-			cfg.Flags[k] = v == "true"
+			cfg.Flags[k] = v
 		}
 	}
 	if cfg.PIIKeyPath == "" {
