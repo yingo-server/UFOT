@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/yingo-server/UFOT/server/internal/bus/delivery"
 	"github.com/yingo-server/UFOT/server/internal/proto/gen/chatpb"
@@ -127,7 +128,16 @@ func (h *v3ConnLifecycle) Connected(c *ws.Conn) func() {
 		return nil
 	}
 
-	go w.deliverLoop(ctx, c.UserID(), c.DeviceID(), send)
+	go func() {
+		// 等对端线格式确定（首帧到达）再投递。积压帧在握手竞态窗口内投出
+		// 会用错误的格式（jsonMode 尚未置位）→ 浏览器解析失败 → 消息丢失。
+		// 上限 5s：原生客户端若一直不发首帧，按 protobuf 兜底（旧行为）。
+		select {
+		case <-c.WireKnown():
+		case <-time.After(5 * time.Second):
+		}
+		w.deliverLoop(ctx, c.UserID(), c.DeviceID(), send)
+	}()
 	// 断连清理：cancel 子 ctx → deliverLoop 退出 → Plane.Unsubscribe。
 	return cancel
 }

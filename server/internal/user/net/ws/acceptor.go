@@ -95,6 +95,11 @@ type Conn struct {
 	// （浏览器的 JSON 编码），原生客户端发 protobuf 二进制帧。回帧
 	// 必须与对端一致，否则客户端解析失败——格式是传输属性，不是信任边界。
 	jsonMode atomic.Bool
+	// wireKnown 在对端首个数据帧到达后关闭：v3 deliverLoop 依赖它避免
+	// 在握手竞态窗口内用错误的线格式投递积压帧（连接建立 → 客户端首帧
+	// 之间投出的帧，格式判定还不成立）。
+	wireKnown chan struct{}
+	wireOnce  sync.Once
 
 	// flushed 在 writeLoop 把队列里剩余帧写完并关闭 socket 后关闭，
 	// 供 CloseFlush 等待。见 CloseFlush 注释。
@@ -126,6 +131,9 @@ func (c *Conn) Dropped() uint64 { return c.dropped.Load() }
 // v3 mailbox 投递按此选择编码：mailbox 条目是 protobuf blob，投给 JSON
 // 连接前必须转成 JSON 文本帧，否则浏览器解析失败、帧被静默丢弃。
 func (c *Conn) JSONMode() bool { return c.jsonMode.Load() }
+
+// WireKnown 返回“对端线格式已确定”的信号 channel（首帧到达后关闭）。
+func (c *Conn) WireKnown() <-chan struct{} { return c.wireKnown }
 
 // Write 非阻塞写一帧到发送缓冲；缓冲满或已关闭返回 false（不阻塞读循环）。
 func (c *Conn) Write(b []byte) bool {
@@ -343,6 +351,7 @@ func (a *Acceptor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ws:         c,
 		send:       make(chan []byte, a.cfg.WriteChanCap),
 		done:       make(chan struct{}),
+		wireKnown:  make(chan struct{}),
 		flushed:    make(chan struct{}),
 		createdAt:  time.Now(),
 		remoteAddr: r.RemoteAddr,
@@ -469,10 +478,12 @@ func (a *Acceptor) readLoop(c *Conn) {
 		switch mt {
 		case websocket.BinaryMessage:
 			// protobuf wire form (native clients)
+			c.wireOnce.Do(func() { close(c.wireKnown) })
 		case websocket.TextMessage:
 			// JSON wire form (browser client). The codec sniffs the format, so
 			// both go through the same validation path.
 			c.jsonMode.Store(true)
+			c.wireOnce.Do(func() { close(c.wireKnown) })
 		default:
 			continue // ping/pong/close 由库处理，其余类型无意义
 		}
