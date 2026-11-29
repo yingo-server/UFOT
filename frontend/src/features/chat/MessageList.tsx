@@ -16,8 +16,8 @@ function formatDay(ts: number): string {
   const date = new Date(ts);
   const today = new Date();
   const yesterday = new Date(today.getTime() - 86_400_000);
-  if (date.toDateString() === today.toDateString()) return '今天';
-  if (date.toDateString() === yesterday.toDateString()) return '昨天';
+  if (date.toDateString() === today.toDateString()) return t('chat.today');
+  if (date.toDateString() === yesterday.toDateString()) return t('chat.yesterday');
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
@@ -83,14 +83,14 @@ export function MessageList({
           }}
         >
           <Icon name="back" size="sm" />
-          回到最新
+          {t('msg.jumpToLatest')}
         </button>
       ) : null}
 
       {messages.length === 0 ? (
         <div className="uf-empty">
           <Icon name="chat" size="lg" className="uf-empty__icon" />
-          <span className="uf-faint">还没有消息，说点什么吧。</span>
+          <span className="uf-faint">{t('msg.empty')}</span>
         </div>
       ) : null}
 
@@ -131,7 +131,7 @@ export function MessageList({
                   <span className="uf-bubble__text break-anywhere">{message.text}</span>
                 ) : null}
 
-                {message.tombstone ? <span className="uf-faint">消息已撤回</span> : null}
+                {message.tombstone ? <span className="uf-faint">{t('msg.tombstone')}</span> : null}
 
                 <span className="uf-bubble__meta">
                   {formatTime(message.sentAt)}
@@ -140,17 +140,15 @@ export function MessageList({
 
                 {mine && !message.tombstone ? (
                   <span className="uf-bubble__actions">
-                    <IconButton icon="reply" label="回复" size="sm" onClick={() => setReplyTo(message)} />
-                    <IconButton icon="edit" label="编辑" size="sm" onClick={() => onEdit(message.msgId, message.text)} />
-                    <IconButton icon="forward" label="转发" size="sm" onClick={() => onForward(message.msgId)} />
-                    <IconButton icon="trash" label="删除" size="sm" danger onClick={() => onDelete(message.msgId)} />
-                    <IconButton icon="warning" label="撤回" size="sm" danger onClick={() => onRecall(message.msgId)} />
+                    <IconButton icon="reply" label={t('msg.action.reply')} size="sm" onClick={() => setReplyTo(message)} />
+                    <IconButton icon="edit" label={t('msg.action.edit')} size="sm" onClick={() => onEdit(message.msgId, message.text)} />
+                    <IconButton icon="forward" label={t('msg.forward')} size="sm" onClick={() => onForward(message.msgId)} />
+                    <IconButton icon="trash" label={t('msg.action.delete')} size="sm" danger onClick={() => onDelete(message.msgId)} />
+                    <IconButton icon="warning" label={t('msg.action.recall')} size="sm" danger onClick={() => onRecall(message.msgId)} />
                   </span>
                 ) : null}
                 {mine && message.status === 'failed' ? (
-                  <button type="button" className="uf-retry" onClick={() => onRetry(message.msgId)}>
-                    发送失败，点此重试
-                  </button>
+                  <button type="button" className="uf-retry" onClick={() => onRetry(message.msgId)}>{t("msg.retryHint")}</button>
                 ) : null}
               </div>
               {mine ? <span className="uf-bubble-row__spacer" /> : null}

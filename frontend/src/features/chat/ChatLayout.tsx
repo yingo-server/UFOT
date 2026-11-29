@@ -4,6 +4,7 @@
  */
 
 import { Outlet, useLocation } from 'react-router-dom';
+import { t } from '@/core/i18n/messages';
 import { ConversationList } from './ConversationList';
 
 export function ChatLayout() {
@@ -13,10 +14,10 @@ export function ChatLayout() {
 
   return (
     <div className="uf-chats" data-pane={pane}>
-      <aside className="uf-list" aria-label="会话列表">
+      <aside className="uf-list" aria-label={t('chat.layoutList')}>
         <ConversationList />
       </aside>
-      <section className="uf-detail" aria-label="会话内容">
+      <section className="uf-detail" aria-label={t('chat.layoutDetail')}>
         <Outlet />
       </section>
     </div>

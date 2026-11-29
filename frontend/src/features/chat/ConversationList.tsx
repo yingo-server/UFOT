@@ -49,7 +49,7 @@ export function ConversationList() {
       replaceAll(items);
     } catch (error) {
       error instanceof Error ? console.error(error) : undefined;
-      pushToast('会话列表暂时打不开，请稍后重试', 'error');
+      pushToast(t('chat.listFailed'), 'error');
     } finally {
       useConvStore.setState({ loading: false });
     }
@@ -92,24 +92,24 @@ export function ConversationList() {
   return (
     <>
       <div className="uf-list__top">
-        <span className="uf-grow uf-topbar__title">会话</span>
-        <IconButton icon="refresh" label="刷新会话" onClick={() => void refresh()} />
+        <span className="uf-grow uf-topbar__title">{t('nav.chats')}</span>
+        <IconButton icon="refresh" label={t('chat.refreshAria')} onClick={() => void refresh()} />
         <TextInput
           value={query}
           placeholder={t('chat.searchPlaceholder')}
           onChange={(event) => setQuery(event.target.value)}
-          aria-label="搜索会话"
+          aria-label={t('chat.searchPlaceholder')}
         />
       </div>
 
       <div className="uf-list__scroll">
         {items.length === 0 ? (
-          <EmptyState icon="chat" title="还没有会话" description="输入现有会话 ID 可进入聊天。" />
+          <EmptyState icon="chat" title={t('chat.emptyTitle')} description="输入现有会话 ID 可进入聊天。" />
         ) : (
           <>
             {pinned.length > 0 ? (
               <>
-                <div className="uf-list__section">置顶</div>
+                <div className="uf-list__section">{t('chat.pin')}</div>
                 {pinned.map((conv) =>
                   renderItem(conv.convId, conv.title, conv.lastMessage?.text ?? '', conv.lastActivity ?? conv.lastSeq ?? 0, conv.unread ?? 0, Boolean(conv.muted), true),
                 )}
@@ -117,7 +117,7 @@ export function ConversationList() {
             ) : null}
             {others.length > 0 ? (
               <>
-                {pinned.length > 0 ? <div className="uf-list__section">其他</div> : null}
+                {pinned.length > 0 ? <div className="uf-list__section">{t('chat.other')}</div> : null}
                 {others.map((conv) =>
                   renderItem(conv.convId, conv.title, conv.lastMessage?.text ?? '', conv.lastActivity ?? conv.lastSeq ?? 0, conv.unread ?? 0, Boolean(conv.muted), false),
                 )}
@@ -126,7 +126,7 @@ export function ConversationList() {
           </>
         )}
         {loading && items.length > 0 ? (
-          <div className="uf-faint" style={{ padding: 'var(--sp-2) var(--sp-3)' }}>正在刷新…</div>
+          <div className="uf-faint" style={{ padding: 'var(--sp-2) var(--sp-3)' }}>{t('chat.refreshing')}</div>
         ) : null}
       </div>
 
@@ -134,16 +134,14 @@ export function ConversationList() {
         <TextInput
           value={manualId}
           inputMode="numeric"
-          placeholder="现有会话 ID"
-          aria-label="现有会话 ID"
+          placeholder={t('chat.manualIdPlaceholder')}
+          aria-label={t('chat.manualIdPlaceholder')}
           onChange={(event) => setManualId(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && manualId.trim()) navigate(`/chats/${manualId.trim()}`);
           }}
         />
-        <Button small style={{ flex: 'none', whiteSpace: 'nowrap' }} disabled={!manualId.trim()} onClick={() => navigate(`/chats/${manualId.trim()}`)}>
-          打开
-        </Button>
+        <Button small style={{ flex: 'none', whiteSpace: 'nowrap' }} disabled={!manualId.trim()} onClick={() => navigate(`/chats/${manualId.trim()}`)}>{t("common.join")}</Button>
       </div>
     </>
   );

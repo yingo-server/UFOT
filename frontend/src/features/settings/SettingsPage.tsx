@@ -36,9 +36,9 @@ export function SettingsPage() {
     try {
       await requestUpdateProfile(displayName.trim());
       auth.updateProfile({ display_name: displayName.trim() });
-      pushToast('昵称已保存', 'info');
+      pushToast(t('settings.nicknameSaved'), 'info');
     } catch (error) {
-      pushToast(error instanceof Error ? error.message : '保存失败，请重试', 'error');
+      pushToast(error instanceof Error ? error.message : t('settings.saveFailed'), 'error');
     } finally {
       setBusy(false);
     }
@@ -46,7 +46,7 @@ export function SettingsPage() {
 
   const changePassword = async () => {
     if (password.length < 10) {
-      pushToast('密码至少 10 个字符', 'warn');
+      pushToast(t('settings.passwordTooShort'), 'warn');
       return;
     }
     setBusy(true);
@@ -54,7 +54,7 @@ export function SettingsPage() {
       await auth.setPassword(password);
       setPassword('');
     } catch (error) {
-      pushToast(error instanceof Error ? error.message : '修改失败', 'error');
+      pushToast(error instanceof Error ? error.message : t('settings.updateFailed'), 'error');
     } finally {
       setBusy(false);
     }
@@ -62,22 +62,22 @@ export function SettingsPage() {
 
   const connLabel =
     conn.state === 'open'
-      ? '已连接'
+      ? t('conn.connected')
       : conn.state === 'connecting'
-        ? '连接中'
+        ? t('conn.connecting')
         : conn.state === 'reconnecting'
-          ? '重连中'
+          ? t('conn.reconnecting')
           : conn.state === 'failed'
-            ? '连接失败'
-            : '未连接';
+            ? t('conn.failed')
+            : t('conn.disconnected');
 
   const enablePush = async () => {
     if (!env.vapidPublicKey) {
-      pushToast('推送暂未开启，请联系管理员配置。', 'warn');
+      pushToast(t('settings.pushUnavailable'), 'warn');
       return;
     }
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-      pushToast('当前浏览器不支持 Web Push', 'warn');
+      pushToast(t('settings.pushUnsupported'), 'warn');
       return;
     }
     try {
@@ -91,9 +91,9 @@ export function SettingsPage() {
         base: env.apiBase,
         body: { subscription: subscription.toJSON() },
       });
-      pushToast('已开启推送通知', 'info');
+      pushToast(t('settings.pushEnabled'), 'info');
     } catch (error) {
-      pushToast(error instanceof Error ? error.message : '开启推送失败', 'error');
+      pushToast(error instanceof Error ? error.message : t('settings.pushFailed'), 'error');
     }
   };
 
@@ -109,17 +109,17 @@ export function SettingsPage() {
           <div className="uf-row" style={{ marginBottom: 'var(--sp-3)' }}>
             <Icon name="user" />
             <span className="uf-grow truncate">
-              {auth.session?.profile?.display_name || '未设置昵称'}
+              {auth.session?.profile?.display_name || t('settings.noNickname')}
             </span>
             <span className="uf-faint">ID {auth.session?.user_id ?? '—'}</span>
           </div>
           <div className="uf-faint">登录编号：{auth.session?.session_id ?? '—'}</div>
-          <div className="uf-faint">{auth.session?.guest ? '游客登录' : '已注册账号'}</div>
+          <div className="uf-faint">{auth.session?.guest ? t('auth.guestAccount') : t('auth.registeredAccount')}</div>
         </section>
 
         <section className="uf-card">
           <h3 className="uf-card__title">{t('settings.card.nickname')}</h3>
-          <Field label="显示昵称" hint="最多 32 个字符，保存后对方可见">
+          <Field label={t('settings.displayNameLabel')} hint="最多 32 个字符，保存后对方可见">
             {(id) => (
               <TextInput
                 id={id}
@@ -129,14 +129,12 @@ export function SettingsPage() {
               />
             )}
           </Field>
-          <Button onClick={() => void saveProfile()} loading={busy} style={{ marginTop: 'var(--sp-3)' }}>
-            保存昵称
-          </Button>
+          <Button onClick={() => void saveProfile()} loading={busy} style={{ marginTop: 'var(--sp-3)' }}>{t("settings.saveNickname")}</Button>
         </section>
 
         <section className="uf-card">
           <h3 className="uf-card__title">{t('settings.card.security')}</h3>
-          <Field label="新密码" hint="至少 10 个字符">
+          <Field label={t('settings.newPasswordLabel')} hint="至少 10 个字符">
             {(id) => (
               <TextInput
                 id={id}
@@ -147,9 +145,7 @@ export function SettingsPage() {
               />
             )}
           </Field>
-          <Button onClick={() => void changePassword()} loading={busy} style={{ marginTop: 'var(--sp-3)' }}>
-            修改密码
-          </Button>
+          <Button onClick={() => void changePassword()} loading={busy} style={{ marginTop: 'var(--sp-3)' }}>{t("settings.changePassword")}</Button>
         </section>
 
         <section className="uf-card">
@@ -158,9 +154,7 @@ export function SettingsPage() {
             <Button
               variant={getLang() === 'zh' ? 'primary' : 'default'}
               onClick={() => { setLang('zh'); location.reload(); }}
-            >
-              中文
-            </Button>
+            >中文</Button>
             <Button
               variant={getLang() === 'en' ? 'primary' : 'default'}
               onClick={() => { setLang('en'); location.reload(); }}
@@ -173,23 +167,17 @@ export function SettingsPage() {
               icon="moon"
               variant={theme === 'dark' ? 'primary' : 'default'}
               onClick={() => setTheme('dark')}
-            >
-              暗色
-            </Button>
+            >{t("settings.theme.dark")}</Button>
             <Button
               icon="sun"
               variant={theme === 'light' ? 'primary' : 'default'}
               onClick={() => setTheme('light')}
-            >
-              亮色
-            </Button>
+            >{t("settings.theme.light")}</Button>
             <Button
               icon="refresh"
               variant={theme === 'system' ? 'primary' : 'default'}
               onClick={() => setTheme('system')}
-            >
-              跟随系统
-            </Button>
+            >{t("settings.theme.system")}</Button>
           </div>
         </section>
 
@@ -200,9 +188,7 @@ export function SettingsPage() {
             <span className="uf-grow">{t('settings.pushLabel')}</span>
             <Button onClick={() => void enablePush()} disabled={!env.vapidPublicKey}>{t('common.enable')}</Button>
           </div>
-          <div className="uf-faint" style={{ marginTop: 'var(--sp-2)' }}>
-            如无法开启通知，请稍后再试或联系管理员。
-          </div>
+          <div className="uf-faint" style={{ marginTop: 'var(--sp-2)' }}>{t("settings.pushHelp")}</div>
         </section>
 
         <section className="uf-card">
@@ -210,16 +196,14 @@ export function SettingsPage() {
           <div className="uf-row">
             <Icon name="online" />
             <span className="uf-grow">{t('conn.statusTitle')}</span>
-            <span className="uf-faint">{connLabel}{conn.latencyMs ? ` · ${conn.latencyMs} 毫秒` : ''}</span>
+            <span className="uf-faint">{connLabel}{conn.latencyMs ? conn.latencyMs ? t('conn.latencyMs', { n: conn.latencyMs }) : '' : ''}</span>
           </div>
         </section>
 
         <section className="uf-card">
           <Button variant="danger" icon="logout" onClick={() => {
-            if (window.confirm('退出后需要重新登录。确定退出吗？')) void auth.logout();
-          }}>
-            退出登录
-          </Button>
+            if (window.confirm(t('settings.logoutConfirm'))) void auth.logout();
+          }}>{t("settings.logout")}</Button>
         </section>
       </div>
     </div>

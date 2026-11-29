@@ -63,7 +63,7 @@ export function Composer({ convId }: { convId: number }) {
     });
     if (!ok) {
       useMsgStore.getState().applyAck({ clientMsgId, msgId: 0, seq: 0, status: 1 });
-      pushToast('消息没有发出去，请检查网络后重试', 'error');
+      pushToast(t('composer.sendFailed'), 'error');
     }
     setText('');
     setPendingMedia([]);
@@ -84,7 +84,7 @@ export function Composer({ convId }: { convId: number }) {
       const media = await uploadMedia(file);
       setPendingMedia((prev) => [...prev, media]);
     } catch (error) {
-      pushToast(error instanceof Error ? error.message : '文件没有传上去，请重试', 'error');
+      pushToast(error instanceof Error ? error.message : t('composer.uploadFailed'), 'error');
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -102,7 +102,7 @@ export function Composer({ convId }: { convId: number }) {
         <div className="uf-composer__reply">
           <Icon name="reply" size="sm" />
           <span className="truncate uf-grow">{replyTo.text || t('common.imagePlaceholder')}</span>
-          <IconButton icon="close" label="取消回复" size="sm" onClick={() => setReplyTo(null)} />
+          <IconButton icon="close" label={t('msg.cancelReply')} size="sm" onClick={() => setReplyTo(null)} />
         </div>
       ) : null}
 
@@ -127,7 +127,7 @@ export function Composer({ convId }: { convId: number }) {
         />
         <IconButton
           icon="attach"
-          label="添加图片或文件"
+          label={t('composer.attach')}
           onClick={() => fileRef.current?.click()}
           disabled={uploading}
         />
@@ -136,8 +136,8 @@ export function Composer({ convId }: { convId: number }) {
           className="uf-textarea uf-composer__input"
           rows={1}
           value={text}
-          placeholder="输入消息"
-          aria-label="消息输入框"
+          placeholder={t('composer.inputPlaceholder')}
+          aria-label={t('composer.inputAria')}
           onChange={(event) => {
             setText(event.target.value);
             sendTyping(convId, true);
@@ -152,7 +152,7 @@ export function Composer({ convId }: { convId: number }) {
         {uploading ? <Spinner /> : null}
         <IconButton
           icon="send"
-          label="发送"
+          label={t('common.send')}
           className="uf-fab"
           onClick={submit}
           disabled={!text.trim() && pendingMedia.length === 0}

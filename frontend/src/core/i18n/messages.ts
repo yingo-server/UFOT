@@ -6,6 +6,23 @@
 export type Lang = 'zh' | 'en';
 
 export const MESSAGES = {
+  'app.skipToMain': { zh: '跳到主要内容', en: 'Skip to main content' },
+  'app.emptyConversations': { zh: '选择一个会话', en: 'Select a conversation' },
+  'app.emptyConversationsHint': { zh: '输入现有会话 ID 或从会话列表进入聊天。', en: 'Enter an existing conversation ID or choose one from the list.' },
+  'app.rootMissing': { zh: '缺少 #root 容器', en: 'Missing #root container' },
+  'chat.layoutList': { zh: '会话列表', en: 'Conversation list' },
+  'chat.layoutDetail': { zh: '会话内容', en: 'Conversation' },
+  'chat.today': { zh: '今天', en: 'Today' },
+  'chat.yesterday': { zh: '昨天', en: 'Yesterday' },
+  'chat.confirmLogout': { zh: '退出后需要重新登录。确定退出吗？', en: 'You will need to sign in again. Log out?' },
+  'auth.guestAccount': { zh: '游客登录', en: 'Guest account' },
+  'auth.registeredAccount': { zh: '已注册账号', en: 'Registered account' },
+  'settings.noNickname': { zh: '未设置昵称', en: 'No nickname set' },
+  'settings.sessionId': { zh: '登录编号：{id}', en: 'Session ID: {id}' },
+  'settings.saveNickname': { zh: '保存昵称', en: 'Save nickname' },
+  'settings.changePassword': { zh: '修改密码', en: 'Change password' },
+  'debug.refresh': { zh: '刷新', en: 'Refresh' },
+  'debug.clear': { zh: '清空', en: 'Clear' },
   'common.cancel': { zh: '取消', en: 'Cancel' },
   'common.save': { zh: '保存', en: 'Save' },
   'common.close': { zh: '关闭', en: 'Close' },
@@ -108,8 +125,6 @@ export const MESSAGES = {
   'media.unsupportedType': { zh: '不支持的文件类型（.{ext}）。仅支持 {list}。', en: 'Unsupported file type (.{ext}). Supported: {list}.' },
   'media.tooLarge': { zh: '文件超过上限（{n}MB）。', en: 'File exceeds the size limit ({n}MB).' },
 
-  'settings.saveNickname': { zh: '保存昵称', en: 'Save nickname' },
-  'settings.changePassword': { zh: '修改密码', en: 'Change password' },
   'settings.title': { zh: '我的', en: 'Me' },
   'settings.card.account': { zh: '账号', en: 'Account' },
   'settings.card.nickname': { zh: '昵称', en: 'Nickname' },

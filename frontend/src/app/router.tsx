@@ -1,6 +1,7 @@
 /** 路由表：只保留可用的登录、聊天、设置三块。 */
 
 import { useEffect } from 'react';
+import { t } from '@/core/i18n/messages';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/ui/layout/AppShell';
 import { LoginPage } from '@/features/auth/LoginPage';
@@ -16,13 +17,13 @@ function RouteEffects() {
   const { pathname } = useLocation();
   useEffect(() => {
     const title = pathname.startsWith('/chats')
-      ? '会话'
+      ? t('nav.chats')
       : pathname.startsWith('/me')
-        ? '我的'
+        ? t('nav.me')
         : pathname.startsWith('/debug')
-          ? '调试日志'
+          ? t('debug.title')
           : pathname.startsWith('/login')
-          ? '登录'
+          ? t('auth.signIn')
           : 'UFOT';
     document.title = `${title} · UFOT`;
     const main = document.getElementById('main');
@@ -47,7 +48,7 @@ function RequireAuth({ children }: { children: ReactElement }) {
 
 function ChatPlaceholder() {
   return (
-    <EmptyState icon="chat" title="选择一个会话" description="输入现有会话 ID 或从会话列表进入聊天。" />
+    <EmptyState icon="chat" title={t('app.emptyConversations')} description="输入现有会话 ID 或从会话列表进入聊天。" />
   );
 }
 
@@ -55,7 +56,7 @@ export function AppRoutes() {
   return (
     <>
       <RouteEffects />
-      <a className="uf-skip" href="#main">跳到主要内容</a>
+      <a className="uf-skip" href="#main">{t('app.skipToMain')}</a>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route

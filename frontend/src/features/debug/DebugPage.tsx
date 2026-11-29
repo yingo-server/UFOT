@@ -20,13 +20,13 @@ export function DebugPage() {
   return (
     <div className="uf-page">
       <header className="uf-topbar">
-        <span className="uf-topbar__title">调试日志</span>
+        <span className="uf-topbar__title">{t('debug.title')}</span>
         <div className="uf-grow" />
-        <Button small icon="refresh" onClick={() => void load()}>刷新</Button>
-        <Button small variant="danger" onClick={() => void clearDebug().then(load)}>清空</Button>
+        <Button small icon="refresh" onClick={() => void load()}>{t('debug.refresh')}</Button>
+        <Button small variant="danger" onClick={() => void clearDebug().then(load)}>{t('debug.clear')}</Button>
       </header>
       <div className="uf-page__body">
-        <p className="uf-faint">共 {entries.length} 条。所有 HTTP / WS 请求详情均已写入 IndexedDB（令牌已脱敏）。</p>
+        <p className="uf-faint">{t('debug.summary', { n: entries.length })}</p>
         <pre className="uf-pre">{loading ? t('debug.loading') : debugText(entries) || t('debug.empty')}</pre>
       </div>
     </div>

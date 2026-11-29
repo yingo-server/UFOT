@@ -16,14 +16,14 @@ export function AppShell() {
 
   const connLabel =
     state === 'open'
-      ? '已连接'
+      ? t('conn.connected')
       : state === 'connecting'
-        ? '连接中'
+        ? t('conn.connecting')
         : state === 'reconnecting'
-          ? '重连中'
+          ? t('conn.reconnecting')
           : state === 'failed'
-            ? '连接失败'
-            : '未连接';
+            ? t('conn.failed')
+            : t('conn.disconnected');
 
   return (
     <div className="uf-shell">
@@ -39,12 +39,12 @@ export function AppShell() {
         <button
           type="button"
           className="uf-rail__item"
-          aria-label={`连接状态：${connLabel}`}
+          aria-label={t('conn.statusLabel', { label: connLabel })}
           title={`${connLabel}${latency ? ` · ${latency}ms` : ''}`}
           onClick={() =>
             pushToast(
               state === 'open'
-                ? `已连接${latency ? `（延迟 ${latency} 毫秒）` : ''}`
+                ? t('conn.connectedLatency', { n: latency ?? 0 })
                 : connLabel,
               state === 'open' ? 'info' : 'warn',
             )

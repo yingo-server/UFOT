@@ -50,20 +50,20 @@ export function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastMsgId, convId, userId]);
 
-  const title = conv?.title || (convId ? `会话 ${convId}` : '会话');
+  const title = conv?.title || (convId ? `会话 ${convId}` : t('nav.chats'));
 
   const handleRecall = (msgId: number) => {
-    if (!window.confirm('撤回后所有人都会看到「消息已撤回」。确定撤回吗？')) return;
+    if (!window.confirm(t('msg.recallConfirm'))) return;
     sendMutation(convId, msgId, true);
     useMsgStore.getState().applyTombstone(convId, msgId, true);
-    pushToast('正在撤回', 'info');
+    pushToast(t('msg.recalling'), 'info');
   };
 
   const handleDelete = (msgId: number) => {
-    if (!window.confirm('删除后这条消息将不再显示。确定删除吗？')) return;
+    if (!window.confirm(t('msg.deleteConfirm'))) return;
     sendMutation(convId, msgId, false);
     useMsgStore.getState().applyTombstone(convId, msgId, true);
-    pushToast('已删除', 'info');
+    pushToast(t('msg.deleted'), 'info');
   };
 
   const [editOpen, setEditOpen] = useState(false);
@@ -92,7 +92,7 @@ export function ChatPage() {
     const others = Object.values(useConvStore.getState().conversations).filter((c) => c.convId !== convId);
     setForwardTarget(others[0]?.convId ?? 0);
     if (!others.length) {
-      pushToast('暂时没有其他会话可以转发', 'warn');
+      pushToast(t('msg.forwardNoTarget'), 'warn');
       return;
     }
     setForwardOpen(true);
@@ -102,7 +102,7 @@ export function ChatPage() {
     if (!forwardTarget || !forwardMsgId) return;
     sendForward(convId, forwardTarget, forwardMsgId);
     const target = useConvStore.getState().conversations[forwardTarget];
-    pushToast(`已转发到「${target?.title || forwardTarget}」`, 'info');
+    pushToast(t('msg.forwarded', { title: target?.title || String(forwardTarget) }), 'info');
     setForwardOpen(false);
   };
 
@@ -122,7 +122,7 @@ export function ChatPage() {
   };
 
   if (!convId) {
-    return <EmptyState icon="chat" title="会话不存在" description="请从会话列表中选择一个会话。" />;
+    return <EmptyState icon="chat" title={t('chat.notFoundTitle')} description="请从会话列表中选择一个会话。" />;
   }
 
   return (
@@ -130,7 +130,7 @@ export function ChatPage() {
       <header className="uf-topbar">
         <IconButton
           icon="back"
-          label="返回会话列表"
+          label={t('chat.backToList')}
           className="uf-only-mobile"
           onClick={() => navigate('/chats')}
         />
@@ -138,11 +138,11 @@ export function ChatPage() {
         <div className="uf-col uf-grow">
           <span className="uf-topbar__title truncate">{title}</span>
           <span className="uf-topbar__sub">
-            {conv?.memberCount ? `${conv.memberCount} 名成员` : ''}
+            {conv?.memberCount ? t('chat.memberCount', { n: conv.memberCount }) : ''}
             {typing.length > 0 ? ' · 正在输入…' : ''}
           </span>
         </div>
-        <IconButton icon="info" label="会话信息" onClick={() => setInfoOpen(true)} />
+        <IconButton icon="info" label={t('chat.infoAria')} onClick={() => setInfoOpen(true)} />
       </header>
 
       <ConversationInfoDialog convId={convId} open={infoOpen} onClose={() => setInfoOpen(false)} />
@@ -198,7 +198,7 @@ export function ConversationInfoDialog({
   const pushToast = useUiStore.getState().pushToast;
 
   return (
-    <Dialog open={open} onClose={onClose} title="会话信息">
+    <Dialog open={open} onClose={onClose} title={t('chat.infoAria')}>
       <div className="uf-col" style={{ gap: 'var(--sp-3)' }}>
         <div className="uf-row">
           <Avatar name={conv?.title} size="lg" />
@@ -213,7 +213,7 @@ export function ConversationInfoDialog({
             icon="list"
             onClick={() => {
               togglePinned(convId);
-              pushToast(conv?.pinned ? '已取消置顶' : '已置顶', 'info');
+              pushToast(conv?.pinned ? t('chat.unpinned') : t('chat.pinned'), 'info');
             }}
           >
             {conv?.pinned ? t('chat.unpin') : t('chat.pin')}
@@ -222,7 +222,7 @@ export function ConversationInfoDialog({
             icon="bell"
             onClick={() => {
               toggleMuted(convId);
-              pushToast(conv?.muted ? '已取消静音' : '已静音', 'info');
+              pushToast(conv?.muted ? t('chat.unmuted') : t('chat.muted'), 'info');
             }}
           >
             {conv?.muted ? t('chat.unmute') : t('chat.mute')}
