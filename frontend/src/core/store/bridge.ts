@@ -397,9 +397,24 @@ function handleFrame(frame: {
     }
     case Kind.ERROR: {
       const payload = frame.payload ?? {};
+      const code = Number(payload.code ?? 0);
       const reason = String(payload.reason ?? '未知错误');
       useConnStore.setState({ detail: `服务端错误：${reason}` });
-      ui.pushToast(`服务端错误：${reason}`, 'error');
+      // 发送被服务端拒绝（403 not member / 4290 限流等）：不能让乐观消息
+      // 永远停在 clock。把当前会话最近一条 pending 标记为 failed，用户可
+      // 看到失败并可重试或切换会话。
+      if (code === 403 || code === 404 || code >= 4000) {
+        const convId = frame.convId || Number(payload.conv_id ?? 0);
+        if (convId) {
+          const list = useMsgStore.getState().listOf(convId);
+          const lastPending = [...list].reverse().find((m) => m.status === 'pending');
+          if (lastPending) useMsgStore.getState().setStatus(convId, lastPending.msgId, 'failed');
+        }
+      }
+      ui.pushToast(
+        code === 403 ? '你不是该会话成员，无法发送消息' : `操作失败：${reason}`,
+        'error',
+      );
       break;
     }
     default:
