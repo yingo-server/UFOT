@@ -26,6 +26,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yingo-server/UFOT/server/internal/pkg/featureflags"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -70,6 +72,15 @@ func testConfig(t *testing.T) *config {
 	pol.Auth.Methods.Password = true
 	pol.Auth.Methods.Phone = true
 	pol.Auth.Methods.Email = true
+	// V3_TEST=1：契约测试在 v3 全量开启下运行（enabled=true, percent=100）。
+	// 这是投递链路的守门模式：任何"数据帧被抑制旧直投却没从 mailbox 投出"
+	// 的回归都会在这里以 202/103/102 断言失败的形式暴露。
+	if os.Getenv("V3_TEST") == "1" {
+		cfg.Flags = map[string]string{
+			featureflags.KeyV3BusEnabled: "true",
+			featureflags.KeyV3BusPercent: "100",
+		}
+	}
 	body, err := json.Marshal(pol)
 	if err != nil {
 		t.Fatalf("marshal policy: %v", err)

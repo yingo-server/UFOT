@@ -660,7 +660,15 @@ func (p *Pipe) onConvData(ctx context.Context, req Req) {
 	// Membership changes fan out one 202 per member (never a conv topic
 	// publish): each frame is addressed by user_id so every member — online
 	// or not — gets their own delivery attempt at the gateway.
+	//
+	// v3 全量开启时 102/202 属于 v3Suppressible：直投被抑制，必须进 mailbox
+	// 才能到达对端。这里走 putBulk 旁路（与 MSG_NEW 的 offerTo 同一出口），
+	// 否则对端永远收不到新会话通知（契约测试 202 fan-out 失败的根因）。
 	for _, ev := range r.Events {
+		if p.v3 != nil {
+			p.v3.offerTo(ctx, ev.Kind, ev.ConvID, []uint64{ev.UserID}, "",
+				ev.Payload, 0, 0)
+		}
 		p.reply(&env{Kind: ev.Kind, ConvID: ev.ConvID, UserID: ev.UserID, Payload: ev.Payload})
 	}
 }
