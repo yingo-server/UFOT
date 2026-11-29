@@ -111,6 +111,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const next = await refreshOnce(persisted);
       if (!next) {
+        // refresh 失败（401/404/网络）→ 旧会话已不可用，清掉回登录页。
         persist(null);
         set({ status: 'anonymous', session: null });
       } else {

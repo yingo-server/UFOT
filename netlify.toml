@@ -19,9 +19,13 @@
 
 [build.environment]
   NODE_VERSION = "22"
-  # 后端地址不入库。请在 Netlify UI 注入：
-  #   VITE_API_BASE / VITE_WS_URL / VITE_VAPID_PUBLIC_KEY
-  # 同域部署时三者都可留空。
+  # 默认指向本仓库配套的公共后端（构建期注入）。
+  # 自建部署：在 Netlify UI 配置同名变量即可覆盖这里的值（UI 优先）。
+  # 开源关注点：默认值公开的不是秘密（是公共 API 入口），凭据仍然全部
+  # 走运行时令牌，不入库。
+  VITE_API_BASE = "https://server.344977.xyz:3004"
+  VITE_WS_URL = "wss://server.344977.xyz:3004/ws"
+  VITE_VAPID_PUBLIC_KEY = ""
 
 # SPA 使用 HashRouter（#/chats/...），静态托管无需 rewrite。
 
