@@ -197,6 +197,10 @@ func (p *Pipeline) dispatchLoop(ctx context.Context) {
 			if !ok {
 				return
 			}
+			if lg != nil {
+				lg.Debug("bridge: dispatch frame", "kind", kinds.KindName(f.Kind),
+					"src", frameSrcLayer(f), "req", f.Env.GetRequestId())
+			}
 			if p.sess.ConsumeControl(connOf(f), f) {
 				continue
 			}
