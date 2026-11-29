@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release tag to install (e.g. v2.4.0); must be a published release'
+        description: 'Release tag to install; must equal the newest published release'
         required: false
-        default: 'v2.4.0'
+        default: 'v2.4.6'
   push:
     paths:
       - 'deploy/**'
@@ -34,7 +34,7 @@ jobs:
           set -euo pipefail
           ROOT="$RUNNER_TEMP/ufot-deploy"
           SRC="$GITHUB_WORKSPACE"
-          VER="${{ github.event.inputs.version || 'v2.4.0' }}"
+          VER="${{ github.event.inputs.version || 'v2.4.6' }}"
           mkdir -p "$ROOT"/{prefix,etc,state,units,journald} "$ROOT/repo"
           # Download the ACTUAL published release tarball — no local build,
           # no mocks. This is the exact artifact users install.
@@ -45,6 +45,10 @@ jobs:
           URL=$(python3 -c "import json,sys; d=json.load(open('$ROOT/release.json')); print([a['browser_download_url'] for a in d['assets'] if 'linux-amd64.tar.gz' in a['name']][0])")
           echo "url=$URL"
           curl -sfL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$URL" -o "$ROOT/pkg.tar.gz"
+          # 校验下载产物：绿必须证明装的是未被篡改的 Release 资产。
+          SUMS_URL=$(python3 -c "import json; d=json.load(open('$ROOT/release.json')); print([a['browser_download_url'] for a in d['assets'] if a['name']=='SHA256SUMS'][0])")
+          curl -sfL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$SUMS_URL" -o "$ROOT/SHA256SUMS"
+          ( cd "$ROOT" && grep 'linux-amd64.tar.gz' SHA256SUMS | sed 's|  .*|  pkg.tar.gz|' | sha256sum -c - )
           tar -xzf "$ROOT/pkg.tar.gz" -C "$ROOT/repo"
           echo "=== real package contents (top level) ==="
           ls -la "$ROOT/repo" | head -20

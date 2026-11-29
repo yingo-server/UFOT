@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GOFLAGS: -mod=mod
+  GOFLAGS: -mod=readonly
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -39,6 +39,9 @@ jobs:
 
       - name: Verify committed chatpb fallback exists
         run: test -f server/internal/proto/gen/chatpb/chatpb.go
+
+      - name: Verify dependencies
+        run: go mod verify
 
       - name: Lint
         run: make lint
@@ -80,7 +83,11 @@ jobs:
       # 构建时不注入任何 env：所有 VITE_* 留空 → 同源回退（location.origin）。
       # 跨域部署者自行在托管时注入或用 runtime-config（README 部署章节）。
       - name: Build
-        run: npm run build
+        run: |
+          npm run build
+          # 空产物必须失败：tar -C dist . 对空目录也会成功，不能让绿色 CI 发布空前端。
+          test -f dist/index.html || { echo "frontend build produced no dist/index.html" >&2; exit 1; }
+          find dist -type f | head -5
 
       - name: Package dist
         if: startsWith(github.ref, 'refs/tags/v')
@@ -97,7 +104,7 @@ jobs:
           name: web-dist
           path: ufot-web-*-dist.tar.gz
           retention-days: 7
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   # ---------------------------------------------------------------------------
   # 全平台/全 CPU 架构构建（后端产物矩阵，无任何前端步骤）。
@@ -268,4 +275,4 @@ jobs:
             dist/ufot-*
             dist/SHA256SUMS
           generate_release_notes: true
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true

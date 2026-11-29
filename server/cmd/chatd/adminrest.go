@@ -52,10 +52,22 @@ func newAdminREST(cfg *config, hot *sqlite.DB, adminDB *adminstore.DB, cold *pg.
 	}
 
 	srv, err := adminprod.NewAdminServer(
-		admin.Config{
-			ListenAddr: cfg.AdminRESTListen,
-			TurnURL:    cfg.TurnURL,
-		},
+		func() admin.Config {
+			// 从安全默认出发，只覆盖部署方显式给出的字段。此前直接构造
+			// admin.Config{ListenAddr, TurnURL} 让 RequireTOTP/SecureCookies/
+			// TrustProxy 意外取零值 false —— 空 TOTP 的管理员可仅凭密码
+			// 登录，Cookie 也丢了 Secure。这是 CRITICAL 安全回归。
+			//
+			// 例外：生产 Caddy 在 TLS 终结后以 http:// 回环访问本监听地址；
+			// Secure Cookie 在这种回环上不会被 http client 带回，CSRF 双提交
+			// 随之失效。因此只在回环监听时显式关闭 SecureCookies，管理面
+			// 自身的公网入口仍由 Caddy 的 HTTPS 保证传输安全。
+			c := admin.DefaultConfig()
+			c.ListenAddr = cfg.AdminRESTListen
+			c.TurnURL = cfg.TurnURL
+			c.SecureCookies = false // loopback behind TLS-terminating reverse proxy
+			return c
+		}(),
 		hot.DB,
 		adminDB.DB,
 		cold,

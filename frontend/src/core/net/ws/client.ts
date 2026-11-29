@@ -49,8 +49,6 @@ export class WsClient {
   private manuallyClosed = false;
   /** 被服务端明确拒绝（401/403/4290）后的冷却截止时间 */
   private cooldownUntil = 0;
-  /** 子协议握手是否已被服务端/浏览器拒绝（拒绝后不再重复尝试） */
-  private protocolRejected = false;
 
   constructor(options: WsClientOptions) {
     this.options = {
@@ -92,25 +90,23 @@ export class WsClient {
     }
     this.options.onState?.('connecting');
 
-    // 握手两种鉴权方式，按优先级尝试：
-    // 1) Sec-WebSocket-Protocol: bearer, <token>（跨源部署唯一可行方式，
-    //    但服务端当前**不回显**所选子协议时浏览器会直接拒绝连接 → 记为失败原因）；
-    // 2) 不带子协议，走 Cookie access_token（同源部署时可用）。
-    const useProtocol = this.options.token && !this.protocolRejected;
-    const protocols = useProtocol ? ['bearer', this.options.token as string] : [];
+    // 浏览器 WebSocket 无法显式携带 Cookie 头；服务端握手只认 HttpOnly
+    // access_token Cookie（部署要求 /ws 与 /api 由同一网关终结并下发）。
+    // 曾尝试 Sec-WebSocket-Protocol: bearer —— 服务端 upgrader 未配置
+    // Subprotocols、101 不回显，浏览器按 RFC6455 直接以 1006 拒绝；所谓
+    // "降级到 Cookie" 的分支只是重复一次必然失败的握手。移除该死代码，
+    // 只保留唯一可用路径，避免误导排查。
     let socket: WebSocket;
     try {
-      socket = protocols.length > 0 ? new WebSocket(this.options.url, protocols) : new WebSocket(this.options.url);
+      socket = new WebSocket(this.options.url);
     } catch (error) {
       this.options.onState?.('failed', error instanceof Error ? error.message : 'WebSocket 构造失败');
       this.scheduleReconnect();
       return;
     }
     this.socket = socket;
-    let opened = false;
 
     socket.onopen = () => {
-      opened = true;
       this.attempt = 0;
       this.options.onState?.('open');
       this.startHeartbeat();
@@ -144,16 +140,6 @@ export class WsClient {
     socket.onclose = (event) => {
       this.stopHeartbeat();
       this.socket = null;
-      if (!opened && useProtocol) {
-        // 子协议握手被浏览器拒绝：多半是服务端没有回显所选子协议。
-        this.protocolRejected = true;
-        this.options.onState?.(
-          'connecting',
-          '子协议握手被拒（服务端未回显 Sec-WebSocket-Protocol），改用 Cookie 握手',
-        );
-        this.connect();
-        return;
-      }
       const willReconnect = !this.manuallyClosed && Date.now() >= this.cooldownUntil;
       this.options.onState?.(willReconnect ? 'reconnecting' : 'closed', event.reason);
       this.options.onClose?.({ code: event.code, reason: event.reason, willReconnect });

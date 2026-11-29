@@ -83,8 +83,8 @@ jobs:
             /tmp/chatd
             /tmp/stressd
           key: ${{ env.CACHE_KEY_PREFIX }}-${{ steps.key.outputs.hash }}
-          restore-keys: |
-            ${{ env.CACHE_KEY_PREFIX }}-
+          # 不做前缀 restore：跨 commit 复用旧二进制会让压测结果对应错误源码，
+          # 比不缓存更糟。缓存未命中就构建，保证二进制与当前 commit 严格一致。
 
       - name: Build chatd + stress tool
         if: steps.cache.outputs.cache-hit != 'true'

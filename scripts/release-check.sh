@@ -14,7 +14,7 @@ export GOCACHE="${GOCACHE:-/tmp/gocache}"
 export GOTMPDIR="${GOTMPDIR:-/tmp}"
 export TMPDIR="${TMPDIR:-/tmp}"
 export GOMODCACHE="${GOMODCACHE:-/tmp/gomod}"
-export GOFLAGS="${GOFLAGS:--mod=mod}"
+export GOFLAGS="${GOFLAGS:--mod=readonly}"
 export GOPROXY="${GOPROXY:-direct}"
 
 PASS=0

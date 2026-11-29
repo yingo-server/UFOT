@@ -91,7 +91,8 @@ release-all: release
 	cat "$(DIST_DIR)/SHA256SUMS"
 
 clean:
-	rm -rf $(DIST_DIR) $(GEN_DIR)
+	rm -rf $(DIST_DIR)
+	@echo "clean: removed $(DIST_DIR); generated proto sources under $(GEN_DIR) are tracked and kept"
 
 # build-pg: chatd-pg 冷库构建变体（OPS-1，1.4 §5 #1）。位于主仓
 # server/cmd/chatd-pg，根 go.mod 统一管理 pgx 依赖，CI 的 go build ./...
