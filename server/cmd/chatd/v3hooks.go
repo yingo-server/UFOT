@@ -1,17 +1,9 @@
-// v3hooks.go —— v3 总线 P3d-2b-1（窄版）：连接生命周期钩子适配
-// （docs/v3-bus-design.md §3.1 连接订阅模型；§9 中间态铁律）。
+// v3hooks.go — v3 mailbox 投递与连接生命周期的适配器。
 //
-// 本批只交付「机制」：把 user 层 Server 的 OnConnect/OnDisconnect 钩子
-// （server/internal/user/app/server.go 的 app.ConnLifecycle）适配到已有的
-// WireV3.deliverLoop，使后续批次可以在连接粒度启动/停止 v3 投递循环。
-//
-// 孤立说明（重要）：本批【不启用】。没有任何调用点把本文件构造的钩子注入
-// app.Server（AddConnLifecycle 无人调用），AttachV3Deliver 仍是 no-op。旧
-// 直投路径因此仍是唯一投递路径，不会出现双投递；待后续批次做路径切换时，
-// 装配层在同一调用点接线即可。
-//
-// 明确不做：不改 assemble.go 的组件构造顺序、不做旧路径瘦身、不新增 flag。
-// （P3d-2 接线本身落在 v3attach.go：AttachV3Deliver 已由 newAssembly 调用。）
+// WireV3.deliverLoop 按已认证连接运行；LegacyDirectEnabled 是与 Router
+// 双投递保护共用的唯一路径判定源。连接建立时钩子等首帧确定线格式
+// （wireKnown），避免把 protobuf blob 投给 JSON 浏览器。装配接线见
+// v3attach.go（AttachV3Deliver 由 newAssembly 调用）。
 package main
 
 import (

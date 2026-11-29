@@ -612,6 +612,12 @@ func (f *flusher) emitMentionNotices(ctx context.Context, m store.PendingMsg, me
 		}
 		e := &env{Kind: uint32(kinds.KindConvPayload), ConvID: uint64(m.Cid),
 			UserID: uid, Payload: body}
+		// 202 属于 v3Suppressible：v3-on 时 Router 会抑制旧直投，
+		// 必须同时写入 mailbox，否则 @提及通知永远到不了对端。
+		if f.v3 != nil {
+			f.v3.offerTo(ctx, uint32(kinds.KindConvPayload), uint64(m.Cid),
+				[]uint64{uid}, "", body, m.MsgID, m.Seq)
+		}
 		if !f.putBulk(e) {
 			e.releaseShared()
 			f.lg.Warn("flusher: mention notice dropped (lane full)", "cid", m.Cid, "uid", uid)

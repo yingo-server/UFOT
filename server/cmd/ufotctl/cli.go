@@ -308,9 +308,8 @@ func (g *globals) resolveAdmin(e *environment) {
 		g.CSRF = creds.CSRF
 	}
 	if g.AdminURL == "" {
-		// Built-in default matches config/chatd.toml admin_listen; override with
-		// --admin-url or UFOT_ADMIN_URL.
-		g.AdminURL = "http://127.0.0.1:7780"
+		// 7781 是管理 REST 面（/api/v1/*）；7780 是 admin inject 面。
+		g.AdminURL = "http://127.0.0.1:7781"
 	}
 }
 

@@ -336,11 +336,11 @@ func (f *fanoutPlane) setAdaptiveStore(a *adaptiveStore) { f.adaptive = a }
 // behaviour.
 func (f *fanoutPlane) setPullCapability(fn PullCapabilityFn) { f.pullCapable = fn }
 
-// start launches the aggregator + the broadcaster workers.
+// start launches the aggregator; broadcaster workers are started in aggregate()
+// from the shared bcast channel (the former empty loop here was a refactor
+// artifact — leaving it invited false assumptions about worker lifecycle).
 func (f *fanoutPlane) start(ctx context.Context) {
 	go f.aggregate(ctx)
-	for i := 0; i < fanoutWorkers; i++ {
-	}
 }
 
 // Stats returns the counter snapshot.

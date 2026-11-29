@@ -1,25 +1,9 @@
-// v3deliver.go —— v3 总线 P3d-2a（窄版）：把 DeliveryPlane 的 Pump 循环封装成
-// 可被连接层调用的 per-conn 投递 goroutine（docs/v3-bus-design.md §3/§9）。
+// v3deliver.go — per-connection mailbox 投递循环与 kind 15 ACK 形态桥。
 //
-// P3d-2（接线批，docs/lts-1.4-remaining.md §1 CORE-3）已交付：
-//   - AttachV3Deliver 真接线在 v3attach.go（newAssembly 调用点）；
-//   - 双投递保护（唯一路径判定）在 v3hooks.go DeliveryEnabled；
-//   - kind 15 ACK 桥接形态在 mailbox.go（deliverLoopKind15 为其转调目标）。
-//
-// 本文件的其余内容仍是 P3d-2a 的原始单元语义：
-//   - AttachV3Deliver(a *assembly)：入口，nil 安全；内部句柄不齐时不接任何东西；
-//   - WireV3.deliverLoop(ctx, uid, dev, send)：per-conn 订阅 + Pump 循环 +
-//     kind 15 批量 ACK 回调注入（OnAck）；
-//   - WireV3.deliverLoopKind15：ACK 帧形态桥（仅做形态判别与转调 OnAck）。
-//
-// 明确不做（与 P3d-2 全量版的边界）：
-//   - 不改任何既有文件（连接写循环、router、pipe、fanout 一行不动）；
-//   - 不在 newAssembly / run 中调用 AttachV3Deliver（无人调用 = 零行为变化，
-//     §9 中间态铁律：旧直投路径仍是唯一投递路径）；
-//   - 不写数据库、不改 flags/policy/config，不新增 flag；
-//   - 不做旧路径瘦身与背压统计上报（Bus.PausedConns / BackpressureDepth 属
-//     P3d-2 全量版，见 docs/v3-p0-checklist.md §5「P3d 计划（更新）」）。
-//
+// deliverLoop(ctx, uid, dev, send) 订阅该连接的 mailbox，按 cursor  Pump
+// 条目并调 send 写帧；瞬时读失败退避重试，send 失败与 ctx 取消才退出。
+// deliverLoopKind15 把客户端批量 ACK 转调 Plane.OnAck 完成 credit 归还
+// 与游标持久化。装配见 v3attach.go / v3hooks.go。
 // 生命周期：deliverLoop 返回即完成 Unsubscribe；连接断开方负责 cancel ctx。
 // send 返回 error（连接写失败）→ 立即 Unsubscribe 并退出：该条未确认，仍滞留
 // mailbox，重连后由 Resume / Plane.Subscribe 的持久化 cursor 续传（§3.1）。

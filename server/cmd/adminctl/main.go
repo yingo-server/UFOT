@@ -169,9 +169,9 @@ func resolveGlobals(g *globals) error {
 		g.Server = creds.Server
 	}
 	if g.Server == "" {
-		// Built-in default matches config/chatd.toml admin_listen; override with
-		// --server or UFOT_ADMIN_URL.
-		g.Server = "http://127.0.0.1:7780"
+		// 7781 是管理 REST 面（/api/v1/*）；7780 是 admin inject 面，
+		// 不能用于 whoami/flags 等 REST 命令（曾导致裸命令 404）。
+		g.Server = "http://127.0.0.1:7781"
 	}
 	if g.Token == "" {
 		g.Token = os.Getenv("UFOT_ADMIN_TOKEN")
