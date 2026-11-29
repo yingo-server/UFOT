@@ -188,6 +188,10 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		s.unauthorized(w)
 		return
 	}
+	// 总量上限：ParseMultipartForm 的 1MiB 只是内存阈值，更大的字段会落
+	// 临时文件；不计总量会让攻击者用巨型 junk 字段填满磁盘。
+	const maxFormBytes = maxFileBytes + 1<<20 // 文件内容 + 合理头部开销
+	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid multipart form", "code": "BAD_REQUEST"})
 		return

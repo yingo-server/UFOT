@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -292,6 +293,20 @@ func validateSubscription(endpoint, p256dh, auth string) (Subscription, error) {
 	if u.Scheme != "https" {
 		return Subscription{}, errors.New("endpoint must be https")
 	}
+	// SSRF 防线：Web Push endpoint 由用户提供，绝不能指向内网/环回/
+	// 元数据服务。解析 hostname 并拒绝所有非公网 IP；字面 IP 直接判定，
+	// 域名在发送时还会由 transport 的 DialContext 再校验一次（防 DNS rebinding）。
+	host := u.Hostname()
+	if host == "" || strings.EqualFold(host, "localhost") {
+		return Subscription{}, errors.New("endpoint host not allowed")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if !isPublicIP(ip) {
+			return Subscription{}, errors.New("endpoint IP not allowed")
+		}
+	} else if strings.HasSuffix(strings.ToLower(host), ".localhost") {
+		return Subscription{}, errors.New("endpoint host not allowed")
+	}
 	if p256dh == "" || auth == "" {
 		return Subscription{}, errors.New("missing keys")
 	}
@@ -313,6 +328,17 @@ func validateSubscription(endpoint, p256dh, auth string) (Subscription, error) {
 		return Subscription{}, errors.New("invalid auth")
 	}
 	return Subscription{Endpoint: endpoint, P256DH: p256dh, Auth: auth}, nil
+}
+
+// isPublicIP 判定向公网推送端点的目标 IP 是否可安全连接。
+// 拒绝 loopback / 私有段 / link-local（含 169.254.169.254 云元数据）/ IPv6 ULA
+// 与 unspecified，避免用户通过订阅接口把服务端变成内网 SSRF 跳板。
+func isPublicIP(ip net.IP) bool {
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return false
+	}
+	return ip.To4() != nil || ip.To16() != nil
 }
 
 // decodeB64URL decodes base64url with or without padding.
