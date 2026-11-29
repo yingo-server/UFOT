@@ -313,11 +313,13 @@ log "安装后端二进制"
 
 BOOT="$PREFIX/releases/bootstrap"
 installed_bin=0
-# 发布包的二进制在包根目录（tarball 顶层），源码构建在 dist/ —— 两处都找。
+# 唯一规范布局：发布包与源码构建都把二进制放 bin/（与 release.sh 的
+# $1/bin/chatd 与 current/bin 符号链接一致）。历史包根/dist 查找已移除，
+# 避免"包根 vs bin/"不一致导致换版后 switch_to 找不到二进制。
 for b in chatd chatd-pg; do
   src=""
-  [ -f "$REPO_DIR/$b" ] && src="$REPO_DIR/$b"
-  [ -z "$src" ] && [ -f "$REPO_DIR/dist/$b" ] && src="$REPO_DIR/dist/$b"
+  [ -f "$REPO_DIR/bin/$b" ] && src="$REPO_DIR/bin/$b"
+  [ -z "$src" ] && [ -f "$REPO_DIR/dist/bin/$b" ] && src="$REPO_DIR/dist/bin/$b"
   if [ -n "$src" ]; then
     install -m 0755 -o root -g root "$src" "$BOOT/bin/$b"
     log "  安装 $b"
@@ -325,7 +327,7 @@ for b in chatd chatd-pg; do
   fi
 done
 if [ "$installed_bin" -eq 0 ]; then
-  die "未找到 chatd 二进制（查找过 $REPO_DIR/chatd 与 $REPO_DIR/dist/chatd）—— 包损坏或未构建"
+  die "未找到 bin/chatd（查找过 $REPO_DIR/bin/chatd 与 $REPO_DIR/dist/bin/chatd）—— 包损坏或未构建"
 fi
 
 # current / bin 全部用符号链接，发布只切换 current（原子 rename）

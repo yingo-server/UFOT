@@ -75,6 +75,13 @@ func (l *dedupLRU) Seen(key uint64) bool {
 	return false
 }
 
+// Forget 撤销一次登记，仅在底层写入失败时调用：去重键必须在持久化
+// 成功后才视为"已投递"，否则一次瞬时的 SQLite busy 会让该帧永远丢掉
+// （v3 灰度 uid 旧直投被抑制，mailbox 是唯一投递路径）。
+func (l *dedupLRU) Forget(key uint64) {
+	delete(l.live, key)
+}
+
 // userMailbox 是单写者状态机（同一 uid 的全部访问持 mu）。
 type userMailbox struct {
 	mu     sync.Mutex
@@ -140,11 +147,13 @@ func (h *MailboxHub) Offer(ctx context.Context, uid int64, env Envelope) (int64,
 	u := h.user(uid)
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.dedup.Seen(env.DedupKey(uid)) {
+	key := env.DedupKey(uid)
+	if u.dedup.Seen(key) {
 		return 0, nil
 	}
-	seq, err := h.store.Append(ctx, uid, dedupKeyString(env.DedupKey(uid)), env.Blob)
+	seq, err := h.store.Append(ctx, uid, dedupKeyString(key), env.Blob)
 	if err != nil {
+		u.dedup.Forget(key) // 写入失败 → 撤销登记，后续重试仍有机会投递
 		return 0, err
 	}
 	u.head = seq // 序号分配与追加在同一把锁内（§2.2 铁律）

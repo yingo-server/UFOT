@@ -106,17 +106,18 @@ fi
 
 # ---------------------------------------------------------------------------
 # 2. 打包（tar.gz + SHA256SUMS）
-#    包布局必须与 install.sh 的查找顺序一致：二进制在包根（chatd、chatd-pg），
-#    deploy/ 需含 install.sh 实际引用的全部子目录（systemd/journald/keygen/lib）。
+#    包布局必须与 remote switch_to 一致：二进制在 bin/（current/bin 符号链接
+#    指向该目录），deploy/ 含 install.sh 实际引用的全部子目录。
 # ---------------------------------------------------------------------------
 STAGE="dist/pkg-$VERSION"
 rm -rf "$STAGE"
-mkdir -p "$STAGE/deploy"
+mkdir -p "$STAGE/deploy" "$STAGE/bin"
 
-# 二进制放包根（install.sh 依次找包根/chatd 与 dist/chatd —— 见 install.sh §6）
+# 二进制放 bin/（与 install.sh 安装布局 + release.sh switch_to 的 $1/bin/chatd 一致）
 for f in dist/chatd dist/chatd-pg; do
-  [ -f "$f" ] && install -m 0755 "$f" "$STAGE/"
+  [ -f "$f" ] && install -m 0755 "$f" "$STAGE/bin/"
 done
+[ -x "$STAGE/bin/chatd" ] || { echo "release: missing bin/chatd" >&2; exit 78; }
 
 # 部署件随包发布，保证「发布即自包含」——必须包含 install.sh 无条件引用的
 # 全部路径（journald/ 缺失会让安装第 7 步硬失败）。

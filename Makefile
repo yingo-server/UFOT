@@ -60,8 +60,8 @@ kinds:
 # release: 单二进制（trimpath、去符号）
 # ---------------------------------------------------------------------------
 release:
-	mkdir -p $(DIST_DIR)
-	go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/$(BIN) ./server/cmd/chatd
+	mkdir -p $(DIST_DIR)/bin
+	go build -trimpath -ldflags "-s -w -X main.version=$(shell git describe --tags --always --dirty 2>/dev/null || echo dev)" -o $(DIST_DIR)/bin/$(BIN) ./server/cmd/chatd
 
 # ---------------------------------------------------------------------------
 # release-all: release + 自包含 tar.gz + SHA256SUMS

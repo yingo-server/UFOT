@@ -30,7 +30,12 @@ import (
 	"time"
 
 	"github.com/yingo-server/UFOT/server/internal/bus/delivery"
+	"github.com/yingo-server/UFOT/server/internal/pkg/log"
 )
+
+// deliverLoop 的日志域：机制层的瞬态失败必须留痕（灰度 uid 的旧直投被
+// 抑制时，mailbox 是唯一路径——静默退出等于永久丢帧）。
+var v3deliverLog = log.For("v3-deliver")
 
 // deliverPollInterval 是 PAUSED / 追平态的轮询间隔。机制项（非策略）：
 // 值取得足够小以保住帧间延迟，又足够大避免死连接空转烧 CPU。
@@ -79,14 +84,22 @@ func (w *WireV3) deliverLoop(ctx context.Context, uid int64, dev string, send de
 		// Pump 逐条 send；credit 流控 / PAUSED / 判死都在 Plane 内部。
 		res := w.Plane.Pump(ctx, c)
 		if res.Err != nil {
-			// send 写失败（连接问题）→ 退出；读失败也可能是 ctx 取消，
-			// 统一以 ctx 是否存活区分：连接没了就退出，抖动就重试。
 			if ctx.Err() != nil {
 				return
 			}
-			// 区分不出读写错误时保守退出：send 失败滞留条目可续传，
-			// 误退出的代价远小于对死连接空转。
-			return
+			// 区分读写错误：mailbox 读失败（SQLite busy / 瞬时 IO）不得退出，
+			// 否则灰度 uid 的旧直投已被抑制、mailbox 又没人消费 → 永久丢帧。
+			// 与 doc comment 的承诺对齐：退避后重试，错误必须留痕。
+			v3deliverLog.Warn("pump failed; retrying", "uid", uid, "dev", dev,
+				"err", res.Err.Error())
+			t := time.NewTimer(deliverPollInterval)
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return
+			case <-t.C:
+			}
+			continue
 		}
 		if res.ShouldClose {
 			// 判死（PAUSED 超 slow_consumer_close_s）：交给连接层关连接，

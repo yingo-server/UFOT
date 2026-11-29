@@ -162,18 +162,26 @@ jobs:
             mkdir -p dist
             exit 0
           fi
+          # 版本戳：git describe 让每个二进制自报版本，杜绝"tag/binary/docs 不一致"。
+          VER=$(git describe --tags --always 2>/dev/null || echo dev)
+          LDF="-s -w -X main.version=$VER"
           CGO_ENABLED=1 GOOS=$GOOS GOARCH=$GOARCH CC=$CC \
-            go build -trimpath -ldflags "-s -w" -o "stage/chatd$([ "$GOOS" = windows ] && echo .exe)" ./server/cmd/chatd
+            go build -trimpath -ldflags "$LDF" -o "stage/chatd$([ "$GOOS" = windows ] && echo .exe)" ./server/cmd/chatd
           # chatd-pg: SAME chatd source built with -tags pgdriver, which blank-
           # imports pgx/v5/stdlib so the "pgx" driver is registered in-process
           # and assemble.go step 8 opens the cold store. The default chatd
           # build stays driver-free (architecture red line).
           if [ "$GOOS" != windows ]; then
             CGO_ENABLED=1 GOOS=$GOOS GOARCH=$GOARCH CC=$CC \
-              go build -tags pgdriver -trimpath -ldflags "-s -w" -o "stage/chatd-pg" ./server/cmd/chatd
+              go build -tags pgdriver -trimpath -ldflags "$LDF" -o "stage/chatd-pg" ./server/cmd/chatd
           fi
-          mkdir -p stage/docs stage/deploy
+          mkdir -p stage/bin stage/docs stage/deploy
           cp README.md LICENSE stage/
+          # 二进制统一放 stage/bin/：与 deploy/release.sh 的 $1/bin/chatd 布局
+          # 及 install.sh 的安装布局一致（曾因包根 vs bin/ 不一致导致换版失败）。
+          mkdir -p stage/bin && mv stage/chatd stage/bin/chatd 2>/dev/null || true
+          [ "$GOOS" = windows ] && mv stage/chatd.exe stage/bin/chatd.exe 2>/dev/null || true
+          [ -f stage/chatd-pg ] && mv stage/chatd-pg stage/bin/chatd-pg 2>/dev/null || true
           cp docs/deploy.md docs/user-guide.md docs/admin-guide.md docs/known-issues.md stage/docs/ 2>/dev/null || true
           if [ "$GOOS" != windows ]; then
             cp -R deploy/systemd deploy/journald deploy/keygen deploy/lib deploy/install.sh deploy/install-interactive deploy/backup.sh deploy/release.sh deploy/Caddyfile deploy/ufot.toml deploy/policy.json stage/deploy/ 2>/dev/null || true
