@@ -25,8 +25,10 @@ import (
 
 const tuiRefreshInterval = 2 * time.Second
 
-// version is overridable with -ldflags "-X main.version=…".
+// version is overridable with -ldflags "-X main.version=… -X main.commit=… -X main.date=…".
 var version = "dev"
+var commit = "none"
+var date = "unknown"
 
 // tuiSnapshot is the rendered projection of assembly.dump's JSON output.
 type tuiSnapshot struct {

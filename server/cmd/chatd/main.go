@@ -55,6 +55,9 @@ func run() int {
 				cfgPath = args[i+1]
 				i++
 			}
+		case "--version", "-v":
+			fmt.Printf("ufot %s (commit %s, built %s)\n", version, commit, date)
+			return 0
 		case "--tui":
 			tui = true
 		case "--non-interactive":

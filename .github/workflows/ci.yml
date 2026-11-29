@@ -171,7 +171,9 @@ jobs:
           fi
           # 版本戳：git describe 让每个二进制自报版本，杜绝"tag/binary/docs 不一致"。
           VER=$(git describe --tags --always 2>/dev/null || echo dev)
-          LDF="-s -w -X main.version=$VER"
+          COMMIT=$(git rev-parse HEAD)
+          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          LDF="-s -w -X main.version=$VER -X main.commit=$COMMIT -X main.date=$DATE"
           CGO_ENABLED=1 GOOS=$GOOS GOARCH=$GOARCH CC=$CC \
             go build -trimpath -ldflags "$LDF" -o "stage/chatd$([ "$GOOS" = windows ] && echo .exe)" ./server/cmd/chatd
           # chatd-pg: SAME chatd source built with -tags pgdriver, which blank-
@@ -199,7 +201,14 @@ jobs:
           VER="$(git describe --tags --always 2>/dev/null | tr -d '\n' | tr -c 'A-Za-z0-9._-' '-')"
           NAME="ufot-$VER-$GOOS-$GOARCH.$PKG"
           mkdir -p dist
-          if [ "$PKG" = zip ]; then (cd stage && zip -qr "../dist/$NAME" .); else tar -czf "dist/$NAME" -C stage .; fi
+          if [ "$PKG" = zip ]; then
+            (cd stage && find . -type f -print0 | sort -z | zip -X -D -q -@ "../dist/$NAME")
+          else
+            # 可复现 tar：固定 mtime/owner/order + gzip -n（不嵌入时间戳和文件名）。
+            export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+            tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 \
+              --numeric-owner -cf - -C stage . | gzip -n -9 > "dist/$NAME"
+          fi
           ls -lh dist/
 
       - name: Upload artifact
