@@ -1,0 +1,217 @@
+/**
+ * 用户可见文案：只提供中文与英文两种语言。
+ * 技术代码、服务端原始 reason、HTTP status 等只允许写入 debug/log，
+ * 不得通过 t() 展示给用户。
+ */
+export type Lang = 'zh' | 'en';
+
+export const MESSAGES = {
+  'common.cancel': { zh: '取消', en: 'Cancel' },
+  'common.save': { zh: '保存', en: 'Save' },
+  'common.close': { zh: '关闭', en: 'Close' },
+  'common.send': { zh: '发送', en: 'Send' },
+  'common.refresh': { zh: '刷新', en: 'Refresh' },
+  'common.clear': { zh: '清空', en: 'Clear' },
+  'common.enable': { zh: '开启', en: 'Enable' },
+  'common.join': { zh: '进入', en: 'Join' },
+  'common.imagePlaceholder': { zh: '[图片]', en: '[Image]' },
+
+  'nav.chats': { zh: '会话', en: 'Chats' },
+  'nav.me': { zh: '我的', en: 'Me' },
+  'nav.mainNavigation': { zh: '主导航', en: 'Main navigation' },
+
+  'conn.connected': { zh: '已连接', en: 'Connected' },
+  'conn.connecting': { zh: '连接中', en: 'Connecting' },
+  'conn.reconnecting': { zh: '重连中', en: 'Reconnecting' },
+  'conn.failed': { zh: '连接失败', en: 'Connection failed' },
+  'conn.disconnected': { zh: '未连接', en: 'Not connected' },
+  'conn.statusLabel': { zh: '连接状态：{label}', en: 'Connection status: {label}' },
+  'conn.statusTitle': { zh: '连接状态', en: 'Connection status' },
+  'conn.connectedLatency': { zh: '已连接（延迟 {n} 毫秒）', en: 'Connected (latency {n} ms)' },
+  'conn.latencyMs': { zh: '{n} 毫秒', en: '{n} ms' },
+
+  'auth.tab.guest': { zh: '游客', en: 'Guest' },
+  'auth.tab.password': { zh: '密码', en: 'Password' },
+  'auth.methodAria': { zh: '登录方式', en: 'Sign-in method' },
+  'auth.loadingMethods': { zh: '正在获取登录方式…', en: 'Loading sign-in methods…' },
+  'auth.nicknameLabel': { zh: '昵称（可选）', en: 'Nickname (optional)' },
+  'auth.nicknameHint': { zh: '不填则由服务端生成游客昵称', en: 'If left empty, the server will generate a guest nickname' },
+  'auth.guestPlaceholder': { zh: '游客', en: 'Guest' },
+  'auth.accountLabel': { zh: '账号', en: 'Account' },
+  'auth.accountPlaceholder': { zh: '用户名', en: 'Username' },
+  'auth.passwordLabel': { zh: '密码', en: 'Password' },
+  'auth.signIn': { zh: '登录', en: 'Sign in' },
+  'auth.methodsFailed': { zh: '无法获取登录方式', en: 'Unable to load sign-in methods' },
+  'auth.emailPending': { zh: '邮件链接尚未被点击，请稍候或重新发送。', en: 'The email link has not been clicked yet. Please wait or resend.' },
+  'auth.loginFailed': { zh: '登录失败，请检查账号和密码后重试。', en: 'Sign-in failed. Please check your credentials and try again.' },
+  'auth.passwordUpdated': { zh: '密码已更新。', en: 'Password updated.' },
+  'auth.passwordChangeFailed': { zh: '修改密码失败', en: 'Failed to update password' },
+
+  'chat.listTitle': { zh: '会话', en: 'Chats' },
+  'chat.refreshAria': { zh: '刷新会话', en: 'Refresh conversations' },
+  'chat.searchPlaceholder': { zh: '搜索会话', en: 'Search conversations' },
+  'chat.emptyTitle': { zh: '还没有会话', en: 'No conversations yet' },
+  'chat.emptyDescription': { zh: '输入现有会话 ID 可进入聊天。', en: 'Enter an existing conversation ID to join a chat.' },
+  'chat.manualIdPlaceholder': { zh: '现有会话 ID', en: 'Existing conversation ID' },
+  'chat.listFailed': { zh: '会话列表暂时打不开，请稍后重试', en: 'The conversation list is unavailable right now. Please try again later.' },
+  'chat.fallbackTitle': { zh: '会话 {convId}', en: 'Conversation {convId}' },
+  'chat.fallbackTitlePlain': { zh: '会话', en: 'Conversation' },
+  'chat.notFoundTitle': { zh: '会话不存在', en: 'Conversation not found' },
+  'chat.notFoundDescription': { zh: '请从会话列表中选择一个会话。', en: 'Select a conversation from the list.' },
+  'chat.backToList': { zh: '返回会话列表', en: 'Back to conversation list' },
+  'chat.memberCount': { zh: '{n} 名成员', en: '{n} members' },
+  'chat.infoAria': { zh: '会话信息', en: 'Conversation info' },
+  'chat.infoTitle': { zh: '会话信息', en: 'Conversation info' },
+  'chat.infoId': { zh: 'ID：{convId}', en: 'ID: {convId}' },
+  'chat.pin': { zh: '置顶', en: 'Pin' },
+  'chat.unpin': { zh: '取消置顶', en: 'Unpin' },
+  'chat.pinned': { zh: '已置顶', en: 'Pinned' },
+  'chat.unpinned': { zh: '已取消置顶', en: 'Unpinned' },
+  'chat.mute': { zh: '静音', en: 'Mute' },
+  'chat.unmute': { zh: '取消静音', en: 'Unmute' },
+  'chat.muted': { zh: '已静音', en: 'Muted' },
+  'chat.unmuted': { zh: '已取消静音', en: 'Unmuted' },
+  'chat.membersLabel': { zh: '成员（{n}）', en: 'Members ({n})' },
+  'chat.memberRow': { zh: '成员 {userId}', en: 'Member {userId}' },
+  'chat.roleOwner': { zh: '群主', en: 'Owner' },
+  'chat.roleMember': { zh: '成员', en: 'Member' },
+
+  'msg.editTitle': { zh: '编辑消息', en: 'Edit message' },
+  'msg.contentAria': { zh: '消息内容', en: 'Message content' },
+  'msg.forwardTitle': { zh: '转发到', en: 'Forward to' },
+  'msg.forward': { zh: '转发', en: 'Forward' },
+  'msg.recalling': { zh: '正在撤回', en: 'Recalling…' },
+  'msg.recallConfirm': { zh: '撤回后所有人都会看到「消息已撤回」。确定撤回吗？', en: 'After recall, everyone will see "Message recalled". Recall this message?' },
+  'msg.deleted': { zh: '已删除', en: 'Deleted' },
+  'msg.deleteConfirm': { zh: '删除后这条消息将不再显示。确定删除吗？', en: 'This message will no longer be shown. Delete it?' },
+  'msg.forwardNoTarget': { zh: '暂时没有其他会话可以转发', en: 'No other conversation available to forward to' },
+  'msg.forwarded': { zh: '已转发到「{title}」', en: 'Forwarded to "{title}"' },
+  'msg.jumpToLatest': { zh: '回到最新', en: 'Jump to latest' },
+  'msg.empty': { zh: '还没有消息，说点什么吧。', en: 'No messages yet. Say something.' },
+  'msg.tombstone': { zh: '消息已撤回', en: 'Message recalled' },
+  'msg.action.reply': { zh: '回复', en: 'Reply' },
+  'msg.action.edit': { zh: '编辑', en: 'Edit' },
+  'msg.action.forward': { zh: '转发', en: 'Forward' },
+  'msg.action.delete': { zh: '删除', en: 'Delete' },
+  'msg.action.recall': { zh: '撤回', en: 'Recall' },
+  'msg.retryHint': { zh: '发送失败，点此重试', en: 'Failed to send. Tap to retry.' },
+  'msg.cancelReply': { zh: '取消回复', en: 'Cancel reply' },
+
+  'composer.inputPlaceholder': { zh: '输入消息', en: 'Type a message' },
+  'composer.inputAria': { zh: '消息输入框', en: 'Message input' },
+  'composer.attach': { zh: '添加图片或文件', en: 'Add image or file' },
+  'composer.sendFailed': { zh: '消息没有发出去，请检查网络后重试', en: 'The message was not sent. Check your connection and try again.' },
+  'composer.uploadFailed': { zh: '文件没有传上去，请重试', en: 'The file failed to upload. Please try again.' },
+  'media.unsupportedType': { zh: '不支持的文件类型（.{ext}）。仅支持 {list}。', en: 'Unsupported file type (.{ext}). Supported: {list}.' },
+  'media.tooLarge': { zh: '文件超过上限（{n}MB）。', en: 'File exceeds the size limit ({n}MB).' },
+
+  'settings.title': { zh: '我的', en: 'Me' },
+  'settings.card.account': { zh: '账号', en: 'Account' },
+  'settings.card.nickname': { zh: '昵称', en: 'Nickname' },
+  'settings.card.security': { zh: '安全', en: 'Security' },
+  'settings.card.appearance': { zh: '外观', en: 'Appearance' },
+  'settings.card.notifications': { zh: '通知', en: 'Notifications' },
+  'settings.card.connection': { zh: '连接', en: 'Connection' },
+  'settings.displayNameLabel': { zh: '显示昵称', en: 'Display name' },
+  'settings.displayNameHint': { zh: '最多 32 个字符，保存后对方可见', en: 'Up to 32 characters, visible to others after saving' },
+  'settings.newPasswordLabel': { zh: '新密码', en: 'New password' },
+  'settings.newPasswordHint': { zh: '至少 10 个字符', en: 'At least 10 characters' },
+  'settings.passwordTooShort': { zh: '密码至少 10 个字符', en: 'Password must be at least 10 characters' },
+  'settings.nicknameSaved': { zh: '昵称已保存', en: 'Nickname saved' },
+  'settings.saveFailed': { zh: '保存失败，请重试', en: 'Failed to save. Please try again.' },
+  'settings.updateFailed': { zh: '修改失败', en: 'Failed to update' },
+  'settings.theme.dark': { zh: '深色', en: 'Dark' },
+  'settings.theme.light': { zh: '浅色', en: 'Light' },
+  'settings.theme.system': { zh: '跟随系统', en: 'System' },
+  'settings.pushLabel': { zh: 'Web Push 通知', en: 'Web Push notifications' },
+  'settings.pushUnavailable': { zh: '推送暂未开启，请联系管理员配置。', en: 'Push is not enabled yet. Please contact the administrator.' },
+  'settings.pushUnsupported': { zh: '当前浏览器不支持 Web Push', en: 'This browser does not support Web Push' },
+  'settings.pushEnabled': { zh: '已开启推送通知', en: 'Push notifications enabled' },
+  'settings.pushFailed': { zh: '开启推送失败', en: 'Failed to enable push notifications' },
+  'settings.pushHelp': { zh: '如无法开启通知，请稍后再试或联系管理员。', en: 'If notifications cannot be enabled, try again later or contact the administrator.' },
+  'settings.logout': { zh: '退出登录', en: 'Log out' },
+  'settings.logoutConfirm': { zh: '退出后需要重新登录。确定退出吗？', en: 'You will need to sign in again after logging out. Log out?' },
+
+  'debug.title': { zh: '调试日志', en: 'Debug log' },
+  'debug.summary': { zh: '共 {n} 条。所有 HTTP / WS 请求详情均已写入 IndexedDB（令牌已脱敏）。', en: '{n} entries. All HTTP/WS request details are stored in IndexedDB (tokens redacted).' },
+  'debug.loading': { zh: '读取中…', en: 'Loading…' },
+  'debug.empty': { zh: '（暂无日志）', en: '(No log entries)' },
+
+  'error.requestNotReady': { zh: '连接未就绪', en: 'Connection not ready' },
+  'error.requestTimeout': { zh: '请求超时', en: 'Request timed out' },
+  'error.sendFailed': { zh: '发送失败', en: 'Failed to send' },
+  'error.requestFailed': { zh: '请求失败，请稍后重试。', en: 'The request failed. Please try again later.' },
+  'error.operationFailed': { zh: '操作失败，请稍后重试。', en: 'The operation failed. Please try again later.' },
+  'error.rateLimited': { zh: '发送过于频繁，请稍后再试', en: 'You are sending too quickly. Please try again shortly.' },
+  'error.kickedDefault': { zh: '你已被管理员下线', en: 'You have been signed out by an administrator' },
+  'error.401': { zh: '登录状态已过期，请重新登录。', en: 'Your session has expired. Please sign in again.' },
+  'error.403': { zh: '你没有执行此操作的权限。', en: 'You do not have permission to perform this action.' },
+  'error.404': { zh: '请求的内容不存在或已被删除。', en: 'The requested content does not exist or has been removed.' },
+  'error.429': { zh: '操作过于频繁，请稍后再试。', en: 'Too many requests. Please try again later.' },
+  'error.4290': { zh: '发送过于频繁，请稍后再试。', en: 'You are sending too quickly. Please try again shortly.' },
+  'error.500': { zh: '服务暂时不可用，请稍后再试。', en: 'The service is temporarily unavailable. Please try again later.' },
+  'error.NETWORK_ERROR': { zh: '网络连接失败，请检查网络后重试。', en: 'Network connection failed. Please check your connection and try again.' },
+  'error.REQUEST_TIMEOUT': { zh: '请求超时，请稍后重试。', en: 'The request timed out. Please try again later.' },
+  'error.UNKNOWN_ERROR': { zh: '发生未知错误，请稍后重试。', en: 'An unknown error occurred. Please try again later.' },
+  'error.sendForbidden403': { zh: '你不是该会话成员，无法发送消息', en: 'You are not a member of this conversation and cannot send messages' },
+} as const;
+
+export type MessageKey = keyof typeof MESSAGES;
+
+let currentLang: Lang = 'zh';
+
+export function setLang(lang: Lang): void {
+  currentLang = lang;
+  try {
+    localStorage.setItem('ufot.lang', lang);
+  } catch {
+    // localStorage 被禁用时静默降级，不影响功能。
+  }
+}
+
+export function getLang(): Lang {
+  return currentLang;
+}
+
+export function initLang(): void {
+  try {
+    const saved = localStorage.getItem('ufot.lang');
+    if (saved === 'zh' || saved === 'en') {
+      currentLang = saved;
+      return;
+    }
+    const nav = typeof navigator !== 'undefined' ? navigator.language.toLowerCase() : '';
+    currentLang = nav.startsWith('zh') ? 'zh' : 'en';
+  } catch {
+    currentLang = 'zh';
+  }
+}
+
+/** 取用户可见文案，并替换 {key} 占位符。 */
+export function t(key: MessageKey, vars?: Record<string, string | number>): string {
+  const entry = MESSAGES[key];
+  let text: string = entry[currentLang];
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) {
+      text = text.replaceAll(`{${k}}`, String(v));
+    }
+  }
+  return text;
+}
+
+/** 技术错误码 → 文案 key（永不返回原始 code/reason）。 */
+export function userErrorKey(code: string | number): MessageKey {
+  const normalized = String(code);
+  const map: Record<string, MessageKey> = {
+    '401': 'error.401',
+    '403': 'error.403',
+    '404': 'error.404',
+    '429': 'error.429',
+    '4290': 'error.4290',
+    '500': 'error.500',
+    NETWORK_ERROR: 'error.NETWORK_ERROR',
+    REQUEST_TIMEOUT: 'error.REQUEST_TIMEOUT',
+    UNKNOWN_ERROR: 'error.UNKNOWN_ERROR',
+  };
+  return map[normalized] ?? 'error.UNKNOWN_ERROR';
+}

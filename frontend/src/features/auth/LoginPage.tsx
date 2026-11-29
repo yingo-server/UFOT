@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { Button, Field, Tabs, TextInput } from '@/ui/primitives/controls';
 import { useAuthStore } from '@/core/store/auth';
+import { t } from '@/core/i18n/messages';
 
 type Method = 'guest' | 'password';
 
@@ -57,42 +58,42 @@ export function LoginPage() {
             value={method}
             options={available.map((m) => ({
               value: m,
-              label: m === 'guest' ? '游客' : '密码',
+              label: m === 'guest' ? t('auth.tab.guest') : t('auth.tab.password'),
             }))}
             onChange={setMethod}
-            ariaLabel="登录方式"
+            ariaLabel={t('auth.methodAria')}
           />
         ) : (
-          <div className="uf-faint">正在获取登录方式…</div>
+          <div className="uf-faint">{t('auth.loadingMethods')}</div>
         )}
 
         <div className="uf-login__form">
           {method === 'guest' ? (
-            <Field label="昵称（可选）" hint="不填则由服务端生成游客昵称">
+            <Field label={t('auth.nicknameLabel')} hint={t('auth.nicknameHint')}>
               {(id) => (
                 <TextInput
                   id={id}
                   value={nickname}
                   maxLength={32}
-                  placeholder="游客"
+                  placeholder={t('auth.guestPlaceholder')}
                   onChange={(event) => setNickname(event.target.value)}
                 />
               )}
             </Field>
           ) : (
             <>
-              <Field label="账号">
+              <Field label={t('auth.accountLabel')}>
                 {(id) => (
                   <TextInput
                     id={id}
                     value={account}
                     autoComplete="username"
-                    placeholder="用户名"
+                    placeholder={t('auth.accountPlaceholder')}
                     onChange={(event) => setAccount(event.target.value)}
                   />
                 )}
               </Field>
-              <Field label="密码">
+              <Field label={t('auth.passwordLabel')}>
                 {(id) => (
                   <TextInput
                     id={id}
@@ -115,7 +116,7 @@ export function LoginPage() {
           ) : null}
 
           <Button variant="primary" block loading={auth.busy} onClick={() => void submit()}>
-            登录
+            {t('auth.signIn')}
           </Button>
         </div>
       </div>

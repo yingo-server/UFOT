@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/ui/primitives/controls';
 import { readDebug, clearDebug, debugText, type DebugEntry } from '@/core/debug/db';
+import { t } from '@/core/i18n/messages';
 
 export function DebugPage() {
   const [entries, setEntries] = useState<DebugEntry[]>([]);
@@ -26,7 +27,7 @@ export function DebugPage() {
       </header>
       <div className="uf-page__body">
         <p className="uf-faint">共 {entries.length} 条。所有 HTTP / WS 请求详情均已写入 IndexedDB（令牌已脱敏）。</p>
-        <pre className="uf-pre">{loading ? '读取中…' : debugText(entries) || '（暂无日志）'}</pre>
+        <pre className="uf-pre">{loading ? t('debug.loading') : debugText(entries) || t('debug.empty')}</pre>
       </div>
     </div>
   );

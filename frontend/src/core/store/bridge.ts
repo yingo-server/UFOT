@@ -22,6 +22,10 @@ import { useAuthStore } from './auth';
 import { useUiStore } from './ui';
 import { ConvType } from '@/core/domain/conv';
 import type { ChatMessage, MediaItem } from '@/core/domain/types';
+import { t, userErrorKey } from '@/core/i18n/messages';
+import type { MessageKey } from '@/core/i18n/messages';
+
+const tx = (key: MessageKey, vars?: Record<string, string | number>) => t(key, vars);
 
 interface ConnState {
   state: ConnectionState;
@@ -68,13 +72,13 @@ export function requestWithReply(
 ): Promise<{ ok: boolean; error?: string; body?: unknown }> {
   return new Promise((resolve, reject) => {
     if (!client || client.state !== 'open') {
-      reject(new Error('连接未就绪'));
+      reject(new Error(tx('error.requestNotReady')));
       return;
     }
     const requestId = newRequestId(`k${kind}`);
     const timer = setTimeout(() => {
       pending.delete(requestId);
-      reject(new Error('请求超时'));
+      reject(new Error(tx('error.requestTimeout')));
     }, options.timeoutMs ?? 8000);
     pending.set(requestId, {
       resolve: (body) => resolve({ ok: true, body }),
@@ -85,7 +89,7 @@ export function requestWithReply(
     if (!ok) {
       clearTimeout(timer);
       pending.delete(requestId);
-      reject(new Error('发送失败'));
+      reject(new Error(tx('error.sendFailed')));
     }
   });
 }
@@ -96,7 +100,11 @@ function settlePending(requestId: string, ok: boolean, error: string | undefined
   clearTimeout(call.timer);
   pending.delete(requestId);
   if (ok) call.resolve(body);
-  else call.reject(new Error(error ?? '请求失败'));
+  if (!ok) {
+    // 服务端原始 error 只进控制台/debug，不展示给用户。
+    if (error) console.debug('[ufot] request rejected', { requestId, error });
+    call.reject(new Error(tx('error.requestFailed')));
+  }
   return true;
 }
 
@@ -349,7 +357,8 @@ function handleFrame(frame: {
           conv.upsertFromPayload(body as Record<string, unknown>);
         }
       } else if (!ok && errorText) {
-        ui.pushToast(`操作失败：${errorText}`, 'error');
+        console.debug('[ufot] data result rejected', { requestId, error: errorText });
+        ui.pushToast(tx('error.operationFailed'), 'error');
       }
       break;
     }
@@ -383,26 +392,25 @@ function handleFrame(frame: {
     case Kind.RATE_LIMITED: {
       const payload = frame.payload ?? {};
       const retryAfterMs = Number(payload.retry_after_ms ?? payload.retryAfterMs ?? 500);
-      useConnStore.setState({ detail: `服务端限流，${retryAfterMs}ms 后重试` });
-      ui.pushToast('发送过于频繁，请稍后再试', 'warn');
+      // 技术细节只进状态诊断，不展示给用户。
+      useConnStore.setState({ detail: `rate limited, retry after ${retryAfterMs}ms` });
+      ui.pushToast(tx('error.rateLimited'), 'warn');
       break;
     }
     case Kind.KICKED: {
       const payload = frame.payload ?? {};
-      const reason = String(payload.reason ?? '你已被管理员下线');
+      const reason = String(payload.reason ?? '');
       useConnStore.setState({ kickedReason: reason });
-      ui.pushToast(reason, 'error');
+      ui.pushToast(tx('error.kickedDefault'), 'error');
       void useAuthStore.getState().logout();
       break;
     }
     case Kind.ERROR: {
       const payload = frame.payload ?? {};
       const code = Number(payload.code ?? 0);
-      const reason = String(payload.reason ?? '未知错误');
-      useConnStore.setState({ detail: `服务端错误：${reason}` });
-      // 发送被服务端拒绝（403 not member / 4290 限流等）：不能让乐观消息
-      // 永远停在 clock。把当前会话最近一条 pending 标记为 failed，用户可
-      // 看到失败并可重试或切换会话。
+      const reason = String(payload.reason ?? '');
+      useConnStore.setState({ detail: `server error ${code}: ${reason}` });
+      // 发送被服务端拒绝：不能让乐观消息永远停在 clock。
       if (code === 403 || code === 404 || code >= 4000) {
         const convId = frame.convId || Number(payload.conv_id ?? 0);
         if (convId) {
@@ -411,10 +419,7 @@ function handleFrame(frame: {
           if (lastPending) useMsgStore.getState().setStatus(convId, lastPending.msgId, 'failed');
         }
       }
-      ui.pushToast(
-        code === 403 ? '你不是该会话成员，无法发送消息' : `操作失败：${reason}`,
-        'error',
-      );
+      ui.pushToast(tx(code === 403 ? 'error.sendForbidden403' : userErrorKey(code)), 'error');
       break;
     }
     default:

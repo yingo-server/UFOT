@@ -1,3 +1,5 @@
+import { t, userErrorKey } from '@/core/i18n/messages';
+
 /**
  * HTTP 客户端：统一错误归一 + 鉴权传递。
  *
@@ -75,7 +77,7 @@ function buildUrl(base: string, path: string): string {
 
 /** 从后端五花八门的错误体里抽出 {code, message, retry_after_ms}。 */
 export function normalizeErrorBody(body: unknown, status: number): ApiErrorShape {
-  const fallback = `请求失败（HTTP ${status}）`;
+  const fallback = t(userErrorKey(status));
   if (!body || typeof body !== 'object') {
     return { code: `HTTP_${status}`, message: fallback, status };
   }

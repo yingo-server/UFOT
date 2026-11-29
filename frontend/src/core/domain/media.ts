@@ -11,6 +11,7 @@
 import { env } from '@/core/config/env';
 import { request } from '@/core/net/http';
 import type { MediaItem } from './types';
+import { t } from '@/core/i18n/messages';
 
 export const MEDIA_LIMITS = {
   image: 8 * 1024 * 1024,
@@ -40,7 +41,7 @@ const EXTENSION_MIME: Record<string, string> = {
 export function precheckFile(file: File): string | null {
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
   if (!EXTENSION_MIME[ext]) {
-    return `不支持的文件类型（.${ext}）。仅支持 ${Object.keys(EXTENSION_MIME).join(' / ')}。`;
+    return t('media.unsupportedType', { ext, list: Object.keys(EXTENSION_MIME).join(' / ') });
   }
   const limit = file.type.startsWith('image/')
     ? MEDIA_LIMITS.image
@@ -48,7 +49,7 @@ export function precheckFile(file: File): string | null {
       ? MEDIA_LIMITS.audio
       : MEDIA_LIMITS.file;
   if (file.size > limit) {
-    return `文件超过上限（${Math.round(limit / 1024 / 1024)}MB）。`;
+    return t('media.tooLarge', { n: Math.round(limit / 1024 / 1024) });
   }
   return null;
 }

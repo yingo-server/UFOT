@@ -22,6 +22,8 @@ function Toasts() {
 const container = document.getElementById('root');
 if (!container) throw new Error('缺少 #root 容器');
 
+import { initLang } from '@/core/i18n/messages';
+initLang();
 createRoot(container).render(
   <StrictMode>
     <HashRouter>

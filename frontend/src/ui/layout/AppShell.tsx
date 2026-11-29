@@ -7,6 +7,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { Icon } from '@/ui/primitives/Icon';
 import { useConnStore } from '@/core/store/bridge';
 import { useUiStore } from '@/core/store/ui';
+import { t } from '@/core/i18n/messages';
 
 export function AppShell() {
   const state = useConnStore((s) => s.state);
@@ -26,12 +27,12 @@ export function AppShell() {
 
   return (
     <div className="uf-shell">
-      <nav className="uf-rail" aria-label="主导航">
+      <nav className="uf-rail" aria-label={t('nav.mainNavigation')}>
         <span className="uf-rail__logo" title="UFOT">UF</span>
-        <NavLink to="/chats" className={({ isActive }) => `uf-rail__item${isActive ? ' uf-rail__item--active' : ''}`} aria-label="会话">
+        <NavLink to="/chats" className={({ isActive }) => `uf-rail__item${isActive ? ' uf-rail__item--active' : ''}`} aria-label={t('nav.chats')}>
           <Icon name="chat" />
         </NavLink>
-        <NavLink to="/me" className={({ isActive }) => `uf-rail__item${isActive ? ' uf-rail__item--active' : ''}`} aria-label="我的">
+        <NavLink to="/me" className={({ isActive }) => `uf-rail__item${isActive ? ' uf-rail__item--active' : ''}`} aria-label={t('nav.me')}>
           <Icon name="user" />
         </NavLink>
         <div className="uf-grow" />
@@ -58,11 +59,11 @@ export function AppShell() {
       <nav className="uf-bottomtabs" aria-label="底部导航">
         <NavLink to="/chats" className={({ isActive }) => `uf-bottomtabs__item${isActive ? ' uf-bottomtabs__item--active' : ''}`}>
           <Icon name="chat" />
-          <span>会话</span>
+          <span>{t('nav.chats')}</span>
         </NavLink>
         <NavLink to="/me" className={({ isActive }) => `uf-bottomtabs__item${isActive ? ' uf-bottomtabs__item--active' : ''}`}>
           <Icon name="user" />
-          <span>我的</span>
+          <span>{t('nav.me')}</span>
         </NavLink>
       </nav>
     </div>

@@ -8,6 +8,7 @@ import { useConvStore } from '@/core/store/conv';
 import { conversationFromPayload } from '@/core/store/conv';
 import { useUiStore } from '@/core/store/ui';
 import { requestListMyConversations } from '@/core/store/bridge';
+import { t } from '@/core/i18n/messages';
 
 function formatTime(ts?: number): string {
   if (!ts) return '';
@@ -72,7 +73,7 @@ export function ConversationList() {
     isPinned: boolean,
   ) => (
     <button key={convId} type="button" className="uf-conv" onClick={() => navigate(`/chats/${convId}`)}>
-      <Avatar name={title || '会话'} />
+      <Avatar name={title || t('chat.fallbackTitlePlain')} />
       <span className="uf-conv__body">
         <span className="uf-conv__row">
           <span className="uf-conv__title truncate">{title || `会话 ${convId}`}</span>
@@ -95,7 +96,7 @@ export function ConversationList() {
         <IconButton icon="refresh" label="刷新会话" onClick={() => void refresh()} />
         <TextInput
           value={query}
-          placeholder="搜索会话"
+          placeholder={t('chat.searchPlaceholder')}
           onChange={(event) => setQuery(event.target.value)}
           aria-label="搜索会话"
         />

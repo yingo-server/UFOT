@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { IconButton } from './controls';
+import { t } from '@/core/i18n/messages';
 
 export interface DialogProps {
   open: boolean;
@@ -76,7 +77,7 @@ export function Dialog({ open, title, onClose, children, actions, dismissable = 
           <h2 id={titleId} className="uf-dialog__title" style={{ margin: 0 }}>
             {title}
           </h2>
-          <IconButton icon="close" label="关闭" onClick={onClose} />
+          <IconButton icon="close" label={t('common.close')} onClick={onClose} />
         </div>
         {children}
         {actions ? <div className="uf-dialog__actions">{actions}</div> : null}

@@ -6,6 +6,7 @@ import { create } from 'zustand';
 import { ApiError, setAuthTokenProvider } from '@/core/net/http';
 import * as authApi from '@/core/domain/auth';
 import type { AuthMethods, Session } from '@/core/domain/types';
+import { t } from '@/core/i18n/messages';
 
 const SESSION_KEY = 'ufot.session';
 
@@ -93,7 +94,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const methods = await authApi.fetchAuthMethods(signal);
       set({ methods, methodsError: null });
     } catch (error) {
-      const message = error instanceof Error ? error.message : '无法获取登录方式';
+      const message = error instanceof Error ? error.message : t('auth.methodsFailed');
       set({ methodsError: message });
     }
   },
@@ -139,7 +140,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         case 'email': {
           const sessionOrNull = await authApi.pollEmailLink(input.email, input.challengeId);
           if (!sessionOrNull) {
-            set({ busy: false, notice: '邮件链接尚未被点击，请稍候或重新发送。' });
+            set({ busy: false, notice: t('auth.emailPending') });
             return;
           }
           session = sessionOrNull;
@@ -149,7 +150,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       persist(session);
       set({ session, status: 'authenticated', busy: false });
     } catch (error) {
-      const message = error instanceof Error ? error.message : '登录失败';
+      const message = error instanceof Error ? error.message : t('auth.loginFailed');
       set({ error: message, busy: false });
     }
   },
@@ -169,9 +170,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ busy: true, error: null });
     try {
       await authApi.setPassword(password);
-      set({ busy: false, notice: '密码已更新。' });
+      set({ busy: false, notice: t('auth.passwordUpdated') });
     } catch (error) {
-      const message = error instanceof Error ? error.message : '修改密码失败';
+      const message = error instanceof Error ? error.message : t('auth.passwordChangeFailed');
       set({ error: message, busy: false });
       throw error;
     }

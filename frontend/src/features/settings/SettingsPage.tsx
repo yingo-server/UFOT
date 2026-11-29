@@ -9,6 +9,7 @@ import { useConnStore } from '@/core/store/bridge';
 import { env } from '@/core/config/env';
 import { request } from '@/core/net/http';
 import { requestUpdateProfile } from '@/core/store/bridge';
+import { getLang, setLang } from '@/core/i18n/messages';
 
 function base64UrlToUint8Array(base64: string): Uint8Array {
   const padding = '='.repeat((4 - (base64.length % 4)) % 4);
@@ -153,6 +154,20 @@ export function SettingsPage() {
 
         <section className="uf-card">
           <h3 className="uf-card__title">外观</h3>
+          <div className="uf-row">
+            <Button
+              variant={getLang() === 'zh' ? 'primary' : 'default'}
+              onClick={() => { setLang('zh'); location.reload(); }}
+            >
+              中文
+            </Button>
+            <Button
+              variant={getLang() === 'en' ? 'primary' : 'default'}
+              onClick={() => { setLang('en'); location.reload(); }}
+            >
+              English
+            </Button>
+          </div>
           <div className="uf-row">
             <Button
               icon="moon"
