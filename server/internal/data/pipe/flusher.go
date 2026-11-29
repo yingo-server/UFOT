@@ -229,7 +229,7 @@ func (f *flusher) flush(ctx context.Context, buf []ReadyMsg) {
 			MsgID: m.Msg.MsgID, Seq: m.Msg.Seq, SentAt: m.Msg.SentAt, Status: 0,
 		})
 		f.emit(m.Msg, 0, "")
-		f.fanoutNew(m.Msg, mediaIdx)
+		f.fanoutNew(ctx, m.Msg, mediaIdx)
 	}
 }
 
@@ -294,16 +294,16 @@ func mediaIDsIn(content []byte) []string {
 //
 // mediaIdx is the pre-resolved media table for the whole flush batch (nil
 // when no media store is wired).
-func (f *flusher) fanoutNew(m store.PendingMsg, mediaIdx map[string]*store.Media) {
+func (f *flusher) fanoutNew(ctx context.Context, m store.PendingMsg, mediaIdx map[string]*store.Media) {
 	if f.convs == nil {
 		return
 	}
 	var members []store.Member
 	var err error
 	if f.mc != nil {
-		members, err = f.mc.Members(context.Background(), m.Cid)
+		members, err = f.mc.Members(ctx, m.Cid)
 	} else {
-		members, err = f.convs.ListMembers(context.Background(), m.Cid)
+		members, err = f.convs.ListMembers(ctx, m.Cid)
 	}
 	if err != nil {
 		f.lg.Warn("flusher: list members for MSG_NEW fanout failed", "cid", m.Cid, "err", err.Error())
@@ -359,13 +359,13 @@ func (f *flusher) fanoutNew(m store.PendingMsg, mediaIdx map[string]*store.Media
 	// CONV_PAYLOAD(202) notification frame per mentioned uid (kind reuse —
 	// no new protocol kind). Flag-gated; off → zero extra frames.
 	if f.flags != nil && f.flags.Bool("msg_domain_v2_enabled", false) {
-		f.emitMentionNotices(m, mediaIdx)
+		f.emitMentionNotices(ctx, m, mediaIdx)
 	}
 	// P3d-1: MSG_NEW 的 canonical 产出按灰度 uid 双写进 mailbox（§5.1）。
 	// 大群（>threshold）在上面已经转成水位线，本体不进 mailbox（§2.4）。
 	// sink 为 nil / 总开关关闭时零行为变化，旧直投循环原样执行。
 	if f.v3 != nil && f.putBulk != nil {
-		f.v3.offerTo(context.Background(), uint32(kinds.KindMsgNew), uint64(m.Cid),
+		f.v3.offerTo(ctx, uint32(kinds.KindMsgNew), uint64(m.Cid),
 			uids, "", payload, m.MsgID, m.Seq)
 	}
 	// encode-once (perf-spec §2.1): the MSG_NEW body is serialised a single time
@@ -564,7 +564,7 @@ func buildMsgNewPayloadWithMedia(m store.PendingMsg, lookup func(string) (*store
 // (kind reuse, addressed by user_id). The payload is the plain conv-event
 // shape the client's decodeConvPayload already reads: op "mention" with the
 // triggering msg/conv ids — no new kind, no new schema.
-func (f *flusher) emitMentionNotices(m store.PendingMsg, mediaIdx map[string]*store.Media) {
+func (f *flusher) emitMentionNotices(ctx context.Context, m store.PendingMsg, mediaIdx map[string]*store.Media) {
 	var c wire.MessagePayload
 	if len(m.Content) > 0 {
 		if err := json.Unmarshal(m.Content, &c); err != nil {
@@ -576,12 +576,12 @@ func (f *flusher) emitMentionNotices(m store.PendingMsg, mediaIdx map[string]*st
 	}
 	members, err := func() ([]store.Member, error) {
 		if f.mc != nil {
-			return f.mc.Members(context.Background(), m.Cid)
+			return f.mc.Members(ctx, m.Cid)
 		}
 		if f.convs == nil {
 			return nil, store.ErrNotFound
 		}
-		return f.convs.ListMembers(context.Background(), m.Cid)
+		return f.convs.ListMembers(ctx, m.Cid)
 	}()
 	if err != nil {
 		f.lg.Warn("flusher: mention notices skipped (members)", "cid", m.Cid, "err", err.Error())

@@ -282,7 +282,7 @@ func TestMentionTargetedNotice(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	p.fl.emitMentionNotices(store.PendingMsg{MsgID: 77, Cid: cid, Seq: 2, SenderID: 7,
+	p.fl.emitMentionNotices(context.Background(), store.PendingMsg{MsgID: 77, Cid: cid, Seq: 2, SenderID: 7,
 		ClientMsgID: "m2", Content: []byte(content), SentAt: nowSec()}, nil)
 
 	deadline := time.After(2 * time.Second)

@@ -132,9 +132,17 @@ func (h *v3ConnLifecycle) Connected(c *ws.Conn) func() {
 		// 等对端线格式确定（首帧到达）再投递。积压帧在握手竞态窗口内投出
 		// 会用错误的格式（jsonMode 尚未置位）→ 浏览器解析失败 → 消息丢失。
 		// 上限 5s：原生客户端若一直不发首帧，按 protobuf 兜底（旧行为）。
+		// 连接已关闭 / ctx 取消必须立即退出，否则连接风暴下每个秒断连接
+		// 都会挂一个 5s goroutine + subscription。
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
 		select {
 		case <-c.WireKnown():
-		case <-time.After(5 * time.Second):
+		case <-c.Done():
+			return
+		case <-ctx.Done():
+			return
+		case <-timer.C:
 		}
 		w.deliverLoop(ctx, c.UserID(), c.DeviceID(), send)
 	}()
