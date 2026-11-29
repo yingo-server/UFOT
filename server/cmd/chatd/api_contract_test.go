@@ -19,6 +19,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -793,10 +794,77 @@ func contractWS(s *suite, _ contractUsers) {
 		if c != nil {
 			defer c.Close()
 			time.Sleep(50 * time.Millisecond)
+			// JSON 模式：浏览器客户端走文本帧。v3-on 下这是 103 经 reply
+			// lane 直投 + wireKnown 竞态的真实场景（V3_TEST 模式守门）。
+			jp, _ := json.Marshal(map[string]any{"clientMsgId": "contract-json-1", "text": "hello json"})
+			je := map[string]any{"id": 11, "kind": kinds.KindMsgSend, "request_id": "contract-send-json",
+				"conv_id": cid, "payload": base64.StdEncoding.EncodeToString(jp)}
+			jb, _ := json.Marshal(je)
+			_ = c.WriteMessage(websocket.TextMessage, jb)
+			// JSON 帧读回：等 103（文本帧）。
+			_ = c.SetReadDeadline(time.Now().Add(8 * time.Second))
+			gotAck := false
+			for i := 0; i < 12; i++ {
+				mt, data, err := c.ReadMessage()
+				if err != nil {
+					break
+				}
+				var je2 map[string]any
+				if mt == websocket.TextMessage {
+					if jerr := json.Unmarshal(data, &je2); jerr != nil {
+						continue
+					}
+					if kf, _ := je2["kind"].(float64); uint32(kf) == kinds.KindMsgAck {
+						gotAck = true
+						break
+					}
+				}
+			}
+			if gotAck {
+				s.add("WS", "MSG_SEND(101 JSON)→MSG_ACK(103)", int(kinds.KindMsgAck), "103", "PASS", "")
+			} else {
+				s.add("WS", "MSG_SEND(101 JSON)→MSG_ACK(103)", 0, "103", "FAIL", "JSON client got no ACK")
+			}
+		} else {
+			s.add("WS", "MSG_SEND(101 JSON)→MSG_ACK(103)", 0, "103", "SKIP", "dial failed")
+		}
+		// B 在 v3-on 下经 mailbox 收 102 MSG_NEW（对端实时投递）。
+		if cb != nil {
+			_ = cb.SetReadDeadline(time.Now().Add(8 * time.Second))
+			got102 := false
+			for i := 0; i < 12; i++ {
+				mt, data, err := cb.ReadMessage()
+				if err != nil {
+					break
+				}
+				if mt == websocket.TextMessage {
+					var je2 map[string]any
+					if jerr := json.Unmarshal(data, &je2); jerr == nil {
+						if kf, _ := je2["kind"].(float64); uint32(kf) == kinds.KindMsgNew {
+							got102 = true
+							break
+						}
+					}
+					continue
+				}
+				if env2, derr := frame.Decode(data); derr == nil && env2.Kind == kinds.KindMsgNew {
+					got102 = true
+					break
+				}
+			}
+			if got102 {
+				s.add("WS", "MSG_NEW(102) live delivery (JSON peer)", int(kinds.KindMsgNew), "102", "PASS", "")
+			} else {
+				s.add("WS", "MSG_NEW(102) live delivery (JSON peer)", 0, "102", "FAIL", "peer got no live MSG_NEW")
+			}
+		}
+		if c2, _, _ := dialWS(addr, alice.Token); c2 != nil {
+			defer c2.Close()
+			time.Sleep(50 * time.Millisecond)
 			mp, _ := (&chatpb.MessagePayload{ClientMsgId: "contract-msg-1", Text: "hello"}).Marshal()
-			_ = writeEnv(c, &chatpb.Envelope{Id: 11, Kind: kinds.KindMsgSend, RequestId: "contract-send",
+			_ = writeEnv(c2, &chatpb.Envelope{Id: 11, Kind: kinds.KindMsgSend, RequestId: "contract-send",
 				Target: &chatpb.Envelope_ConvId{ConvId: uint64(cid)}, Payload: mp})
-			if env, ok, seen := readKindT(c, kinds.KindMsgAck, 6*time.Second); ok {
+			if env, ok, seen := readKindT(c2, kinds.KindMsgAck, 6*time.Second); ok {
 				var ack wire.MsgAck
 				_ = json.Unmarshal(env.Payload, &ack)
 				if ack.ClientMsgID == "contract-msg-1" && ack.Seq != 0 && ack.MsgID != 0 {
