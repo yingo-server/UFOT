@@ -74,15 +74,25 @@ type AuthConfig struct {
 // surface is opt-in, not opt-out (fail-closed).
 //
 // NOTE: the built-in defaults used when policy.json is missing also leave
-// every method off. The shipped configuration templates enable guest and
-// password so a fresh install is not locked out of its own server.
+// every method off. The shipped configuration templates enable ONLY password
+// as the converged default: guest and phone are off, and email is off because
+// it only gates the magic-link endpoints, not the password account flow.
+// Password login accepts one account identifier (email, username or phone)
+// plus password. POST /api/auth/register is the atomic email+username+password
+// path; it is gated by this password switch (NOT by email or guest) and
+// returns the same login session as /api/auth/password.
 type AuthMethodsConfig struct {
 	// Phone gates POST /api/auth/phone/code and /api/auth/phone/verify.
 	Phone bool `json:"phone"`
-	// Email gates POST /api/auth/email/link and /api/auth/email/poll.
+	// Email gates POST /api/auth/email/link and /api/auth/email/poll (magic
+	// link). It does NOT gate email-shaped accounts in password login or
+	// POST /api/auth/register (which receives an email but is a password surface).
 	Email bool `json:"email"`
-	// Password gates POST /api/auth/password (login; it does NOT gate
-	// /api/auth/password/set, which is an authenticated operation).
+	// Password gates POST /api/auth/password (login) and POST /api/auth/register
+	// (email+username+password registration; NOT gated by email or guest). It
+	// does NOT gate /api/auth/password/set, which is an authenticated operation.
+	// login.go:classifyAccount validates the account as phone, email or
+	// username; email must match authsvc.emailRe before password verification.
 	Password bool `json:"password"`
 	// Guest gates POST /api/auth/guest.
 	Guest bool `json:"guest"`

@@ -1,36 +1,27 @@
-/** 登录页：游客 / 密码两种方式（其它方式由后端 methods 探测决定是否出现，当前生产不支持）。 */
+/** 登录页：唯一表单 = email + username + password；无游客/手机 tab。 */
 
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { Button, Field, Tabs, TextInput } from '@/ui/primitives/controls';
+import { Button, Field, TextInput } from '@/ui/primitives/controls';
 import { useAuthStore } from '@/core/store/auth';
 import { t } from '@/core/i18n/messages';
 
-type Method = 'guest' | 'password';
+/** 前端默认邮箱格式校验（提交前）。 */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function LoginPage() {
   const auth = useAuthStore();
   const location = useLocation();
-  const [method, setMethod] = useState<Method>('guest');
-  const [nickname, setNickname] = useState('');
-  const [account, setAccount] = useState('');
+  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [localError, setLocalError] = useState<{ field: 'email' | 'username' | 'password'; message: string } | null>(null);
 
-  // methods 探测仍保留：只决定 guest / password 两个 tab 哪个可用。
+  // methods 探测保留为兼容性（UI 不再展示 tab）。
   useEffect(() => {
     void auth.loadMethods();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const available: Method[] = [
-    ...(auth.methods?.guest === false ? [] : (['guest'] as Method[])),
-    ...(auth.methods?.password === false ? [] : (['password'] as Method[])),
-  ];
-  if (!available.length) available.push(auth.methods?.password ? 'password' : 'guest');
-
-  useEffect(() => {
-    if (!available.includes(method)) setMethod(available[0] ?? 'guest');
-  }, [available, method]);
 
   if (auth.status === 'authenticated') {
     const target = (location.state as { from?: string } | null)?.from ?? '/chats';
@@ -38,11 +29,22 @@ export function LoginPage() {
   }
 
   const submit = async () => {
-    if (method === 'guest') {
-      await auth.login({ method: 'guest', nickname: nickname.trim() || undefined });
-    } else {
-      await auth.login({ method: 'password', account, password });
+    const trimmedEmail = email.trim();
+    const trimmedUsername = username.trim();
+    if (!EMAIL_RE.test(trimmedEmail)) {
+      setLocalError({ field: 'email', message: t('auth.emailInvalid') });
+      return;
     }
+    if (!trimmedUsername) {
+      setLocalError({ field: 'username', message: t('auth.usernameRequired') });
+      return;
+    }
+    if (!password) {
+      setLocalError({ field: 'password', message: t('auth.passwordRequired') });
+      return;
+    }
+    setLocalError(null);
+    await auth.login({ email: trimmedEmail, username: trimmedUsername, password });
   };
 
   return (
@@ -53,59 +55,44 @@ export function LoginPage() {
           <span className="uf-faint">Unfettered Freedom Of Thought</span>
         </div>
 
-        {auth.methods ? (
-          <Tabs
-            value={method}
-            options={available.map((m) => ({
-              value: m,
-              label: m === 'guest' ? t('auth.tab.guest') : t('auth.tab.password'),
-            }))}
-            onChange={setMethod}
-            ariaLabel={t('auth.methodAria')}
-          />
-        ) : (
-          <div className="uf-faint">{t('auth.loadingMethods')}</div>
-        )}
-
         <div className="uf-login__form">
-          {method === 'guest' ? (
-            <Field label={t('auth.nicknameLabel')} hint={t('auth.nicknameHint')}>
-              {(id) => (
-                <TextInput
-                  id={id}
-                  value={nickname}
-                  maxLength={32}
-                  placeholder={t('auth.guestPlaceholder')}
-                  onChange={(event) => setNickname(event.target.value)}
-                />
-              )}
-            </Field>
-          ) : (
-            <>
-              <Field label={t('auth.accountLabel')}>
-                {(id) => (
-                  <TextInput
-                    id={id}
-                    value={account}
-                    autoComplete="username"
-                    placeholder={t('auth.accountPlaceholder')}
-                    onChange={(event) => setAccount(event.target.value)}
-                  />
-                )}
-              </Field>
-              <Field label={t('auth.passwordLabel')}>
-                {(id) => (
-                  <TextInput
-                    id={id}
-                    type="password"
-                    value={password}
-                    autoComplete="current-password"
-                    onChange={(event) => setPassword(event.target.value)}
-                  />
-                )}
-              </Field>
-            </>
-          )}
+          <Field label={t('auth.emailLabel')} error={localError?.field === 'email' ? localError.message : null}>
+            {(id) => (
+              <TextInput
+                id={id}
+                type="email"
+                value={email}
+                autoComplete="email"
+                placeholder={t('auth.emailPlaceholder')}
+                invalid={localError?.field === 'email'}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t('auth.usernameLabel')} error={localError?.field === 'username' ? localError.message : null}>
+            {(id) => (
+              <TextInput
+                id={id}
+                value={username}
+                autoComplete="username"
+                placeholder={t('auth.usernamePlaceholder')}
+                invalid={localError?.field === 'username'}
+                onChange={(event) => setUsername(event.target.value)}
+              />
+            )}
+          </Field>
+          <Field label={t('auth.passwordLabel')} error={localError?.field === 'password' ? localError.message : null}>
+            {(id) => (
+              <TextInput
+                id={id}
+                type="password"
+                value={password}
+                autoComplete="new-password"
+                invalid={localError?.field === 'password'}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            )}
+          </Field>
 
           {auth.error ? (
             <div className="uf-toast uf-toast--error">{auth.error}</div>

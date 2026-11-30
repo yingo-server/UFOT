@@ -37,6 +37,11 @@ cold_dsn = ""
 media_dir = "./data/media"
 
 # ---- 策略与密钥 ----
+# 策略类参数（含 auth.methods）以 policy.json 为唯一真源：当前随仓库发布的
+# 默认值为 password=true，guest=false，phone=false，email=false。
+# email 开关只控制 magic-link（/api/auth/email/link|poll），不控制密码登录里的
+# 邮箱账号；后端仍无“邮箱+用户名+密码”一体化注册端点（现有路径：先会话，再
+# POST /api/auth/password/set 设置密码）。密码登录按 emailRe 校验邮箱格式。
 policy_path = "./config/policy.json"
 # Ed25519 PKCS#8 PEM（access/refresh 签名）。缺失时自动生成（仅限首启/开发）。
 jwt_key_path = "./data/keys/jwt_sign_key.pem"

@@ -31,7 +31,7 @@
       "phone": false,
       "email": false,
       "password": true,
-      "guest": true
+      "guest": false
     }
   },
   "write_path": {

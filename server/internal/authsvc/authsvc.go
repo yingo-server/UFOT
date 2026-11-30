@@ -5,9 +5,10 @@
 // access_token cookie in return, and the WS upgrade on /ws is authenticated by
 // that cookie at handshake time (docs/security-spec.md §2.3).
 //
-// Responsibilities (and nothing else):
-//   - phone OTP send/verify, email magic link + poll, account password login,
-//     guest device login, refresh rotation with replay detection, logout
+// Endpoints: phone OTP send/verify, email magic link + poll, account password
+// login and email+username+password registration (POST /api/auth/register,
+// gated by auth.methods.password only; returns the same login session), guest
+// device login, refresh rotation with replay detection, logout.
 //   - Ed25519 access(15m)/refresh(30d) issuance via core/authn (claims:
 //     sub/jti/did/typ/ver/exp/iat — no PII, security-spec §2.1)
 //   - persistence of the auth domain extension tables (identity_otp,
@@ -350,6 +351,10 @@ func (s *Service) routes() *http.ServeMux {
 	m.HandleFunc("POST /api/auth/email/link", s.handler(s.handleEmailLink))
 	m.HandleFunc("POST /api/auth/email/poll", s.handler(s.handleEmailPoll))
 	m.HandleFunc("POST /api/auth/password", s.handler(s.handlePasswordLogin))
+	// Email + username + password self-service registration. Gated by
+	// auth.methods.password only (NOT email / guest); on success it answers
+	// the same session object + access-token cookie as password login.
+	m.HandleFunc("POST /api/auth/register", s.handler(s.handleRegister))
 	m.HandleFunc("POST /api/auth/guest", s.handler(s.handleGuest))
 	m.HandleFunc("POST /api/auth/refresh", s.handler(s.handleRefresh))
 	m.HandleFunc("POST /api/auth/logout", s.handler(s.handleLogout))

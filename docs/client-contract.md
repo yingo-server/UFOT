@@ -82,12 +82,22 @@ GET /api/auth/methods    （公开、不鉴权、按 IP 限流 60/min）
 | POST /api/auth/email/link | `{"email":"a@b.c","captcha_token":"..."?}` | `{"ok":true,"challenge_id":"...","channel":"email","expires_in":600,"resend_after":60}` |
 | POST /api/auth/email/poll | `{"email":"a@b.c","challenge_id":"...","device_id":"..."?}` | 链接未点 → `409 {"error":"pending","code":"PENDING","status":"pending"}`（可轮询重试）；已点 → 会话对象 |
 | POST /api/auth/password | `{"account":"手机/邮箱/用户名","password":"...","device_id":"..."?}` | 会话对象 |
+| POST /api/auth/register | `{"email":"a@b.com","username":"alice","password":"≥10字符","device_id":"..."?}` | 会话对象（同 password 登录，含 `Set-Cookie`） |
 | POST /api/auth/guest | `{"nickname":"可选","device_id":"..."?}` | 会话对象 |
 | POST /api/auth/refresh | `{"refresh_token":"...","device_id":"..."?}` | 会话对象（access/refresh 均轮换） |
 | POST /api/auth/logout | `{}` | `{"ok":true,"revoked":bool}` |
 | POST /api/auth/password/set | `{"password":"..."}`（需登录，≥10 字符） | 会话对象 |
 
 四个登录端点（phone/code、email/link、password、guest）受 `auth.methods` 开关门控（§2.1）。
+`POST /api/auth/register`（email + username + password 注册）只受 `auth.methods.password`
+门控，**不受** `email`/`guest` 开关影响；成功直接返回与 password 登录完全相同的会话对象
+（理由：现有登录端点统一走 `issueSession`，客户端 `Session` 契约复用，前端登录表单期望一次调用即拿到会话，
+避免新增"注册成功→再登录"的 UI 状态与二次往返）。错误码：`400 INVALID_EMAIL / INVALID_USERNAME /
+WEAK_PASSWORD`、`403 METHOD_DISABLED`、`409 EMAIL_TAKEN / USERNAME_TAKEN`。
+username 规则：trim 后 **3–32 位 `[a-z0-9_.-]`**（即任务要求的 1–32 长度上限，
+但受现有 `classifyAccount` 的 `usernameRe`（3 位起，authsvc.go:518）约束，否则注册出的用户名
+无法用于后续 password 登录；空串/1–2 位返回 `INVALID_USERNAME`），
+显示名 `display_name` 取 trim 后的 username；密码 ≥10 字符，Argon2id 存储。
 完整字段级说明与实测样例见 [api-reference.md §2](api-reference.md)。
 
 ### 2.3 鉴权传递

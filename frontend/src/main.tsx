@@ -6,6 +6,7 @@ import { Boot } from '@/app/boot';
 import { ToastStack, useToastAutoDismiss } from '@/ui/primitives/Toast';
 import { useUiStore } from '@/core/store/ui';
 
+import '@/styles/tailwind.css';
 import '@/styles/tokens.css';
 import '@/styles/base.css';
 import '@/styles/ui.css';

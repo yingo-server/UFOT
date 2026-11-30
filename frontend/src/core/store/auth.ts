@@ -1,5 +1,6 @@
 /**
  * 认证状态：会话持久化、令牌轮换（单飞）、登出。
+ * 登录流程收敛为唯一一种：email + username + password（见 domain/auth.ts 的后端缺口说明）。
  */
 
 import { create } from 'zustand';
@@ -31,11 +32,12 @@ interface AuthState {
   setNotice: (notice: string | null) => void;
 }
 
-export type LoginInput =
-  | { method: 'guest'; nickname?: string }
-  | { method: 'password'; account: string; password: string }
-  | { method: 'phone'; phone: string; code: string; challengeId?: string }
-  | { method: 'email'; email: string; challengeId?: string };
+/** 唯一登录输入：email + username + password。 */
+export interface LoginInput {
+  email: string;
+  username: string;
+  password: string;
+}
 
 function loadPersisted(): Session | null {
   try {
@@ -126,27 +128,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   async login(input) {
     set({ busy: true, error: null, notice: null });
     try {
-      let session: Session;
-      switch (input.method) {
-        case 'guest':
-          session = await authApi.loginGuest(input.nickname);
-          break;
-        case 'password':
-          session = await authApi.loginPassword(input.account, input.password);
-          break;
-        case 'phone':
-          session = await authApi.verifyPhoneCode(input.phone, input.code, input.challengeId);
-          break;
-        case 'email': {
-          const sessionOrNull = await authApi.pollEmailLink(input.email, input.challengeId);
-          if (!sessionOrNull) {
-            set({ busy: false, notice: t('auth.emailPending') });
-            return;
-          }
-          session = sessionOrNull;
-          break;
-        }
-      }
+      // 唯一流程：真实后端注册端点（email + username + password）。
+      const session = await authApi.register({
+        email: input.email,
+        username: input.username,
+        password: input.password,
+      });
       persist(session);
       set({ session, status: 'authenticated', busy: false });
     } catch (error) {

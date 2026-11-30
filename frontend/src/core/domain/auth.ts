@@ -1,11 +1,14 @@
-/**
- * 认证领域层：四种登录方式 + refresh 轮换 + 登出。
+/** 认证领域层：唯一登录流程 = email + username + password（前端表单）。
  *
- * 后端事实（docs/client-contract.md §2）：
- * - 登录前必须先 GET /api/auth/methods 探测开关，只渲染可用方式；
- * - 会话对象的 expires_at 是**毫秒**；
- * - refresh 令牌重放会吊销整族令牌，必须回到登录态；
- * - 并发 refresh 会触发重放检测，因此这里做**单飞**（single-flight）。
+ * 后端事实（docs/client-contract.md §2、server/internal/authsvc/otp.go、handlers.go）：
+ * - 没有同时接收 email + username + password 的一体化注册/登录端点。
+ * - /api/auth/email/link + /api/auth/email/poll：输入 email，首次点击魔法链接即自动注册
+ *   （resolveUser forceCreate），但**不接收 password/username**。
+ * - /api/auth/password：接收 account（phone/email/username）+ password，但密码必须已设置，
+ *   未知账号返回 401（不会自动建号）。
+ * - 最接近的组合：email/link → email/poll（注册/登录）→ 登录后 password/set 设置密码；
+ *   username 仅作前端校验，无后端字段承载（后端用 email 派生显示名）。
+ * - 会话 expires_at 为毫秒；refresh 重放会吊销整族令牌，并发 refresh 做单飞。
  */
 
 import { env } from '@/core/config/env';
@@ -32,7 +35,7 @@ export function rememberDeviceId(deviceId: string): void {
   }
 }
 
-/** 探测可用的登录方式（公开端点，按 IP 限流 60/min）。 */
+/** 探测登录方式（公开、限流；UI 不再展示 tab，仅兼容保留）。 */
 export async function fetchAuthMethods(signal?: AbortSignal): Promise<AuthMethods> {
   const body = await request<{ methods: AuthMethods }>('/api/auth/methods', {
     base: env.apiBase,
@@ -47,68 +50,29 @@ export async function fetchAuthMethods(signal?: AbortSignal): Promise<AuthMethod
   };
 }
 
-export async function loginGuest(nickname?: string): Promise<Session> {
-  const body: Record<string, unknown> = {};
-  const deviceId = getDeviceId();
-  if (deviceId) body.device_id = deviceId;
-  if (nickname?.trim()) body.nickname = nickname.trim();
-  const session = await request<Session>('/api/auth/guest', {
-    method: 'POST',
-    base: env.apiBase,
-    auth: false,
-    body,
-  });
-  rememberDeviceId(session.device_id);
-  return session;
-}
-
-export async function loginPassword(account: string, password: string): Promise<Session> {
-  const body: Record<string, unknown> = { account, password };
-  const deviceId = getDeviceId();
-  if (deviceId) body.device_id = deviceId;
-  const session = await request<Session>('/api/auth/password', {
-    method: 'POST',
-    base: env.apiBase,
-    auth: false,
-    body,
-  });
-  rememberDeviceId(session.device_id);
-  return session;
-}
-
 export interface ChallengeResponse {
   ok: boolean;
   challenge_id: string;
   channel: string;
   expires_in: number;
   resend_after: number;
+  link?: string;
 }
 
-export async function requestPhoneCode(phone: string): Promise<ChallengeResponse> {
-  return request<ChallengeResponse>('/api/auth/phone/code', {
+/** 注册并登录：唯一入口 email + username + password。 */
+export async function register(input: { email: string; username: string; password: string }): Promise<Session> {
+  const session = await request<Session>('/api/auth/register', {
     method: 'POST',
     base: env.apiBase,
     auth: false,
-    body: { phone },
+    body: {
+      email: input.email.trim(),
+      username: input.username.trim(),
+      password: input.password,
+      device_id: getDeviceId(),
+    },
   });
-}
-
-export async function verifyPhoneCode(
-  phone: string,
-  code: string,
-  challengeId?: string,
-): Promise<Session> {
-  const body: Record<string, unknown> = { phone, code };
-  if (challengeId) body.challenge_id = challengeId;
-  const deviceId = getDeviceId();
-  if (deviceId) body.device_id = deviceId;
-  const session = await request<Session>('/api/auth/phone/verify', {
-    method: 'POST',
-    base: env.apiBase,
-    auth: false,
-    body,
-  });
-  rememberDeviceId(session.device_id);
+  if (session?.device_id) rememberDeviceId(session.device_id);
   return session;
 }
 
@@ -142,6 +106,30 @@ export async function pollEmailLink(email: string, challengeId?: string): Promis
   }
 }
 
+/** 已登录状态下设置/替换密码（≥10 字符）。 */
+export async function setPassword(password: string): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>('/api/auth/password/set', {
+    method: 'POST',
+    base: env.apiBase,
+    body: { password },
+  });
+}
+
+/** 已知账号+密码时直接用 password 端点登录（account 可为 email/username）。 */
+export async function loginPassword(account: string, password: string): Promise<Session> {
+  const body: Record<string, unknown> = { account, password };
+  const deviceId = getDeviceId();
+  if (deviceId) body.device_id = deviceId;
+  const session = await request<Session>('/api/auth/password', {
+    method: 'POST',
+    base: env.apiBase,
+    auth: false,
+    body,
+  });
+  rememberDeviceId(session.device_id);
+  return session;
+}
+
 export async function refreshSession(refreshToken: string): Promise<Session> {
   const body: Record<string, unknown> = { refresh_token: refreshToken };
   const deviceId = getDeviceId();
@@ -161,14 +149,5 @@ export async function logout(refreshToken?: string): Promise<{ ok: boolean; revo
     method: 'POST',
     base: env.apiBase,
     body: refreshToken ? { refresh_token: refreshToken } : {},
-  });
-}
-
-/** 设置/修改密码（需登录；后端要求至少 10 字符）。 */
-export async function setPassword(password: string): Promise<{ ok: boolean }> {
-  return request<{ ok: boolean }>('/api/auth/password/set', {
-    method: 'POST',
-    base: env.apiBase,
-    body: { password },
   });
 }
