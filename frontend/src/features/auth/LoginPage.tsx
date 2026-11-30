@@ -48,14 +48,19 @@ export function LoginPage() {
   };
 
   return (
-    <div className="uf-login">
-      <div className="uf-login__card">
-        <div className="uf-login__brand">
-          <span className="uf-login__logo">UFOT</span>
-          <span className="uf-faint">Unfettered Freedom Of Thought</span>
+    <div className="uf-login tw-min-h-dvh tw-flex tw-items-center tw-justify-center tw-px-5 tw-py-10">
+      <div className="uf-login__card tw-w-full tw-max-w-md tw-rounded-2xl tw-border tw-border-white/10 tw-bg-surface tw-px-8 tw-py-10 tw-shadow-[0_24px_80px_-24px_rgba(0,0,0,0.8)]">
+        <div className="uf-login__brand tw-text-center tw-mb-10">
+          <span className="uf-login__logo tw-block tw-tracking-[0.42em] tw-indent-[0.42em] tw-text-3xl tw-font-semibold tw-text-white">
+            UFOT
+          </span>
+          <span className="tw-mt-3 tw-block tw-text-xs tw-tracking-[0.2em] tw-uppercase tw-text-white/45">
+            Unfettered Freedom Of Thought
+          </span>
+          <span className="tw-mt-6 tw-block tw-h-px tw-w-16 tw-mx-auto tw-bg-white/15" />
         </div>
 
-        <div className="uf-login__form">
+        <div className="uf-login__form tw-flex tw-flex-col tw-gap-7">
           <Field label={t('auth.emailLabel')} error={localError?.field === 'email' ? localError.message : null}>
             {(id) => (
               <TextInput
