@@ -1,4 +1,4 @@
-/* 布局：无边框、无彩色条。层次完全靠背景明度差 + 留白。 */
+/* 布局：无边框、无彩色条、无玻璃；层次完全靠背景明度差 + 留白。 */
 
 .uf-shell {
   display: grid;
@@ -7,7 +7,7 @@
   background: var(--bg);
 }
 
-/* 左侧窄导航：与背景同色，选中态用柔和色块 */
+/* 左侧窄导航：与背景同色，选中态用 surface-2 色块 */
 .uf-rail {
   display: flex; flex-direction: column; align-items: center;
   gap: var(--sp-1); padding: var(--sp-3) 0;
@@ -22,12 +22,12 @@
 .uf-rail__item {
   position: relative;
   display: flex; align-items: center; justify-content: center;
-  width: 48px; height: 48px; border: none; border-radius: var(--r-m);
-  background: transparent; color: var(--text-faint);
+  width: 48px; height: 48px; border: none; border-radius: var(--r-s);
+  background: transparent; color: var(--text-dim);
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .uf-rail__item:hover { background: var(--surface-2); color: var(--text); }
-.uf-rail__item--active { color: var(--primary); background: var(--primary-soft); }
+.uf-rail__item--active { color: var(--primary); background: var(--surface-2); }
 
 .uf-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
@@ -42,16 +42,16 @@
 .uf-topbar__sub { font-size: var(--fs-xs); color: var(--text-faint); }
 .uf-topbar .uf-iconbtn { color: var(--text-dim); }
 .uf-topbar .uf-iconbtn:hover { background: var(--surface-2); color: var(--text); }
-.uf-topbar .uf-avatar { background: var(--primary-soft); color: var(--primary); }
+.uf-topbar .uf-avatar { background: var(--surface-2); color: var(--text); }
 
-/* 会话区：左列表面板（surface 提亮）+ 右详情（背景色） */
+/* 会话区：左列面板（surface 提亮）+ 右详情（背景色），无分隔线 */
 .uf-chats {
   display: grid; grid-template-columns: var(--list-w) minmax(0, 1fr);
   height: 100%; min-height: 0;
 }
 .uf-list {
   display: flex; flex-direction: column; min-width: 0; min-height: 0;
-  background: var(--surface); border-right: 1px solid var(--border);
+  background: var(--surface);
 }
 .uf-list__top {
   display: flex; align-items: center; gap: var(--sp-2);
@@ -67,15 +67,12 @@
 }
 .uf-list__section { padding: var(--sp-3) var(--sp-4) var(--sp-1); font-size: var(--fs-xs); color: var(--text-faint); }
 
-/* 底部 Tab 栏（手机）：毛玻璃，无边框 */
+/* 底部 Tab 栏（手机）：纯色表面，无毛玻璃、无 hairline */
 .uf-bottomtabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
   display: none; align-items: stretch;
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 -1px 0 var(--border);
 }
 .uf-bottomtabs__item {
   flex: 1; display: flex; flex-direction: column;
@@ -95,5 +92,4 @@
   .uf-shell { grid-template-columns: minmax(0, 1fr); padding-bottom: calc(var(--hit-min-mobile) + env(safe-area-inset-bottom)); }
   .uf-rail { display: none; }
   .uf-bottomtabs { display: flex; }
-  .uf-list { border-right: none; }
 }

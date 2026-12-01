@@ -1,4 +1,4 @@
-/* 控件：少边框、大圆角、轻阴影。主按钮实色，次按钮灰面，输入框无下划线。 */
+/* 控件：按钮/输入框 6px，卡片语义 3px；无边框、无阴影（仅 Dialog 例外）、无玻璃。 */
 
 .uf-btn {
   display: inline-flex;
@@ -13,23 +13,22 @@
   color: #fff;
   font-size: var(--fs-md);
   font-weight: 600;
-  box-shadow: none;
-  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 .uf-btn:hover:not(:disabled) { background: var(--primary-dark); }
 .uf-btn:active:not(:disabled) { transform: scale(0.98); }
 .uf-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .uf-btn--secondary { background: var(--surface-2); color: var(--text); }
-.uf-btn--secondary:hover:not(:disabled) { background: var(--border); }
-.uf-btn--outline { background: transparent; border: 1px solid var(--border); color: var(--text); box-shadow: none; }
-.uf-btn--ghost { background: transparent; box-shadow: none; color: var(--text-dim); }
+.uf-btn--secondary:hover:not(:disabled) { background: var(--bg); }
+.uf-btn--outline { background: var(--surface-2); color: var(--text); }
+.uf-btn--ghost { background: transparent; color: var(--text-dim); }
 .uf-btn--ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .uf-btn--primary { background: var(--primary); color: #fff; }
 .uf-btn--danger { background: var(--accent); color: #fff; }
 .uf-btn--block { width: 100%; }
 .uf-btn--sm { min-height: 36px; padding: 0 var(--sp-3); font-size: var(--fs-sm); }
 
-/* 浮动按钮（发送/新建）：品牌蓝，柔和投影 */
+/* 浮动按钮（发送/新建）：实色主蓝，不投影 */
 .uf-fab {
   display: inline-flex;
   align-items: center;
@@ -37,15 +36,14 @@
   width: 56px;
   height: 56px;
   border: none;
-  border-radius: 50%;
+  border-radius: var(--r-s);
   background: var(--primary);
   color: #fff;
-  box-shadow: var(--elev-2);
-  transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
-.uf-fab:hover:not(:disabled) { box-shadow: var(--elev-4); transform: translateY(-1px); }
+.uf-fab:hover:not(:disabled) { background: var(--primary-dark); transform: translateY(-1px); }
 .uf-fab:active:not(:disabled) { transform: scale(0.94); }
-.uf-fab:disabled { opacity: 0.45; box-shadow: none; }
+.uf-fab:disabled { opacity: 0.45; }
 
 .uf-iconbtn {
   display: inline-flex;
@@ -56,7 +54,7 @@
   border: none;
   border-radius: var(--r-s);
   background: transparent;
-  color: var(--text-faint);
+  color: var(--text-dim);
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .uf-iconbtn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
@@ -67,7 +65,7 @@
   .uf-iconbtn { width: var(--hit-min-mobile); height: var(--hit-min-mobile); }
 }
 
-/* 表单：无下划线、无外框；靠背景明度区分，聚焦时柔和光圈 */
+/* 表单：填充面，无边框；聚焦时切换为更高一级 surface + 主色光圈 */
 .uf-field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .uf-label { font-size: var(--fs-xs); color: var(--text-dim); font-weight: 500; }
 .uf-input,
@@ -76,30 +74,32 @@
   width: 100%;
   min-height: var(--hit-min);
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid transparent;
+  border: none;
   border-radius: var(--r-s);
   background: var(--surface-2);
   color: var(--text);
   font-size: var(--fs-md);
-  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease);
 }
+.uf-input::placeholder,
+.uf-textarea::placeholder { color: var(--text-faint); opacity: 1; }
 .uf-input:hover,
 .uf-textarea:hover,
-.uf-select:hover { background: var(--border); }
+.uf-select:hover { background: var(--bg); }
 .uf-input:focus,
 .uf-textarea:focus,
 .uf-select:focus {
-  outline: none;
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
   background: var(--surface);
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px var(--primary-soft);
 }
 .uf-textarea { resize: none; line-height: 1.5; }
-.uf-input--invalid { border-color: var(--accent); }
+.uf-input--invalid { background: var(--surface-2); }
+.uf-input--invalid:focus { outline-color: var(--accent); }
 .uf-hint { font-size: var(--fs-xs); color: var(--text-faint); }
 .uf-error { font-size: var(--fs-xs); color: var(--accent); }
 
-/* Tabs：胶囊分段，无边框无指示条 */
+/* Tabs：胶囊分段控件（全站唯一的 999px 圆角） */
 .uf-tabs {
   display: flex;
   gap: var(--sp-1);
@@ -121,29 +121,28 @@
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .uf-tab:hover { color: var(--text); }
-.uf-tab[aria-checked='true'] { color: var(--text); background: var(--surface); box-shadow: var(--elev-1); font-weight: 600; }
+.uf-tab[aria-checked='true'] { color: var(--text); background: var(--surface); font-weight: 600; }
 
-/* 徽标 */
+/* 徽标：危险红/警告黄仅作语义；信息徽标用主蓝 */
 .uf-badge {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 20px; height: 20px; padding: 0 6px;
-  border-radius: var(--r-full);
-  background: var(--accent); color: #fff;
+  border-radius: var(--r-s);
+  background: var(--text-dim); color: var(--surface);
   font-size: 11px; font-weight: 600;
 }
-.uf-badge--blue { background: var(--primary); }
-.uf-badge--red { background: var(--accent); }
-.uf-badge--warn { background: var(--warn); color: #212121; }
+.uf-badge--blue { background: var(--primary); color: #fff; }
+.uf-badge--red { background: var(--accent); color: #fff; }
+.uf-badge--warn { background: var(--warn); color: #fff; }
 
 .uf-avatar {
   display: inline-flex; align-items: center; justify-content: center;
   flex: none; width: 40px; height: 40px;
-  border-radius: var(--r-full); background: var(--primary); color: #fff;
+  border-radius: var(--r-s); background: var(--primary); color: #fff;
   font-size: var(--fs-sm); font-weight: 600;
 }
 .uf-avatar--sm { width: 32px; height: 32px; font-size: var(--fs-xs); }
 .uf-avatar--lg { width: 56px; height: 56px; font-size: var(--fs-lg); }
-.uf-avatar--online { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px #34c759; }
 
 .uf-spinner { color: var(--primary); animation: uf-spin 900ms linear infinite; }
 @keyframes uf-spin { to { transform: rotate(360deg); } }
@@ -156,21 +155,19 @@
 }
 .uf-empty__icon { color: var(--text-faint); }
 
-/* Dialog：大圆角 + 大投影，唯一重阴影的地方 */
+/* Dialog：全站唯一阴影与 3px 圆角；遮罩为纯色，不用毛玻璃 */
 .uf-overlay {
   position: fixed; inset: 0; z-index: 60;
   display: flex; align-items: center; justify-content: center;
   padding: var(--sp-4);
-  background: rgba(12, 16, 26, 0.45);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgba(0, 0, 0, 0.5);
 }
 .uf-dialog {
   width: min(480px, 100%); max-height: 85vh; overflow: auto;
   padding: var(--sp-5);
   border-radius: var(--r-xl);
   background: var(--surface); color: var(--text);
-  box-shadow: var(--elev-6);
+  box-shadow: var(--shadow-dialog);
   animation: uf-dialog-in 200ms var(--ease);
 }
 @keyframes uf-dialog-in {
@@ -179,11 +176,8 @@
 }
 .uf-dialog__title { margin: 0; font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; }
 .uf-dialog__actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-5); }
-@media (max-width: 767px) {
-  .uf-dialog { width: calc(100% - var(--sp-4)); border-radius: var(--r-l); }
-}
 
-/* Toast：胶囊形、深底白字 */
+/* Toast：3px 圆角、实色表面，不投影 */
 .uf-toasts {
   position: fixed; z-index: 80; left: 50%; bottom: calc(var(--hit-min-mobile) + env(safe-area-inset-bottom) + 12px);
   transform: translateX(-50%); display: flex; flex-direction: column;
@@ -193,8 +187,8 @@
 .uf-toast {
   display: flex; align-items: center; gap: var(--sp-3);
   min-height: 48px; padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--r-full); background: #262a33; color: #fff;
-  box-shadow: var(--elev-4); font-size: var(--fs-sm);
+  border-radius: var(--r-s); background: var(--surface-2); color: var(--text);
+  font-size: var(--fs-sm);
   animation: uf-toast-in 200ms var(--ease);
   pointer-events: auto;
 }
@@ -202,9 +196,9 @@
   from { transform: translateY(16px); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
-.uf-toast--error { background: var(--accent); }
-.uf-toast--warn { background: var(--warn); color: #26201a; }
-.uf-toast--info { background: #262a33; }
+.uf-toast--error { background: var(--accent); color: #fff; }
+.uf-toast--warn { background: var(--warn); color: #fff; }
+.uf-toast--info { background: var(--surface-2); color: var(--text); }
 
 .uf-row { display: flex; align-items: center; gap: var(--sp-2); }
 .uf-col { display: flex; flex-direction: column; min-width: 0; }

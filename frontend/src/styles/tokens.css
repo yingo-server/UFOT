@@ -1,8 +1,8 @@
 /*
- * UFOT 视觉语言：简洁、成熟、大气、少边框。
- * 思路：去掉彩色 AppBar 与重阴影，用大面积留白 + 柔和色调 + 极浅 hairline 分隔；
- * 圆角放大（卡片 16px、控件 10px），阴影只在浮层（Dialog/FAB/Toast）出现。
- * 字体放弃 Roboto，改用系统原生 UI 字体栈，气质更「产品级」。
+ * UFOT 视觉语言：Apple HIG 式克制 + Flutter Material 式清晰表面。
+ * 层次只靠 surface 色阶（bg → surface → surface-2），不用渐变、不用玻璃拟态；
+ * 阴影仅保留 Dialog 一处，边框仅保留 Divider 一处；圆角收敛到 3px / 6px，
+ * 唯一例外是 Tabs 分段控件的胶囊。
  */
 
 :root {
@@ -23,12 +23,12 @@
   --fs-xl: 23px;
   --fs-2xl: 30px;
 
-  /* 圆角：控件 10px、卡片 16px、浮层 20px、胶囊 999px */
-  --r-s: 10px;
-  --r-m: 12px;
-  --r-l: 16px;
-  --r-xl: 20px;
-  --r-full: 999px;
+  /* 圆角：卡片 3px，按钮/输入框/控件 6px，Tabs 分段胶囊唯一例外 */
+  --r-s: 6px;
+  --r-m: 6px;
+  --r-l: 3px;
+  --r-xl: 3px;
+  --r-full: 999px; /* 仅 .uf-tabs 与 .uf-tab 使用 */
 
   --icon-sm: 18px;
   --icon-md: 22px;
@@ -46,58 +46,53 @@
   --dur-base: 200ms;
   --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
 
-  /* 品牌色：克制的靛蓝 + 珊瑚红强调 */
-  --primary: #3b6ef6;
-  --primary-dark: #2f5be0;
-  --primary-soft: rgba(59, 110, 246, 0.12);
-  --accent: #e5484d;
-  --accent-dark: #c93a3f;
-  --warn: #e8a33d;
+  /* 强调色纪律：主色 #2563eb（白字 5.2:1）；红/黄仅作危险/警告语义 */
+  --primary: #2563eb;
+  --primary-dark: #1d4ed8;
+  --primary-soft: rgba(37, 99, 235, 0.12);
+  --accent: #dc2626;
+  --accent-dark: #b91c1c;
+  --warn: #d97706;
   --blue: var(--primary);
   --red: var(--accent);
   --yellow: var(--warn);
 
-  /* 阴影：默认极轻，浮层才升级；带极淡的品牌色晕染 */
-  --elev-1: 0 1px 2px rgba(18, 24, 40, 0.05);
-  --elev-2: 0 4px 14px rgba(18, 24, 40, 0.07);
-  --elev-4: 0 10px 28px rgba(18, 24, 40, 0.12);
-  --elev-6: 0 20px 48px rgba(18, 24, 40, 0.18);
+  /* 阴影：唯一一处留给 Dialog */
+  --shadow-dialog: 0 20px 48px rgba(0, 0, 0, 0.28);
 }
 
-/* 亮色：暖白纸面，几乎无边框 */
+/* 亮色：中性纸面，层次靠 #f5f5f5 → #ffffff → #ececec */
 :root,
 [data-theme='light'] {
-  --bg: #f6f7f9;
+  --bg: #f5f5f5;
   --surface: #ffffff;
-  --surface-2: #f1f2f5;
+  --surface-2: #ececec;
   --appbar: var(--surface);
   --appbar-text: var(--text);
-  --text: #1c2230;
-  --text-dim: #5f6673;
-  --text-faint: #9aa0ab;
-  --border: rgba(28, 34, 48, 0.08);
+  --text: #111111;          /* on #fff ≈ 18.9:1 */
+  --text-dim: #5c5c5c;      /* on #fff ≈ 7.0:1 */
+  --text-faint: #5c5c5c;    /* on #fff ≈ 7.0:1（≥ 4.5:1） */
+  --border: rgba(17, 17, 17, 0.12); /* 仅 Divider 使用的 hairline */
   --own-bubble: var(--primary);
   --own-bubble-fg: #ffffff;
   --other-bubble: var(--surface);
-  --shadow: var(--elev-1);
   color-scheme: light;
 }
 
-/* 暗色：深灰蓝，层次靠明度而非边框 */
+/* 暗色：中性深灰，层次靠 #0d0d0d → #161616 → #1f1f1f */
 [data-theme='dark'] {
-  --bg: #12141a;
-  --surface: #1b1e26;
-  --surface-2: #242833;
+  --bg: #0d0d0d;
+  --surface: #161616;
+  --surface-2: #1f1f1f;
   --appbar: var(--surface);
   --appbar-text: var(--text);
-  --text: #eef0f4;
-  --text-dim: #a7adb8;
-  --text-faint: #6e7581;
-  --border: rgba(238, 240, 244, 0.08);
+  --text: #ededed;          /* on #0d0d0d ≈ 17.4:1 */
+  --text-dim: #bdbdbd;      /* on #0d0d0d ≈ 12.4:1 */
+  --text-faint: #9a9a9a;    /* on #0d0d0d ≈ 8.2:1（≥ 4.5:1） */
+  --border: rgba(237, 237, 237, 0.12); /* 仅 Divider 使用的 hairline */
   --own-bubble: var(--primary);
   --own-bubble-fg: #ffffff;
-  --other-bubble: #242833;
-  --shadow: var(--elev-2);
+  --other-bubble: #1f1f1f;
   color-scheme: dark;
 }
 

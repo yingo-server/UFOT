@@ -49,15 +49,15 @@ export function LoginPage() {
 
   return (
     <div className="uf-login min-h-dvh flex items-center justify-center px-5 py-10">
-      <div className="uf-login__card w-full max-w-md rounded-2xl border border-white/10 bg-surface px-8 py-10 shadow-[0_24px_80px_-24px_rgba(0,0,0,0.8)]">
+      <div className="uf-login__card w-full max-w-md rounded-[3px] bg-surface px-8 py-10">
         <div className="uf-login__brand text-center mb-10">
           <span className="uf-login__logo block tracking-[0.42em] indent-[0.42em] text-3xl font-semibold text-white">
             UFOT
           </span>
-          <span className="mt-3 block text-xs tracking-[0.2em] uppercase text-white/45">
+          <span className="mt-3 block text-xs tracking-[0.2em] uppercase text-white/75">
             Unfettered Freedom Of Thought
           </span>
-          <span className="mt-6 block h-px w-16 mx-auto bg-white/15" />
+          <span className="mt-6 block h-px w-16 mx-auto bg-white/25" />
         </div>
 
         <div className="uf-login__form flex flex-col gap-7">
