@@ -7,11 +7,13 @@ package supervisor
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/signal"
 	"sync"
 	"time"
 
+	"github.com/yingo-server/UFOT/server/internal/pkg/log"
 	"github.com/yingo-server/UFOT/server/internal/pkg/signalset"
 )
 
@@ -155,6 +157,13 @@ func (s *Supervisor) AddSnapshot(fn func()) {
 }
 
 func safeCall(fn func()) {
-	defer func() { _ = recover() }() // 回调故障不杀 supervisor
+	// Callback panics must be visible: a silent recover made the supervisor
+	// believe a reload/shutdown/snapshot succeeded when it actually failed
+	// (e.g. an unflushed drain hook), so operators got no signal (罪 1.4).
+	defer func() {
+		if r := recover(); r != nil {
+			log.For("supervisor").Error("callback panic", "panic", fmt.Sprint(r))
+		}
+	}()
 	fn()
 }

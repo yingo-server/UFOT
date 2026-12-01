@@ -31,6 +31,8 @@ const (
 	DefaultInitialCredit     = 512
 	DefaultSlowConsumerClose = 60 * time.Second
 	defaultReadBatch         = 256
+	// cursorReadTimeout 是读取持久化游标的超时上限。
+	cursorReadTimeout = 2 * time.Second
 )
 
 // MailReader 是 DeliveryPlane 对 mailbox 只读视图的最小依赖。
@@ -146,7 +148,10 @@ func NewPlane(reader MailReader, ack AckFn, cfg Config) *Plane {
 // 初始 cursor 取持久化生效游标（Resume 给点或 0），credit 取 Config.InitialCredit。
 func (p *Plane) Subscribe(uid int64, dev string, send SendFn) *Conn {
 	c := &Conn{uid: uid, dev: dev, send: send, credit: p.cfg.InitialCredit}
-	if cur, err := p.reader.Cursor(context.Background(), uid); err == nil && cur > 0 {
+	// 读持久化游标必须有上限：DB 卡住时不能把订阅方的调用无限期挂住。
+	rctx, cancel := context.WithTimeout(context.Background(), cursorReadTimeout)
+	defer cancel()
+	if cur, err := p.reader.Cursor(rctx, uid); err == nil && cur > 0 {
 		c.cursor = cur
 		c.lastAcked = cur
 	}
@@ -262,8 +267,10 @@ func (p *Plane) Pump(ctx context.Context, c *Conn) PumpResult {
 			if c.credit == 0 && c.pausedAt.IsZero() {
 				c.pausedAt = time.Now()
 			}
+			credit := c.credit
 			c.mu.Unlock()
-			if c.Credit() <= 0 {
+			// 直接用锁内取到的 credit：不必再取一次锁（Credit() 会重新加锁）。
+			if credit <= 0 {
 				break
 			}
 		}

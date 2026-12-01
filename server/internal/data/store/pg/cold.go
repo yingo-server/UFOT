@@ -180,7 +180,11 @@ func (c *ColdDB) copyChunk(ctx context.Context, part []store.HotMsg) (int64, err
 	if err != nil {
 		return 0, err
 	}
-	n, _ := res.RowsAffected()
+	n, raErr := res.RowsAffected()
+	if raErr != nil {
+		// 移动条数不准 = 归档计数失真，必须让调用方知道。
+		return 0, fmt.Errorf("pg: copy rows affected: %w", raErr)
+	}
 
 	// text mirror (best effort, conflict-ignored; separate statement so an
 	// archive-only insert on retry still mirrors)

@@ -601,33 +601,37 @@ func tokenHash(token string) string {
 }
 
 // newID returns a random hex identifier of n bytes.
-func newID(n int) string {
+//
+// crypto/rand 失败是致命级事件：绝不能回退到可预测的时间戳
+// （challenge id / family id 可预测 = 登录流程可被劫持）——但也不能
+// panic（库代码 panic = 进程崩溃，用户看到 stack trace）。改为返回
+// error，由调用方转 500（熵源耗尽属于服务不可用，不是客户端错误）。
+func newID(n int) (string, error) {
 	b := make([]byte, n)
-	// crypto/rand 失败是致命级事件：绝不能回退到可预测的时间戳
-	// （challenge id / family id 可预测 = 登录流程可被劫持）。
 	if _, err := rand.Read(b); err != nil {
-		panic("authsvc: crypto/rand failed: " + err.Error())
+		return "", fmt.Errorf("authsvc: crypto/rand failed: %w", err)
 	}
-	return hex.EncodeToString(b)
+	return hex.EncodeToString(b), nil
 }
 
-func newSecret(n int) string {
+// newSecret 生成随机密钥（base64url）。
+func newSecret(n int) (string, error) {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
-		panic("authsvc: crypto/rand failed: " + err.Error())
+		return "", fmt.Errorf("authsvc: crypto/rand failed: %w", err)
 	}
-	return base64.RawURLEncoding.EncodeToString(b)
+	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 // randomCode returns a 6 digit OTP (uniform, crypto/rand).
-// RNG 失败直接 panic：回退到固定 OTP 会让所有验证码可预测。
-func randomCode() string {
+// RNG 失败返回 error：回退到固定 OTP 会让所有验证码可预测。
+func randomCode() (string, error) {
 	var b [4]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		panic("authsvc: crypto/rand failed: " + err.Error())
+		return "", fmt.Errorf("authsvc: crypto/rand failed: %w", err)
 	}
 	n := (uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])) % 1000000
-	return fmt.Sprintf("%06d", n)
+	return fmt.Sprintf("%06d", n), nil
 }
 
 // validDeviceID accepts the client-generated device id (UUID / hex-ish).
@@ -649,4 +653,10 @@ func validDeviceID(id string) bool {
 
 // issueDeviceID mints a server-side guest device id (security-spec §2.6:
 // guest device ids are issued by the server, never client-chosen).
-func issueDeviceID() string { return "g_" + newID(16) }
+func issueDeviceID() (string, error) {
+	id, err := newID(16)
+	if err != nil {
+		return "", err
+	}
+	return "g_" + id, nil
+}

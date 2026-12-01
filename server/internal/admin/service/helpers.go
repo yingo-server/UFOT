@@ -46,7 +46,7 @@ func injectJSON(ctx context.Context, d Dispatcher, kind uint32, target bridgepro
 	}
 	payload, err := json.Marshal(v)
 	if err != nil {
-		return bridgeproxy.Result{}, fmt.Errorf("%w: marshal payload: %v", ErrInvalid, err)
+		return bridgeproxy.Result{}, fmt.Errorf("%w: marshal payload: %w", ErrInvalid, err)
 	}
 	res, err := d.InjectFrame(ctx, kind, target, payload)
 	if err != nil {
@@ -54,7 +54,7 @@ func injectJSON(ctx context.Context, d Dispatcher, kind uint32, target bridgepro
 			return bridgeproxy.Result{}, fmt.Errorf("%w: bridge circuit open", ErrUnavailable)
 		}
 		if errors.Is(err, bridgeproxy.ErrUnavailable) {
-			return bridgeproxy.Result{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+			return bridgeproxy.Result{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
 		return bridgeproxy.Result{}, err
 	}

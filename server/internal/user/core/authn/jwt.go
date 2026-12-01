@@ -106,7 +106,7 @@ func (v *Verifier) verify(token, wantTyp string) (*Identity, error) {
 		if errors.Is(err, jwt.ErrTokenExpired) {
 			return nil, ErrExpired
 		}
-		return nil, fmt.Errorf("%w: %v", ErrInvalidToken, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalidToken, err)
 	}
 	if tok == nil || !tok.Valid {
 		return nil, ErrInvalidToken
@@ -168,9 +168,13 @@ func (s *Signer) sign(uid int64, deviceID, typ string, ttl time.Duration) (strin
 		}
 	}
 	now := s.now()
+	jti, err := newJTI()
+	if err != nil {
+		return "", err
+	}
 	claims := &Claims{
 		Sub: strconv.FormatInt(uid, 10),
-		Jti: newJTI(),
+		Jti: jti,
 		Did: deviceID,
 		Typ: typ,
 		Ver: 1,

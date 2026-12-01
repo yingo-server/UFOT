@@ -327,6 +327,14 @@ func newAssembly(cfg *config, lg *log.Logger) (*assembly, error) {
 			"cors_mode", cfg.CORSMode, "allow_any_origin", true)
 	}
 
+	// SameSite cookie policy: "none" is only legal over HTTPS (browsers
+	// reject SameSite=None without Secure). Invalid values fail fast at
+	// startup as an error — never a panic/stack trace in production.
+	cookieSameSite, cerr := parseCookieSameSite(cfg.CookieSameSite, cfg.PublicOrigin)
+	if cerr != nil {
+		return nil, cerr
+	}
+
 	authSvc, err := authsvc.New(authsvc.Deps{
 		DB:       hot.DB,
 		Identity: hot,
@@ -339,29 +347,14 @@ func newAssembly(cfg *config, lg *log.Logger) (*assembly, error) {
 		Mailer:   mailer,
 		Captcha:  captcha,
 	}, authsvc.Config{
-		PublicOrigin:  cfg.PublicOrigin,
-		CORSMode:      cfg.CORSMode,
-		CORSOrigins:   cfg.CORSOrigins,
-		AccessTTL:     time.Duration(cfg.AccessTTLSec) * time.Second,
-		RefreshTTL:    time.Duration(cfg.RefreshTTLSec) * time.Second,
-		DevOTP:        cfg.DevOTP,
-		SecureCookies: strings.HasPrefix(cfg.PublicOrigin, "https://"),
-		CookieSameSite: func() http.SameSite {
-			// cookie_same_site = "lax"(default) | "none"。"none" 只在 https
-			// public_origin 下合法（浏览器拒绝无 Secure 的 SameSite=None），
-			// 违例在启动时 fail-fast（与 cors_mode 校验同类）。
-			switch strings.ToLower(strings.TrimSpace(cfg.CookieSameSite)) {
-			case "none":
-				if !strings.HasPrefix(cfg.PublicOrigin, "https://") {
-					panic(fmt.Sprintf("chatd: cookie_same_site=none requires https public_origin (got %q)", cfg.PublicOrigin))
-				}
-				return http.SameSiteNoneMode
-			case "", "lax":
-				return http.SameSiteLaxMode
-			default:
-				panic(fmt.Sprintf("chatd: invalid cookie_same_site %q (want lax|none)", cfg.CookieSameSite))
-			}
-		}(),
+		PublicOrigin:   cfg.PublicOrigin,
+		CORSMode:       cfg.CORSMode,
+		CORSOrigins:    cfg.CORSOrigins,
+		AccessTTL:      time.Duration(cfg.AccessTTLSec) * time.Second,
+		RefreshTTL:     time.Duration(cfg.RefreshTTLSec) * time.Second,
+		DevOTP:         cfg.DevOTP,
+		SecureCookies:  strings.HasPrefix(cfg.PublicOrigin, "https://"),
+		CookieSameSite: cookieSameSite,
 		Logger: log.For("authsvc"),
 		// The login-method switches live in policy.json ("auth.methods").
 		// The closure reads the LIVE snapshot, so a policy reload (SIGHUP)
@@ -404,7 +397,9 @@ func newAssembly(cfg *config, lg *log.Logger) (*assembly, error) {
 	// hook is fail-closed inside pushsvc (no subscriptions / no VAPID = no-op),
 	// so this never blocks or changes the existing delivery path.
 	p.SetPushNotify(func(uid int64, payload []byte) {
-		_ = pushSvc.Notify(uid, payload) // 返回已通知的订阅数；钩子不消费
+		// 异步投递：慢/挂死的 push 服务不得阻塞消息投递热路径
+		// （原先串行 HTTP 调用会拖住整条 flusher fan-out）。
+		pushSvc.NotifyAsync(uid, payload)
 	})
 
 	// 10. user layer gateway: /ws + /api/auth/* + /healthz + SPA on one port.
@@ -552,6 +547,24 @@ func (a *assembly) bootstrapFlags(ctx context.Context) error {
 	return nil
 }
 
+// parseCookieSameSite maps the cookie_same_site config knob to an http.SameSite
+// value. "none" is only legal when public_origin is HTTPS (browsers reject
+// SameSite=None without Secure). Invalid combinations are returned as errors
+// so the caller can fail startup with a clean exit code — never a panic.
+func parseCookieSameSite(cfgValue, publicOrigin string) (http.SameSite, error) {
+	switch strings.ToLower(strings.TrimSpace(cfgValue)) {
+	case "none":
+		if !strings.HasPrefix(publicOrigin, "https://") {
+			return 0, fmt.Errorf("chatd: cookie_same_site=none requires https public_origin (got %q)", publicOrigin)
+		}
+		return http.SameSiteNoneMode, nil
+	case "", "lax":
+		return http.SameSiteLaxMode, nil
+	default:
+		return 0, fmt.Errorf("chatd: invalid cookie_same_site %q (want lax|none)", cfgValue)
+	}
+}
+
 // buildHTTP is the single user-facing mux: everything the browser talks to
 // lives on one port (Caddy proxies one upstream). An invalid cors_mode
 // aborts startup (fail-fast: a security switch must not fall back open).
@@ -571,10 +584,11 @@ func (a *assembly) buildHTTP(auth http.Handler) (http.Handler, error) {
 		Logger:   log.For("media"),
 	})
 	if merr != nil {
-		// media_dir is a config invariant: panic loudly rather than serve
-		// an upload endpoint that writes to nowhere. buildHTTP runs during
-		// assembly, so this aborts startup deterministically.
-		panic("chatd: media service: " + merr.Error())
+		// media_dir is a config invariant: fail startup cleanly rather than
+		// serve an upload endpoint that writes to nowhere. buildHTTP runs
+		// during assembly, so this aborts startup deterministically with an
+		// exit code (no panic/stack trace).
+		return nil, fmt.Errorf("chatd: media service: %w", merr)
 	}
 	a.media = mediaSvc
 	mux.Handle("/api/media/", mediaSvc.Routes())
@@ -658,12 +672,29 @@ func (a *assembly) run(ctx context.Context) error {
 	// CORE-1 自适应控制器：adaptive_control_enabled=false（默认）时不启动、
 	// 不写 effective[cid]——机制层保持静态 flag 默认（50/2000）。
 	startAdaptiveControl(ctx, a)
-	errCh := make(chan error, 4)
-	go func() { errCh <- a.user.Run(ctx) }()
-	go func() { a.pipe.Run(ctx); errCh <- nil }()
-	go func() { errCh <- a.pipeline.Run(ctx) }()
-	go func() { errCh <- a.admin.Run(ctx) }()
-	go func() { errCh <- a.adminREST.Run(ctx) }()
+	// Five long-lived components. errCh is buffered to the component count
+	// and every send is ctx-guarded so a component that errors after the
+	// first failure cannot block forever (罪 1.5 / 1.22).
+	errCh := make(chan error, 5)
+	report := func(err error) {
+		select {
+		case errCh <- err:
+		case <-ctx.Done():
+		}
+	}
+	go func() { report(a.user.Run(ctx)) }()
+	go func() {
+		a.pipe.Run(ctx)
+		// pipe.Run has no error return; if it exits while ctx is still
+		// active the peer stream died unexpectedly — surface that rather
+		// than report a false success (罪 1.6).
+		if err := ctx.Err(); err != nil {
+			report(fmt.Errorf("chatd: data pipe stopped: %w", err))
+		}
+	}()
+	go func() { report(a.pipeline.Run(ctx)) }()
+	go func() { report(a.admin.Run(ctx)) }()
+	go func() { report(a.adminREST.Run(ctx)) }()
 
 	a.lg.Info("chatd ready",
 		"mode", a.cfg.Mode,
@@ -702,7 +733,14 @@ func (a *assembly) shutdown() {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	// Derive the drain deadline from the run context so a canceled parent
+	// (SIGTERM) propagates — a fresh Background ctx is decoupled from the
+	// process lifetime and can leave half-written transactions (罪 1.7).
+	base := a.runCtx
+	if base == nil {
+		base = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(base, timeout)
 	defer cancel()
 	a.lg.Info("draining", "timeout_s", int(timeout/time.Second))
 
@@ -711,13 +749,10 @@ func (a *assembly) shutdown() {
 			a.lg.Warn("usergw drain", "err", err.Error())
 		}
 	}
-	// Give the dispatcher a moment to finish frames that were already handed
-	// to the pipe; the pipe's Drain is the only place allowed to close writeCh.
-	select {
-	case <-time.After(50 * time.Millisecond):
-	case <-ctx.Done():
-	}
+	// Wait precisely for the dispatcher loop to exit before Drain closes
+	// writeCh; no arbitrary 50ms sleep that can lose in-flight frames (罪 1.8).
 	if a.pipe != nil {
+		a.pipe.WaitRun(ctx)
 		a.pipe.Drain(ctx)
 	}
 	if a.pipeline != nil {
@@ -863,11 +898,14 @@ func (a *assembly) dump(w io.Writer) {
 		// 全局开关视图（无 uid 语境）：只看 Enabled()，不判桶。
 		snap["v3_bus_enabled"] = h.w != nil && h.w.Enabled != nil && h.w.Enabled()
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	if err := json.NewEncoder(w).Encode(map[string]any{
 		"event":  "status_dump",
 		"at":     time.Now().UTC().Format(time.RFC3339Nano),
 		"status": snap,
-	})
+	}); err != nil {
+		// 响应已发出，写失败只能落日志（否则 dump 截断无人知）。
+		a.lg.Error("status dump encode failed", "err", err.Error())
+	}
 }
 
 // neverFires is a signal channel that never receives: the bridge supervisor is

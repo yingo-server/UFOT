@@ -87,6 +87,7 @@ type Conn struct {
 	send       chan []byte
 	done       chan struct{}
 	closeOnce  sync.Once
+	closeMu    sync.Mutex // 保护 closeErr（Close 与 CloseWith 可能并发/跨 goroutine）
 	closeErr   error
 	createdAt  time.Time
 	remoteAddr string
@@ -101,9 +102,15 @@ type Conn struct {
 	wireKnown chan struct{}
 	wireOnce  sync.Once
 
-	// flushed 在 writeLoop 把队列里剩余帧写完并关闭 socket 后关闭，
+	// flushed 在 writeLoop 退出时关闭（写完队列里剩余帧后），
 	// 供 CloseFlush 等待。见 CloseFlush 注释。
-	flushed chan struct{}
+	flushed     chan struct{}
+	flushedOnce sync.Once
+
+	// enqueued/written 计数已入队与已写出的帧数（atomic）：
+	// CloseFlush 用它精确判断“最后一帧已落盘”，不必白等 budget。
+	enqueued atomic.Uint64
+	written  atomic.Uint64
 
 	// 统计（atomic）：写缓冲满丢弃数。
 	dropped atomic.Uint64
@@ -144,6 +151,7 @@ func (c *Conn) Write(b []byte) bool {
 	}
 	select {
 	case c.send <- b:
+		c.enqueued.Add(1)
 		return true
 	default:
 		c.dropped.Add(1)
@@ -157,6 +165,7 @@ func (c *Conn) WriteWait(b []byte, timeout time.Duration) bool {
 	defer t.Stop()
 	select {
 	case c.send <- b:
+		c.enqueued.Add(1)
 		return true
 	case <-c.done:
 		return false
@@ -175,8 +184,18 @@ func (c *Conn) Send() chan []byte { return c.send }
 func (c *Conn) Close() error {
 	c.closeOnce.Do(func() {
 		close(c.done)
-		c.closeErr = c.ws.Close()
+		err := c.ws.Close()
+		c.closeMu.Lock()
+		c.closeErr = err
+		c.closeMu.Unlock()
 	})
+	return c.closeError()
+}
+
+// closeError 读取关闭错误（跨 goroutine 安全）。
+func (c *Conn) closeError() error {
+	c.closeMu.Lock()
+	defer c.closeMu.Unlock()
 	return c.closeErr
 }
 
@@ -196,20 +215,35 @@ func (c *Conn) CloseFlush(last []byte, code int, reason string, budget time.Dura
 	if last != nil {
 		select {
 		case c.send <- last:
+			c.enqueued.Add(1)
 		case <-c.done:
 			return
 		}
 	}
-	// Give the write loop a bounded window to drain, then force-close.
-	if c.flushed != nil {
-		t := time.NewTimer(budget)
+	// 等 write loop 把队列（含 last）真正写出：已写计数追上已入队计数
+	// 即为“已落盘”；超出 budget 或连接已关闭则强制关。
+	deadline := time.Now().Add(budget)
+	for c.written.Load() < c.enqueued.Load() {
+		if !time.Now().Before(deadline) {
+			break
+		}
 		select {
-		case <-c.flushed:
-			t.Stop()
-		case <-t.C:
+		case <-c.done:
+			// write loop 已退出（或即将退出）：不再等待。
+			return
+		case <-time.After(2 * time.Millisecond):
 		}
 	}
 	_ = c.CloseWith(code, reason)
+}
+
+// markFlushed 关闭 flushed 信号（幂等）。
+func (c *Conn) markFlushed() {
+	c.flushedOnce.Do(func() {
+		if c.flushed != nil {
+			close(c.flushed)
+		}
+	})
 }
 
 // CloseWith 以指定 WS close code 关闭。
@@ -218,9 +252,12 @@ func (c *Conn) CloseWith(code int, reason string) error {
 		close(c.done)
 		_ = c.ws.WriteControl(websocket.CloseMessage,
 			websocket.FormatCloseMessage(code, reason), time.Now().Add(time.Second))
-		c.closeErr = c.ws.Close()
+		err := c.ws.Close()
+		c.closeMu.Lock()
+		c.closeErr = err
+		c.closeMu.Unlock()
 	})
-	return c.closeErr
+	return c.closeError()
 }
 
 // Acceptor WS 接入器。零值不可用，用 NewAcceptor。
@@ -507,6 +544,9 @@ func (a *Acceptor) readLoop(c *Conn) {
 func (a *Acceptor) writeLoop(c *Conn) {
 	ticker := time.NewTicker(a.cfg.HeartbeatInterval)
 	defer ticker.Stop()
+	// writeLoop 退出（写错误或连接关闭）时必须关闭 flushed，否则
+	// CloseFlush 会白等满 budget 才返回。
+	defer c.markFlushed()
 	for {
 		select {
 		case b := <-c.send:
@@ -526,6 +566,7 @@ func (a *Acceptor) writeLoop(c *Conn) {
 				a.closeConn(c)
 				return
 			}
+			c.written.Add(1)
 		case <-ticker.C:
 			if err := c.ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(10*time.Second)); err != nil {
 				a.closeConn(c)

@@ -148,7 +148,7 @@ func backupSQLiteDefault(src, dst string) error {
 		if err == nil {
 			return nil
 		}
-		cliErr = fmt.Errorf("sqlite3 .backup: %v: %s", err, strings.TrimSpace(string(out)))
+		cliErr = fmt.Errorf("sqlite3 .backup: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	db, err := sql.Open("sqlite3", "file:"+src+"?_busy_timeout=5000")
 	if err != nil {

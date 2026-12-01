@@ -229,9 +229,16 @@ type Stats struct {
 
 func (h *MailboxHub) Stats() Stats {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	st := Stats{Users: len(h.users)}
+	// 先在 hub.mu 下复制 users 切片，再释放 hub.mu 后逐个取 user.mu：
+	// 否则 Stats 持 hub.mu → user.mu，而 Offer 只持 user.mu（不持 hub.mu），
+	// 两条路径的锁嵌套顺序不一致，理论上有死锁风险。
+	users := make([]*userMailbox, 0, len(h.users))
 	for _, u := range h.users {
+		users = append(users, u)
+	}
+	h.mu.Unlock()
+	st := Stats{Users: len(users)}
+	for _, u := range users {
 		u.mu.Lock()
 		st.Heads += u.head
 		st.Cursors += u.cursor

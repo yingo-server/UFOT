@@ -213,7 +213,10 @@ func inTx(ctx context.Context, db *sql.DB, fn func(tx *sql.Tx) error) error {
 		return fmt.Errorf("sqlite: begin: %w", err)
 	}
 	if err := fn(tx); err != nil {
-		tx.Rollback()
+		// 回滚失败（连接断开等）可能留下半事务：必须让调用方看见。
+		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
+			return errors.Join(err, fmt.Errorf("sqlite: rollback: %w", rbErr))
+		}
 		return err
 	}
 	return tx.Commit()

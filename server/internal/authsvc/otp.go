@@ -67,11 +67,20 @@ func (s *Service) handlePhoneCode(w http.ResponseWriter, r *http.Request) *apiEr
 		return e
 	}
 
-	code := randomCode()
+	code, err := randomCode()
+	if err != nil {
+		// 熵源耗尽：绝不回退到可预测 OTP，直接 500。
+		s.lg.Error("otp code generation failed", "err", err.Error())
+		return errInternal()
+	}
 	if s.cfg.DevOTP {
 		code = devOTPCode
 	}
-	challengeID := newID(challengeIDBytes)
+	challengeID, err := newID(challengeIDBytes)
+	if err != nil {
+		s.lg.Error("otp challenge id generation failed", "err", err.Error())
+		return errInternal()
+	}
 	row := &otpRow{
 		ChallengeID: challengeID,
 		IDType:      IDTypePhone,
@@ -231,7 +240,12 @@ func (s *Service) handlePhoneVerify(w http.ResponseWriter, r *http.Request) *api
 
 	deviceID := req.DeviceID
 	if !validDeviceID(deviceID) {
-		deviceID = issueDeviceID()
+		id, err := issueDeviceID()
+		if err != nil {
+			s.lg.Error("device id generation failed", "err", err.Error())
+			return errInternal()
+		}
+		deviceID = id
 	}
 	uid, isNew, name, e := s.resolveUser(ctx, IDTypePhone, phone, true, "")
 	if e != nil {
@@ -307,8 +321,16 @@ func (s *Service) handleEmailLink(w http.ResponseWriter, r *http.Request) *apiEr
 		return e
 	}
 
-	challengeID := newID(challengeIDBytes)
-	token := newSecret(magicLinkTokenBytes)
+	challengeID, err := newID(challengeIDBytes)
+	if err != nil {
+		s.lg.Error("magic link challenge id generation failed", "err", err.Error())
+		return errInternal()
+	}
+	token, err := newSecret(magicLinkTokenBytes)
+	if err != nil {
+		s.lg.Error("magic link token generation failed", "err", err.Error())
+		return errInternal()
+	}
 	row := &otpRow{
 		ChallengeID: challengeID,
 		IDType:      IDTypeEmail,
@@ -401,7 +423,12 @@ func (s *Service) handleEmailPoll(w http.ResponseWriter, r *http.Request) *apiEr
 	}
 	deviceID := req.DeviceID
 	if !validDeviceID(deviceID) {
-		deviceID = issueDeviceID()
+		id, err := issueDeviceID()
+		if err != nil {
+			s.lg.Error("device id generation failed", "err", err.Error())
+			return errInternal()
+		}
+		deviceID = id
 	}
 	uid, isNew, name, e := s.resolveUser(ctx, IDTypeEmail, email, true, "")
 	if e != nil {

@@ -142,8 +142,9 @@ func run() int {
 		}
 	}
 	if tui {
-		go func() { _ = a.run(ctx) }()
-		return runTUI(ctx, a, quit, func() { a.reload(ctx) }, func() { a.dump(os.Stdout) })
+		runErrCh := make(chan error, 1)
+		go func() { runErrCh <- a.run(ctx) }()
+		return runTUI(ctx, a, quit, func() { a.reload(ctx) }, func() { a.dump(os.Stdout) }, runErrCh)
 	}
 
 	runErr := a.run(ctx)

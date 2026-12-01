@@ -149,6 +149,18 @@ func (f *flusher) config() (int, time.Duration) {
 	return f.batchSize, f.interval
 }
 
+// resetTimer 安全重置 timer：先 Stop，已触发则把陈旧 tick 排空，再 Reset。
+// （漏掉 drain 会导致丢 tick / 立即误触发。）
+func resetTimer(t *time.Timer, d time.Duration) {
+	if !t.Stop() {
+		select {
+		case <-t.C:
+		default:
+		}
+	}
+	t.Reset(d)
+}
+
 func (f *flusher) run(ctx context.Context) {
 	defer close(f.done)
 	_, initial := f.config()
@@ -172,18 +184,12 @@ func (f *flusher) run(ctx context.Context) {
 			buf = append(buf, m)
 			batch, every := f.config()
 			if len(buf) >= batch {
-				if !t.Stop() {
-					select {
-					case <-t.C:
-					default:
-					}
-				}
-				t.Reset(every)
+				resetTimer(t, every)
 				flushNow()
 			}
 		case <-t.C:
 			_, every := f.config()
-			t.Reset(every)
+			resetTimer(t, every)
 			flushNow()
 		case <-ctx.Done():
 			flushNow()

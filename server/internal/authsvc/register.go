@@ -120,7 +120,12 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) *apiErr
 
 	deviceID := req.DeviceID
 	if !validDeviceID(deviceID) {
-		deviceID = issueDeviceID()
+		id, err := issueDeviceID()
+		if err != nil {
+			s.lg.Error("device id generation failed", "err", err.Error())
+			return errInternal()
+		}
+		deviceID = id
 	}
 	if err := s.st.upsertDevice(ctx, deviceID, uid, "password", s.cfg.Now().Unix()); err != nil {
 		s.lg.Warn("device upsert failed", "err", err.Error())

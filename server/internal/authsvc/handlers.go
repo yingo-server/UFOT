@@ -97,7 +97,12 @@ func (s *Service) handlePasswordLogin(w http.ResponseWriter, r *http.Request) *a
 
 	deviceID := req.DeviceID
 	if !validDeviceID(deviceID) {
-		deviceID = issueDeviceID()
+		id, err := issueDeviceID()
+		if err != nil {
+			s.lg.Error("device id generation failed", "err", err.Error())
+			return errInternal()
+		}
+		deviceID = id
 	}
 	if err := s.st.upsertDevice(ctx, deviceID, uid, "password", s.cfg.Now().Unix()); err != nil {
 		s.lg.Warn("device upsert failed", "err", err.Error())
@@ -124,7 +129,12 @@ func (s *Service) handleGuest(w http.ResponseWriter, r *http.Request) *apiError 
 	ctx := r.Context()
 	deviceID := req.DeviceID
 	if !validDeviceID(deviceID) || !strings.HasPrefix(deviceID, "g_") {
-		deviceID = issueDeviceID()
+		id, err := issueDeviceID()
+		if err != nil {
+			s.lg.Error("device id generation failed", "err", err.Error())
+			return errInternal()
+		}
+		deviceID = id
 	}
 	name := sanitizeNickname(req.Nickname)
 	uid, isNew, display, e := s.resolveUser(ctx, IDTypeGuest, deviceID, true, name)

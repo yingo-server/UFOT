@@ -5,8 +5,11 @@ package signalset
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/signal"
+
+	"github.com/yingo-server/UFOT/server/internal/pkg/log"
 )
 
 // Semantics 信号语义类别。
@@ -65,8 +68,14 @@ func (s *Set) Map() map[os.Signal]Semantics {
 // 生产传 signal.Notify 的 channel，测试传任意 chan os.Signal。
 // ctx 结束即停止监听。重复语义不会去重——每个信号一次回调。
 func (s *Set) Watch(ctx context.Context, signals <-chan os.Signal, handler func(SignalEvent)) {
+	lg := log.For("signalset")
 	go func() {
-		defer func() { _ = recover() }() // 测试中 handler 可能随 ctx 一起被 GC
+		// 兜底：handler 之外的意外 panic 不应让整个监听循环消失。
+		defer func() {
+			if r := recover(); r != nil {
+				lg.Error("signalset: watch loop panic", "panic", fmt.Sprint(r))
+			}
+		}()
 		for {
 			select {
 			case <-ctx.Done():
@@ -80,11 +89,23 @@ func (s *Set) Watch(ctx context.Context, signals <-chan os.Signal, handler func(
 					continue
 				}
 				if handler != nil {
-					handler(SignalEvent{Semantics: sem, Signal: sig})
+					// handler panic 只记日志并继续处理后续信号
+					// （静默 recover 会让信号“丢失”且无人知晓）。
+					safeHandle(lg, handler, SignalEvent{Semantics: sem, Signal: sig})
 				}
 			}
 		}
 	}()
+}
+
+// safeHandle 调用 handler；handler panic 时记录日志（不吞掉后续信号）。
+func safeHandle(lg *log.Logger, handler func(SignalEvent), ev SignalEvent) {
+	defer func() {
+		if r := recover(); r != nil {
+			lg.Error("signalset: handler panic", "sem", int(ev.Semantics), "panic", fmt.Sprint(r))
+		}
+	}()
+	handler(ev)
 }
 
 // NotifyAll 用默认信号集创建系统信号源（os/signal 只允许出现在本包）。

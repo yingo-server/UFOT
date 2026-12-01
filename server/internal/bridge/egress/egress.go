@@ -43,6 +43,14 @@ type Egress struct {
 	queues map[string]*queue
 
 	out chan TaggedFrame // 统一出向流（目标 layer+topic 附带）
+
+	// runCtx/cancel bounds every per-layer pump's lifetime. Before Start is
+	// called pumps use a background context (kept for direct New() users);
+	// Start derives a cancellable ctx from the pipeline's run ctx so SIGTERM
+	// cancels the pumps instead of leaving them spinning forever (罪 1.2).
+	runMu  sync.Mutex
+	runCtx context.Context
+	cancel context.CancelFunc
 }
 
 // TaggedFrame 出向流元素：帧 + 目标。
@@ -70,6 +78,28 @@ func New(cfg Config) *Egress {
 	return &Egress{cfg: cfg, queues: map[string]*queue{}, out: make(chan TaggedFrame, framesChanCap)}
 }
 
+// Start binds all present and future pumps to ctx: when ctx is canceled the
+// pumps exit. Safe to call more than once; the first call wins.
+func (e *Egress) Start(ctx context.Context) {
+	e.runMu.Lock()
+	defer e.runMu.Unlock()
+	if e.cancel != nil {
+		return
+	}
+	e.runCtx, e.cancel = context.WithCancel(ctx)
+}
+
+// pumpCtx returns the context pumps should use. If Start has not been called
+// (direct New() users), fall back to Background to preserve existing behavior.
+func (e *Egress) pumpCtx() context.Context {
+	e.runMu.Lock()
+	defer e.runMu.Unlock()
+	if e.runCtx != nil {
+		return e.runCtx
+	}
+	return context.Background()
+}
+
 // Out 返回出向流：携带目标 layer/topic 的帧，由装配方接到各 Peer 写侧。
 func (e *Egress) Out() <-chan TaggedFrame { return e.out }
 
@@ -82,7 +112,7 @@ func (e *Egress) Enqueue(t pipedef.Target, f *proto.Frame) error {
 	if q == nil {
 		q = newQueue(t.Layer, e.cfg)
 		e.queues[t.Layer] = q
-		go q.pump(context.Background(), e.out)
+		q.startPump(e.pumpCtx(), e.out)
 	}
 	e.mu.Unlock()
 	return q.enqueue(f)
@@ -121,6 +151,17 @@ type queue struct {
 
 	dropped uint64 // best-effort 帧被丢计数
 	nacked  uint64 // 消息帧 NACK 计数
+
+	// pumpOnce 保证每个 queue 只启动一个 pump goroutine（并发 Enqueue
+	// 同一 layer 时不会起第二个 pump 抢同一个 channel）。
+	pumpOnce sync.Once
+}
+
+// startPump 启动该 queue 的唯一 pump goroutine（幂等）。
+func (q *queue) startPump(ctx context.Context, out chan TaggedFrame) {
+	q.pumpOnce.Do(func() {
+		go q.pump(ctx, out)
+	})
 }
 
 func newQueue(layer string, cfg Config) *queue {
@@ -191,6 +232,13 @@ func (q *queue) nack(f *proto.Frame) {
 
 // DrainWithContext 在 ctx 内尽力排空所有队列并停止泵。
 func (e *Egress) DrainWithContext(ctx context.Context) {
+	// Cancel the pump ctx so background pumps exit and cannot compete with
+	// the drain loop reading the same queue (罪 1.2).
+	e.runMu.Lock()
+	if e.cancel != nil {
+		e.cancel()
+	}
+	e.runMu.Unlock()
 	e.mu.Lock()
 	qs := make([]*queue, 0, len(e.queues))
 	for _, q := range e.queues {

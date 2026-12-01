@@ -43,7 +43,9 @@ type Manager struct {
 
 	hbTTL  time.Duration
 	subTTL time.Duration
-	now    func() time.Time
+
+	clockMu sync.RWMutex // 只保护 now（注入时钟可能被并发替换）
+	now     func() time.Time
 
 	// OnDead 心跳判死回调（断连由装配方执行）。
 	OnDead func(connID uint64)
@@ -63,8 +65,21 @@ func New() *Manager {
 	}
 }
 
-// SetClock 注入时钟（测试）。
-func (m *Manager) SetClock(f func() time.Time) { m.now = f }
+// SetClock 注入时钟（测试）。now 与其它字段不同：可能被并发读写
+// （SetClock 与 Register/touch/Sweep），因此单独用 clockMu 保护。
+func (m *Manager) SetClock(f func() time.Time) {
+	m.clockMu.Lock()
+	m.now = f
+	m.clockMu.Unlock()
+}
+
+// nowFn 取当前时钟函数（并发安全）。
+func (m *Manager) nowFn() func() time.Time {
+	m.clockMu.RLock()
+	f := m.now
+	m.clockMu.RUnlock()
+	return f
+}
 
 // SetTTLs 覆盖心跳/订阅 TTL。
 func (m *Manager) SetTTLs(hb, sub time.Duration) {
@@ -83,7 +98,7 @@ func (m *Manager) Register(peer transport.Peer, layer string, caps []kinds.Kind)
 		Layer:  layer,
 		Caps:   append([]kinds.Kind(nil), caps...),
 		Subs:   map[string]*Subscription{},
-		LastHB: m.now(),
+		LastHB: m.nowFn()(),
 	}
 	m.mu.Unlock()
 	return id
@@ -140,7 +155,7 @@ func (m *Manager) subscribe(connID uint64, f *proto.Frame) {
 	m.mu.Lock()
 	s, ok := m.sessions[connID]
 	if ok {
-		s.Subs[topic] = &Subscription{Topic: topic, Deadline: m.now().Add(m.subTTL)}
+		s.Subs[topic] = &Subscription{Topic: topic, Deadline: m.nowFn()().Add(m.subTTL)}
 	}
 	m.mu.Unlock()
 	if ok && m.OnSubscribe != nil {
@@ -153,7 +168,7 @@ func (m *Manager) Renew(connID uint64) {
 	m.mu.Lock()
 	if s, ok := m.sessions[connID]; ok {
 		for _, sub := range s.Subs {
-			sub.Deadline = m.now().Add(m.subTTL)
+			sub.Deadline = m.nowFn()().Add(m.subTTL)
 		}
 	}
 	m.mu.Unlock()
@@ -163,14 +178,14 @@ func (m *Manager) Renew(connID uint64) {
 func (m *Manager) touch(connID uint64) {
 	m.mu.Lock()
 	if s, ok := m.sessions[connID]; ok {
-		s.LastHB = m.now()
+		s.LastHB = m.nowFn()()
 	}
 	m.mu.Unlock()
 }
 
 // Sweep 周期维护：心跳超时判死 + 订阅租约过期退订。返回死亡连接数。
 func (m *Manager) Sweep() int {
-	now := m.now()
+	now := m.nowFn()()
 	var dead []uint64
 	type unsub struct {
 		id    uint64

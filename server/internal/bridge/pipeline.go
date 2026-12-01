@@ -69,8 +69,26 @@ type Pipeline struct {
 	rejects  chan *proto.Reject
 	runErr   chan error
 
+	// subCtx is the parent context for all bus-subscription forwarding
+	// goroutines (canceled by Run's ctx). subs tracks each active
+	// subscription's cancel+unsub so an explicit unsubscribe can stop it
+	// before the run ctx ends (罪 1.3).
+	subCtx context.Context
+	subsMu sync.Mutex
+	subs   map[subKey]subHandle
+
 	adminOnce sync.Once
 	adminAPI  *adminapi.API
+}
+
+type subKey struct {
+	connID uint64
+	topic  string
+}
+
+type subHandle struct {
+	cancel context.CancelFunc
+	unsub  func()
 }
 
 // Assemble 装配流水线。peers 为接入的各层（embedded 或 remote Peer）。
@@ -88,6 +106,7 @@ func Assemble(cfg Config, peers ...transport.Peer) (*Pipeline, error) {
 		chVer: make(chan *proto.Frame, 256), chData: make(chan *proto.Frame, 256),
 		chEgress: make(chan *proto.Frame, 256),
 		rejects:  make(chan *proto.Reject, 64), runErr: make(chan error, 1),
+		subs:     map[subKey]subHandle{}, subCtx: context.Background(),
 	}
 	p.cfg.Egress.Rejects = p.rejects
 	for k, ts := range cfg.RouteFromData {
@@ -100,17 +119,44 @@ func Assemble(cfg Config, peers ...transport.Peer) (*Pipeline, error) {
 	}
 
 	// 旁路：SUBSCRIBE → bus 订阅并回投该连接；心跳判死 → 断连。
+	// 每个订阅的转发 goroutine 由 subCtx 派生；退订/TTL 到期时调 cancel
+	// 退出 goroutine 并调 bus 的 unsub 释放订阅槽（罪 1.3）。
 	p.sess.OnSubscribe = func(id uint64, topic string) {
-		ch, _ := p.bus.Sub(topic, "bridge")
+		ch, unsub := p.bus.Sub(topic, "bridge")
+		p.subsMu.Lock()
+		ctx, cancel := context.WithCancel(p.subCtx)
+		key := subKey{connID: id, topic: topic}
+		p.subs[key] = subHandle{cancel: cancel, unsub: unsub}
+		p.subsMu.Unlock()
 		go func() {
-			for f := range ch {
-				if pr, ok := p.conns[id]; ok {
-					if rw := p.rwOf(pr.Layer()); rw != nil {
-						_ = rw.Write(f)
+			defer cancel()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case f, ok := <-ch:
+					if !ok {
+						return
+					}
+					if pr, ok := p.conns[id]; ok {
+						if rw := p.rwOf(pr.Layer()); rw != nil {
+							_ = rw.Write(f)
+						}
 					}
 				}
 			}
 		}()
+	}
+	p.sess.OnUnsubscribe = func(id uint64, topic string) {
+		key := subKey{connID: id, topic: topic}
+		p.subsMu.Lock()
+		h, ok := p.subs[key]
+		delete(p.subs, key)
+		p.subsMu.Unlock()
+		if ok {
+			h.cancel() // stop the forwarding goroutine
+			h.unsub()  // remove from bus subscription table
+		}
 	}
 	p.sess.OnDead = func(id uint64) {
 		if pr, ok := p.conns[id]; ok {
@@ -143,6 +189,12 @@ func Assemble(cfg Config, peers ...transport.Peer) (*Pipeline, error) {
 
 // Run 启动全链。阻塞直至 ctx 结束或致命错误。
 func (p *Pipeline) Run(ctx context.Context) error {
+	// Bind egress pumps and bus-subscription forwarders to the run context
+	// so they all exit on SIGTERM instead of outliving the process.
+	p.eg.Start(ctx)
+	p.subsMu.Lock()
+	p.subCtx = ctx
+	p.subsMu.Unlock()
 	for _, rw := range p.rws {
 		go func(r *framerw.FrameRW) {
 			if err := r.Run(ctx); err != nil && err != context.Canceled {
@@ -258,7 +310,11 @@ func frameSrcLayer(f *proto.Frame) string {
 // sendTo 目标层写侧发送；层未接入即丢弃（TARGET_DOWN 语义）。
 func (p *Pipeline) sendTo(layer string, f *proto.Frame) error {
 	if tr := p.tracks[layer]; tr != nil {
-		tr.Track(f.Seq, f)
+		if err := tr.Track(f.Seq, f); err != nil {
+			// 不变量破坏（重复 seq / nil 帧）：记录并继续投递，
+			// 不再让库代码 panic 拖垮进程。
+			lg.Error("bridge: ack track rejected frame", "layer", layer, "err", err.Error())
+		}
 	}
 	if p.cfg.Sender != nil {
 		return p.cfg.Sender(layer, f)

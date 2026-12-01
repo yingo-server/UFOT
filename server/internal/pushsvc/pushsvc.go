@@ -77,7 +77,24 @@ type Service struct {
 
 	mu   sync.Mutex
 	subs map[int64][]Subscription
+
+	// 异步通知队列（worker pool）：消息投递热路径上不能被慢 push 服务
+	// 阻塞——Notify 逐个订阅串行发 HTTP，慢服务会拖住整条投递链路。
+	notifyOnce sync.Once
+	notifyCh   chan notifyTask
 }
+
+// notifyTask 一次异步通知请求。
+type notifyTask struct {
+	uid     int64
+	payload []byte
+}
+
+// notifyQueueCap 是异步通知队列容量（满即丢弃并计数，绝不阻塞热路径）。
+const notifyQueueCap = 1024
+
+// notifyWorkers 是异步通知 worker 数量。
+const notifyWorkers = 4
 
 // New validates deps and returns the service.
 func New(d Deps) (*Service, error) {
@@ -93,7 +110,11 @@ func New(d Deps) (*Service, error) {
 	if d.Sender == nil {
 		d.Sender = NewNoopSender(d.Logger)
 	}
-	return &Service{deps: d, subs: map[int64][]Subscription{}}, nil
+	return &Service{
+		deps:     d,
+		subs:     map[int64][]Subscription{},
+		notifyCh: make(chan notifyTask, notifyQueueCap),
+	}, nil
 }
 
 // Routes mounts on the shared user mux: `mux.Handle("/api/push/", svc.Routes())`.
@@ -239,6 +260,33 @@ func (s *Service) Notify(uid int64, payload []byte) int {
 		}
 	}
 	return sent
+}
+
+// NotifyAsync 把一次通知排入异步 worker pool（非阻塞）。投递失败只记日志。
+// 用于消息投递热路径：慢/挂死的 push 服务不得阻塞消息投递。
+func (s *Service) NotifyAsync(uid int64, payload []byte) {
+	s.startNotifyWorkers()
+	select {
+	case s.notifyCh <- notifyTask{uid: uid, payload: payload}:
+	default:
+		s.deps.Logger.Warn("push notify queue full, dropped", "uid", uid)
+	}
+}
+
+// startNotifyWorkers 惰性启动 worker pool（幂等）。
+func (s *Service) startNotifyWorkers() {
+	s.notifyOnce.Do(func() {
+		for i := 0; i < notifyWorkers; i++ {
+			go s.notifyWorker()
+		}
+	})
+}
+
+// notifyWorker 从队列取任务并执行同步投递。
+func (s *Service) notifyWorker() {
+	for task := range s.notifyCh {
+		s.Notify(task.uid, task.payload)
+	}
 }
 
 // remove drops one endpoint of a user.

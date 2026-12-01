@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yingo-server/UFOT/server/internal/pkg/exitcodes"
 	"github.com/yingo-server/UFOT/server/internal/pkg/i18n"
 )
 
@@ -127,7 +128,9 @@ func (a *assembly) collectSnapshot() tuiSnapshot {
 
 // runTUI renders every 2s and reads hotkeys until q. quit/reload/dump are the
 // same callbacks the signal loop uses (graceful drain on q → exit 0).
-func runTUI(ctx context.Context, a *assembly, quit, reload func(), dump func()) int {
+// runErr carries the assembly run result: a failure is shown and mapped to a
+// non-zero exit code instead of leaving the dashboard claiming "ready" (罪 1.9).
+func runTUI(ctx context.Context, a *assembly, quit, reload func(), dump func(), runErr <-chan error) int {
 	restore := enableRawMode()
 	defer restore()
 
@@ -171,6 +174,13 @@ func runTUI(ctx context.Context, a *assembly, quit, reload func(), dump func()) 
 		select {
 		case <-ctx.Done():
 			fmt.Println("\n" + i18n.T("chatd.tui.quit_drain"))
+			return 0
+		case err := <-runErr:
+			if err != nil {
+				fmt.Println("\nchatd stopped with error:", err)
+				return exitcodes.TempFail // matches the non-TUI run-error path
+			}
+			fmt.Println("\nchatd stopped")
 			return 0
 		case s := <-frames:
 			renderTUI(os.Stdout, s)

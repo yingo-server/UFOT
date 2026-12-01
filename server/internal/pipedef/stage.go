@@ -4,8 +4,10 @@ package pipedef
 
 import (
 	"context"
+	"fmt"
 	"io"
 
+	"github.com/yingo-server/UFOT/server/internal/pkg/log"
 	"github.com/yingo-server/UFOT/server/internal/proto"
 )
 
@@ -76,7 +78,13 @@ func (s *TeeStage) emit(f *proto.Frame) {
 
 func (s *TeeStage) writeFrame(w io.Writer, f *proto.Frame) {
 	// 文本可观测：一行一帧的简要摘要（trace_id + kind + seq）。
-	defer func() { _ = recover() }() // Writer 故障不影响主流水线
+	// Writer 故障不杀主流水线，但必须记日志——静默 recover 会让
+	// 可观测通道失效而无人知晓（罪 1.4）。
+	defer func() {
+		if r := recover(); r != nil {
+			log.For("pipedef").Error("tee writer panic", "panic", fmt.Sprint(r))
+		}
+	}()
 	line := "frame"
 	if f != nil && f.Meta != nil && f.Meta.TraceID != "" {
 		line = "frame trace_id=" + f.Meta.TraceID

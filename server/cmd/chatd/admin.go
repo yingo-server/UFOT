@@ -35,6 +35,9 @@ import (
 	"github.com/yingo-server/UFOT/server/internal/pkg/log"
 )
 
+// adminJSONLog 记录管理面 JSON 写失败（响应已发出，只能落日志）。
+var adminJSONLog = log.For("admin")
+
 type adminPlane struct {
 	// addr is written once by Run (after net.Listen resolves ":0") and read by
 	// Addr()/logging from other goroutines — guarded by mu (CI -race proved it).
@@ -149,5 +152,8 @@ func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	// 写失败必须留痕：响应被截断时客户端只会看到半截 JSON。
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		adminJSONLog.Error("admin status json encode failed", "status", status, "err", err.Error())
+	}
 }

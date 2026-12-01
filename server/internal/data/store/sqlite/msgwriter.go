@@ -7,11 +7,24 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/mattn/go-sqlite3"
 
 	"github.com/yingo-server/UFOT/server/internal/data/store"
+	"github.com/yingo-server/UFOT/server/internal/pkg/log"
 )
+
+// sqliteLog 记录数据层的回滚失败（回滚失败可能留半事务）。
+var sqliteLog = log.For("sqlite")
+
+// rollbackTx 回滚事务；回滚失败（连接断开等）必须留痕——半事务无感知
+// 会让上层以为“已回滚”。提交后回滚是 no-op（sql.ErrTxDone），忽略。
+func rollbackTx(tx *sql.Tx) {
+	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+		sqliteLog.Warn("sqlite: rollback failed", "err", err.Error())
+	}
+}
 
 // msgWriter implements store.MsgWriter (hot write path: flusher + seqalloc).
 
@@ -56,11 +69,17 @@ var (
 	maxRowsN    int
 )
 
+// driverLimitTimeout 是取驱动变量上限时的兜底超时。
+const driverLimitTimeout = 5 * time.Second
+
 // driverVarLimit asks the connected driver for its effective
 // SQLITE_LIMIT_VARIABLE_NUMBER. Returns ok=false when the driver does not
 // expose it (a non-sqlite3 test driver).
-func driverVarLimit(db *sql.DB) (int, bool) {
-	conn, err := db.Conn(context.Background())
+func driverVarLimit(ctx context.Context, db *sql.DB) (int, bool) {
+	// 取连接必须有上限：DB 卡住时不能永久阻塞启动/写入路径。
+	cctx, cancel := context.WithTimeout(ctx, driverLimitTimeout)
+	defer cancel()
+	conn, err := db.Conn(cctx)
 	if err != nil {
 		return 0, false
 	}
@@ -82,9 +101,9 @@ func driverVarLimit(db *sql.DB) (int, bool) {
 
 // deriveMaxRows maps the bind-parameter ceiling onto a row count per
 // multi-row INSERT (the column count per row is fixed at insertMsgCols).
-func deriveMaxRows(db *sql.DB) int {
+func deriveMaxRows(ctx context.Context, db *sql.DB) int {
 	limit := 999 // conservative default (pre-3.32 SQLite / unknown driver)
-	if v, ok := driverVarLimit(db); ok && v > 0 {
+	if v, ok := driverVarLimit(ctx, db); ok && v > 0 {
 		limit = v
 	}
 	r := limit / insertMsgCols
@@ -97,10 +116,16 @@ func deriveMaxRows(db *sql.DB) int {
 // rowsPerStmt is the largest number of rows a single multi-row INSERT may
 // carry without exceeding the driver's bind-parameter ceiling.
 func (w *msgWriter) rowsPerStmt() int {
+	return w.rowsPerStmtCtx(context.Background())
+}
+
+// rowsPerStmtCtx 是 rowsPerStmt 的 ctx 版本：取驱动上限时用调用方的 ctx
+// （外加 driverLimitTimeout 上限），避免 DB 卡死时无限期阻塞。
+func (w *msgWriter) rowsPerStmtCtx(ctx context.Context) int {
 	if w.maxRowsPerStmt > 0 {
 		return w.maxRowsPerStmt
 	}
-	maxRowsOnce.Do(func() { maxRowsN = deriveMaxRows(w.db) })
+	maxRowsOnce.Do(func() { maxRowsN = deriveMaxRows(ctx, w.db) })
 	return maxRowsN
 }
 
@@ -138,9 +163,9 @@ func (w *msgWriter) AppendMessages(ctx context.Context, batch []store.PendingMsg
 	if err != nil {
 		return fmt.Errorf("sqlite: append begin: %w", err)
 	}
-	defer tx.Rollback() // no-op after commit
+	defer rollbackTx(tx) // no-op after commit
 
-	rps := w.rowsPerStmt()
+	rps := w.rowsPerStmtCtx(ctx)
 	for start := 0; start < len(batch); start += rps {
 		end := start + rps
 		if end > len(batch) {
@@ -228,7 +253,7 @@ func (w *msgWriter) appendSingleRow(ctx context.Context, batch []store.PendingMs
 	if err != nil {
 		return fmt.Errorf("sqlite: append begin: %w", err)
 	}
-	defer tx.Rollback() // no-op after commit
+	defer rollbackTx(tx) // no-op after commit
 
 	err = BatchExec(ctx, tx, insertMsgSQL, batch, func(stmt *sql.Stmt, m store.PendingMsg) error {
 		if _, err := stmt.ExecContext(ctx, m.MsgID, m.Cid, m.Seq, m.SenderID, m.ClientMsgID, m.Content, m.SentAt, 0, 0); err != nil {
@@ -372,7 +397,7 @@ func (w *msgWriter) allocateSeqTx(ctx context.Context, cid int64, n int) (int64,
 	if err != nil {
 		return 0, fmt.Errorf("sqlite: alloc begin: %w", err)
 	}
-	defer tx.Rollback()
+	defer rollbackTx(tx)
 
 	// Take the write lock FIRST (UPDATE of the row), then read back — under
 	// SQLite's database-level write lock this is equivalent to BEGIN IMMEDIATE.

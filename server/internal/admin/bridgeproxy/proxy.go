@@ -212,7 +212,7 @@ func (p *Proxy) InjectFrame(ctx context.Context, kind uint32, target Target, pay
 	if errors.Is(lastErr, context.DeadlineExceeded) || errors.Is(lastErr, context.Canceled) {
 		return Result{}, lastErr
 	}
-	return Result{}, fmt.Errorf("%w: %v", ErrUnavailable, lastErr)
+	return Result{}, fmt.Errorf("%w: %w", ErrUnavailable, lastErr)
 }
 
 func (p *Proxy) doOnce(ctx context.Context, endpoint string, body []byte) (Result, error) {

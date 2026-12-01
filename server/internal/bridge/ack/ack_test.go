@@ -1,6 +1,7 @@
 package ack
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -14,11 +15,15 @@ func mkf(seq uint32) *proto.Frame {
 
 func TestTrackAndAck(t *testing.T) {
 	tr := New()
-	tr.Track(1, mkf(1))
+	if err := tr.Track(1, mkf(1)); err != nil {
+		t.Fatalf("track: %v", err)
+	}
 	if tr.InFlight() != 1 {
 		t.Fatal("inflight want 1")
 	}
-	tr.OnAck(1)
+	if err := tr.OnAck(1); err != nil {
+		t.Fatalf("ack: %v", err)
+	}
 	if tr.InFlight() != 0 {
 		t.Fatal("inflight want 0 after ack")
 	}
@@ -30,7 +35,9 @@ func TestRtoResend(t *testing.T) {
 	tr.clock = func() time.Time { return base }
 	var resends int
 	tr.Resend = func(seq uint32, f *proto.Frame) { resends++ }
-	tr.Track(1, mkf(1))
+	if err := tr.Track(1, mkf(1)); err != nil {
+		t.Fatalf("track: %v", err)
+	}
 	// 未超时：不重发。
 	tr.Tick()
 	if resends != 0 {
@@ -52,7 +59,9 @@ func TestDeadAfterMaxRetries(t *testing.T) {
 	resends, deads := 0, 0
 	tr.Resend = func(seq uint32, f *proto.Frame) { resends++ }
 	tr.OnDead = func(seq uint32, f *proto.Frame) { deads++ }
-	tr.Track(7, mkf(7))
+	if err := tr.Track(7, mkf(7)); err != nil {
+		t.Fatalf("track: %v", err)
+	}
 	for i := 0; i < MaxRetries; i++ {
 		cur = cur.Add(RTO * 2)
 		tr.Tick()
@@ -68,23 +77,27 @@ func TestDeadAfterMaxRetries(t *testing.T) {
 	}
 }
 
-func TestDuplicateTrackPanics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic on duplicate Track")
-		}
-	}()
+func TestDuplicateTrackRejected(t *testing.T) {
 	tr := New()
-	tr.Track(1, mkf(1))
-	tr.Track(1, mkf(1))
+	if err := tr.Track(1, mkf(1)); err != nil {
+		t.Fatalf("track: %v", err)
+	}
+	err := tr.Track(1, mkf(1))
+	if err == nil {
+		t.Fatal("expected error on duplicate Track")
+	}
+	if !errors.Is(err, ErrInvariant) {
+		t.Fatalf("want ErrInvariant, got %v", err)
+	}
 }
 
-func TestUnknownAckPanics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic on unknown ack")
-		}
-	}()
+func TestUnknownAckRejected(t *testing.T) {
 	tr := New()
-	tr.OnAck(99)
+	err := tr.OnAck(99)
+	if err == nil {
+		t.Fatal("expected error on unknown ack")
+	}
+	if !errors.Is(err, ErrInvariant) {
+		t.Fatalf("want ErrInvariant, got %v", err)
+	}
 }

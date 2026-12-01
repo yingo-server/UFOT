@@ -79,6 +79,11 @@ type Pipe struct {
 	// availability at 512x10; bench +4%/frame from the extra mutex+notify).
 	sendMu  sync.Mutex
 	fanDone chan struct{}
+	// runDone is closed when Run returns, giving the assembly a precise
+	// wait point before Drain closes writeCh (replaces the arbitrary
+	// time.After(50ms) in shutdown — 罪 1.8).
+	runDone chan struct{}
+	runOnce sync.Once
 
 	// emit converts an outbound env into a transport frame. Per instance (see
 	// SetEmit): a package-level global raced between two assemblies.
@@ -163,6 +168,7 @@ func NewStores(peer transport.Peer, hot HotStores, cold ColdDeps, lg *log.Logger
 		outCh:       make(chan *env, outChBuf),
 		outFan:      make(chan *env, outFanBuf),
 		fanDone:     make(chan struct{}),
+		runDone:     make(chan struct{}),
 		FrameSource: ShellFrameSource,
 		dedup:       NewDedup(dedupCapacity),
 		cache:       cache.New(cache.DefaultCapacity),
@@ -348,6 +354,7 @@ func (p *Pipe) OutboundFan() <-chan *env { return p.outFan }
 // Run starts the goroutine group and blocks until ctx is canceled or the
 // peer's frame stream closes.
 func (p *Pipe) Run(ctx context.Context) {
+	defer p.runOnce.Do(func() { close(p.runDone) })
 	fctx, fcancel := context.WithCancel(ctx)
 	defer fcancel()
 	go p.fl.run(fctx)
@@ -419,6 +426,16 @@ func (p *Pipe) sendOne(e *env) {
 	e.releaseShared()
 	if err != nil {
 		p.lg.Warn("pipe: peer send failed", "err", err.Error())
+	}
+}
+
+// WaitRun blocks until the dispatcher Run loop has exited (or ctx is done).
+// The assembly uses this instead of a fixed sleep before Drain so no
+// in-flight frame is lost between the dispatcher and writeCh (罪 1.8).
+func (p *Pipe) WaitRun(ctx context.Context) {
+	select {
+	case <-p.runDone:
+	case <-ctx.Done():
 	}
 }
 

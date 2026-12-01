@@ -17,12 +17,24 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yingo-server/UFOT/server/internal/pkg/log"
 )
 
 // ErrChecksumMismatch is returned when an already-applied migration file has
 // been modified since it was applied. The process must refuse to start — a
 // tampered history is a corruption signal, not something to heal.
 var ErrChecksumMismatch = errors.New("migrate: applied migration checksum mismatch")
+
+// migrateLog 记录迁移过程中的回滚失败（回滚失败可能留半事务）。
+var migrateLog = log.For("migrate")
+
+// rollbackTx 回滚事务；回滚失败必须留痕。提交后回滚是 no-op（sql.ErrTxDone）。
+func rollbackTx(tx *sql.Tx) {
+	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+		migrateLog.Warn("migrate: rollback failed", "err", err.Error())
+	}
+}
 
 // Dialect names.
 const (
@@ -273,7 +285,7 @@ func (r *Runner) applyOne(ctx context.Context, m Migration) error {
 	if err != nil {
 		return fmt.Errorf("migrate: begin tx for %s: %w", m.Name, err)
 	}
-	defer tx.Rollback() // no-op after commit
+	defer rollbackTx(tx) // no-op after commit
 
 	// pgx 的 extended protocol 不接受「整段多语句 + $n 占位符」混用，而
 	// 按分号拆分又会被 SQL 注释/字符串/$$ 函数体里的分号破坏。正解：让 pgx

@@ -1,16 +1,22 @@
 // Package ack 是传输可靠性级（docs/bridge-design.md §2.2）：
 // 连接级 seq in-flight 窗口、RTO 300ms 重发、3 次失败判死。
 //
-// 禁令：不管业务 request_id 配对。不变量断言失败 → panic
-// （exit 70 语义由 Supervisor 转）。
+// 禁令：不管业务 request_id 配对。不变量断言失败 → 返回 error
+// （ErrInvariant；库代码不得 panic——调用方传错 seq 不应让进程崩溃）。
 package ack
 
 import (
+	"errors"
+	"fmt"
 	"sync"
 	"time"
 
 	"github.com/yingo-server/UFOT/server/internal/proto"
 )
+
+// ErrInvariant 表示不变量被破坏（nil 帧、重复 in-flight seq、未知 seq 的
+// ACK）。调用方可用 errors.Is 判定。
+var ErrInvariant = errors.New("ack: invariant violated")
 
 // RTO 重发超时；MaxRetries 判死阈值。
 const (
@@ -43,31 +49,30 @@ func New() *Tracker {
 	return &Tracker{inflight: map[uint32]*pending{}, clock: time.Now}
 }
 
-// Track 登记一条 in-flight 帧。
-func (t *Tracker) Track(seq uint32, f *proto.Frame) {
+// Track 登记一条 in-flight 帧。不变量被破坏时返回 ErrInvariant（不再 panic）。
+func (t *Tracker) Track(seq uint32, f *proto.Frame) error {
 	if f == nil {
-		panic("ack: invariant violated — Track(nil frame)")
+		return fmt.Errorf("%w: Track(nil frame)", ErrInvariant)
 	}
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	if _, dup := t.inflight[seq]; dup {
-		t.mu.Unlock()
-		panic("ack: invariant violated — duplicate in-flight seq " + u32(seq))
+		return fmt.Errorf("%w: duplicate in-flight seq %s", ErrInvariant, u32(seq))
 	}
 	t.inflight[seq] = &pending{frame: f, deadline: t.clock().Add(RTO)}
-	t.mu.Unlock()
+	return nil
 }
 
-// OnAck 确认一条 seq。未知 seq 是不变量破坏（已 ACK 重复/幽灵确认）。
-func (t *Tracker) OnAck(seq uint32) {
+// OnAck 确认一条 seq。未知 seq 是不变量破坏（已 ACK 重复/幽灵确认）：
+// 返回 ErrInvariant，不再 panic。
+func (t *Tracker) OnAck(seq uint32) error {
 	t.mu.Lock()
-	p, ok := t.inflight[seq]
-	if !ok {
-		t.mu.Unlock()
-		panic("ack: invariant violated — ack for unknown seq " + u32(seq))
+	defer t.mu.Unlock()
+	if _, ok := t.inflight[seq]; !ok {
+		return fmt.Errorf("%w: ack for unknown seq %s", ErrInvariant, u32(seq))
 	}
 	delete(t.inflight, seq)
-	t.mu.Unlock()
-	_ = p
+	return nil
 }
 
 // Tick 扫描超时：到期未 ACK → 重发（Resend 回调）；

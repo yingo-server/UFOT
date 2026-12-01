@@ -88,19 +88,26 @@ func startAdaptiveControl(ctx context.Context, a *assembly) {
 		var lastFanout uint64 // Enqueued 增量基线（同组计数器，§2.1）
 		states := map[int64]adaptive.State{}
 		var stG adaptive.Global
+		wasOn := true // 进入循环时 flag 已确认开启
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				// 热改 flag-off → 立即清表回退静态默认（kill-switch，
-				// 不等待下一冷却）。
+				// 热改 flag-off → 清表回退静态默认（kill-switch，不等待
+				// 下一冷却），但不退出循环：SIGHUP 再打开时控制逻辑能
+				// 原地恢复，不必重启进程（罪 1.11）。
 				if !a.flags.Bool(featureflags.KeyAdaptiveControlEnabled, false) {
-					for cid := range states {
-						a.pipe.AdaptiveClear(store, cid)
+					if wasOn {
+						for cid := range states {
+							a.pipe.AdaptiveClear(store, cid)
+						}
+						states = map[int64]adaptive.State{}
+						wasOn = false
 					}
-					return
+					continue
 				}
+				wasOn = true
 				fs := a.pipe.FanoutStatsSnapshot()
 				enqDelta := int64(fs.Enqueued - lastFanout)
 				lastFanout = fs.Enqueued

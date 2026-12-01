@@ -50,7 +50,11 @@ func callConnCleanups(v any) {
 			continue
 		}
 		func() {
-			defer func() { _ = recover() }()
+			defer func() {
+				if r := recover(); r != nil {
+					log.For("usergw").Error("conn cleanup panic", "panic", fmt.Sprint(r))
+				}
+			}()
 			fn()
 		}()
 	}

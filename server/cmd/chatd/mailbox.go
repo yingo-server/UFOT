@@ -67,6 +67,12 @@ func mailboxACKSinkFor(w *WireV3) func(c *ws.Conn, cursor int64, ackedCount int)
 			return
 		}
 		// deliverLoopKind15 只做形态判别与转调（OnAck 幂等吸收后退/重复）。
-		_ = w.deliverLoopKind15(conn, cursor, ackedCount)
+		// 转调失败 = ACK 持久化失败：游标不推进，客户端会重发该批（幂等）；
+		// 必须留痕，否则重复投递无从排查。
+		if err := w.deliverLoopKind15(conn, cursor, ackedCount); err != nil {
+			v3deliverLog.Warn("mailbox ack forward failed",
+				"uid", c.UserID(), "dev", c.DeviceID(),
+				"cursor", cursor, "acked", ackedCount, "err", err.Error())
+		}
 	}
 }

@@ -162,6 +162,12 @@ type Jobber struct {
 	units map[string]entry
 	lg    Logger
 	now   func() time.Time
+
+	// running guards single-flight per Jobber instance. It was a package
+	// global: two Jobber instances with the same job name falsely returned
+	// ErrRunning to each other (罪 1.10).
+	runMu   sync.Mutex
+	running map[string]bool
 }
 
 type entry struct {
@@ -184,7 +190,7 @@ func NewJobber(lg Logger) *Jobber {
 	if lg == nil {
 		lg = nopLogger{}
 	}
-	return &Jobber{units: map[string]entry{}, lg: lg, now: time.Now}
+	return &Jobber{units: map[string]entry{}, lg: lg, now: time.Now, running: map[string]bool{}}
 }
 
 type nopLogger struct{}
@@ -208,28 +214,23 @@ func (j *Jobber) Trigger(ctx context.Context, name string, dryRun bool) (Result,
 	if !ok {
 		return Result{}, fmt.Errorf("job: unknown job %q", name)
 	}
-	res, err := runSingleFlight(ctx, name, e.unit, dryRun, j.lg)
+	res, err := j.runSingleFlight(ctx, name, e.unit, dryRun)
 	return res, err
 }
 
-// running guards single-flight across Trigger and Run loops.
-var (
-	runMu   sync.Mutex
-	running = map[string]bool{}
-)
-
-func runSingleFlight(ctx context.Context, name string, u Unit, dryRun bool, lg Logger) (Result, error) {
-	runMu.Lock()
-	if running[name] {
-		runMu.Unlock()
+// runSingleFlight runs a unit once with per-instance single-flight protection.
+func (j *Jobber) runSingleFlight(ctx context.Context, name string, u Unit, dryRun bool) (Result, error) {
+	j.runMu.Lock()
+	if j.running[name] {
+		j.runMu.Unlock()
 		return Result{}, ErrRunning
 	}
-	running[name] = true
-	runMu.Unlock()
+	j.running[name] = true
+	j.runMu.Unlock()
 	defer func() {
-		runMu.Lock()
-		delete(running, name)
-		runMu.Unlock()
+		j.runMu.Lock()
+		delete(j.running, name)
+		j.runMu.Unlock()
 	}()
 
 	// 作业失败≠进程失败 (docs §6): errors return to the caller; the process
@@ -241,7 +242,7 @@ func runSingleFlight(ctx context.Context, name string, u Unit, dryRun bool, lg L
 	// error return so the caller sees a failed job instead of a dead daemon.
 	res, err := runUnit(ctx, name, u, dryRun)
 	if err != nil {
-		lg.Error("job failed", "job", name, "err", err.Error())
+		j.lg.Error("job failed", "job", name, "err", err.Error())
 	}
 	return res, err
 }
@@ -303,7 +304,7 @@ func (j *Jobber) Run(ctx context.Context) {
 			if !ok {
 				continue
 			}
-			runSingleFlight(ctx, earliest.name, e.unit, false, j.lg)
+			j.runSingleFlight(ctx, earliest.name, e.unit, false)
 			// advance: for interval the next fire derives from now; for daily,
 			// NextFire(now) naturally skips ahead.
 			_ = spec

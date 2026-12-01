@@ -22,7 +22,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 		if errors.Is(err, io.EOF) {
 			return fmt.Errorf("%w: empty body", service.ErrInvalid)
 		}
-		return fmt.Errorf("%w: invalid json: %v", service.ErrInvalid, err)
+		return fmt.Errorf("%w: invalid json: %w", service.ErrInvalid, err)
 	}
 	return nil
 }
@@ -36,7 +36,7 @@ func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
-		return fmt.Errorf("%w: invalid json: %v", service.ErrInvalid, err)
+		return fmt.Errorf("%w: invalid json: %w", service.ErrInvalid, err)
 	}
 	return nil
 }

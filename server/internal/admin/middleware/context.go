@@ -9,7 +9,11 @@ import (
 	"strings"
 
 	"github.com/yingo-server/UFOT/server/internal/admin/identity"
+	"github.com/yingo-server/UFOT/server/internal/pkg/log"
 )
+
+// mwLog 记录管理面响应写失败（响应已发出，只能落日志）。
+var mwLog = log.For("admin-middleware")
 
 type ctxKey int
 
@@ -70,7 +74,9 @@ func WriteError(w http.ResponseWriter, r *http.Request, status int, reason strin
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("X-Request-ID", body.RequestID)
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		mwLog.Error("admin error body encode failed", "status", status, "err", err.Error())
+	}
 }
 
 // WriteJSON renders a JSON response and sets the request id header.
@@ -80,7 +86,9 @@ func WriteJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		mwLog.Error("admin json encode failed", "status", status, "err", err.Error())
+	}
 }
 
 // TokenFromRequest extracts an admin session token from Authorization: Bearer

@@ -193,7 +193,12 @@ func (s *Service) issuePair(ctx context.Context, uid int64, deviceID, familyID s
 		return nil, errInternal()
 	}
 	if familyID == "" {
-		familyID = newID(challengeIDBytes)
+		fid, err := newID(challengeIDBytes)
+		if err != nil {
+			s.lg.Error("refresh family id generation failed", "err", err.Error())
+			return nil, errInternal()
+		}
+		familyID = fid
 	}
 	row := &refreshRow{
 		JTI:       claims.Jti,
