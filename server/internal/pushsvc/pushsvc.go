@@ -35,6 +35,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yingo-server/UFOT/server/internal/pkg/httputil"
 	"github.com/yingo-server/UFOT/server/internal/pkg/log"
 	"github.com/yingo-server/UFOT/server/internal/user/core/authn"
 )
@@ -453,13 +454,7 @@ func recoverHandler(w http.ResponseWriter, lg *log.Logger) {
 	}
 }
 
-// writeJSON mirrors the mediasvc response helper.
+// writeJSON mirrors the mediasvc response helper (both delegate to httputil).
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	body, err := json.Marshal(v)
-	if err != nil {
-		body = []byte(`{"error":"internal error","code":"INTERNAL"}`)
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_, _ = w.Write(body)
+	httputil.WriteJSON(w, status, v)
 }

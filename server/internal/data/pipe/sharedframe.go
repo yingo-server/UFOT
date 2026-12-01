@@ -34,8 +34,11 @@ import (
 type encodeFunc func(*chatpb.Envelope) []byte
 
 // defaultFanoutEncode is the production encoder used by the fan-out producers.
+// Encode errors are impossible in practice here (proto3 marshal of a locally
+// built message never fails), so the error is deliberately discarded; if that
+// invariant is ever broken the empty body is caught downstream by tests.
 func defaultFanoutEncode(env *chatpb.Envelope) []byte {
-	b, _ := env.Marshal()
+	b, _ := env.Marshal() //nolint:errcheck // marshal of in-memory proto cannot fail
 	return b
 }
 

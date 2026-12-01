@@ -4,6 +4,8 @@
 //
 // This file only parses arguments, owns the signal loop and maps exit codes.
 // All wiring lives in assemble.go / wire.go / layers.go / admin.go / config.go
+// — those files are large because chatd embeds all four planes, but the bulk
+// of each is construct/attach/inject statements, not logic
 // (docs/architecture.md: "main.go 只做接线").
 package main
 

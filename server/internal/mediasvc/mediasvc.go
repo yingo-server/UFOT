@@ -37,6 +37,7 @@ import (
 	"database/sql"
 
 	"github.com/yingo-server/UFOT/server/internal/data/store"
+	"github.com/yingo-server/UFOT/server/internal/pkg/httputil"
 	"github.com/yingo-server/UFOT/server/internal/pkg/log"
 	"github.com/yingo-server/UFOT/server/internal/user/core/authn"
 )
@@ -846,11 +847,5 @@ func wantsJSON(r *http.Request) bool {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	body, err := json.Marshal(v)
-	if err != nil {
-		body = []byte(`{"error":"internal error","code":"INTERNAL"}`)
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_, _ = w.Write(body)
+	httputil.WriteJSON(w, status, v)
 }

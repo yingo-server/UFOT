@@ -4,16 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"net/http"
 	"strings"
 
 	"github.com/yingo-server/UFOT/server/internal/admin/identity"
-	"github.com/yingo-server/UFOT/server/internal/pkg/log"
+	"github.com/yingo-server/UFOT/server/internal/pkg/httputil"
 )
-
-// mwLog 记录管理面响应写失败（响应已发出，只能落日志）。
-var mwLog = log.For("admin-middleware")
 
 type ctxKey int
 
@@ -71,24 +67,12 @@ func WriteError(w http.ResponseWriter, r *http.Request, status int, reason strin
 	if body.RequestID == "" {
 		body.RequestID = NewRequestID()
 	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("X-Request-ID", body.RequestID)
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(body); err != nil {
-		mwLog.Error("admin error body encode failed", "status", status, "err", err.Error())
-	}
+	httputil.WriteJSONWithRequestID(w, status, body, body.RequestID)
 }
 
 // WriteJSON renders a JSON response and sets the request id header.
 func WriteJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
-	if id := RequestID(r.Context()); id != "" {
-		w.Header().Set("X-Request-ID", id)
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		mwLog.Error("admin json encode failed", "status", status, "err", err.Error())
-	}
+	httputil.WriteJSONWithRequestID(w, status, v, RequestID(r.Context()))
 }
 
 // TokenFromRequest extracts an admin session token from Authorization: Bearer

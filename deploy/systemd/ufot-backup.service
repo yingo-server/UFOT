@@ -1,0 +1,28 @@
+# ufot-backup.service — 一次性备份单元（由 ufot-backup.timer 触发）
+# 罪 12.5：backup.sh 此前无任何调度，只能手跑。timer 与它配套，
+# OnCalendar 从 /etc/ufot/policy.json 的 backup.cron 取值（默认 30 5 * * *）。
+[Unit]
+Description=UFOT hot DB backup (sqlite .backup + encrypt + offsite)
+After=network-online.target
+Wants=network-online.target
+# 备份不与 ufot 抢写锁（.backup 是快照语义，仍错峰在凌晨执行）
+
+[Service]
+Type=oneshot
+User=ufot
+Group=ufot
+ExecStart=/opt/ufot/deploy/backup.sh
+# 失败即非 0（backup.sh 语义），journald 记录 failed；不自动重试，
+# 下一个 OnCalendar 周期自然补跑（备份幂等）。
+TimeoutStartSec=1800
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ufot-backup
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/var/lib/ufot /var/lib/ufot/backup
+ReadOnlyPaths=/etc/ufot
+UMask=0077

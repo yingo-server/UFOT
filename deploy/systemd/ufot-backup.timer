@@ -1,0 +1,15 @@
+# ufot-backup.timer — 备份调度（罪 12.5）
+# 默认每日 05:30（与 deploy/policy.json backup.cron 一致）。改策略里的
+# cron 后需同步改这里并 daemon-reload + restart timer。
+[Unit]
+Description=UFOT backup schedule (daily 05:30, see policy.json backup.cron)
+
+[Timer]
+OnCalendar=*-*-* 05:30:00
+# 错过触发点（关机/休眠）开机后补跑一次
+Persistent=true
+RandomizedDelaySec=300
+Unit=ufot-backup.service
+
+[Install]
+WantedBy=timers.target

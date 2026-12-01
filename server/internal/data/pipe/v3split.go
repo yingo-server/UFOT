@@ -1,9 +1,11 @@
 // v3split.go —— v3 P3d-1：fanout 产出按灰度分流入 MailboxHub
 // （docs/v3-bus-design.md §5.1/§6/§9；§10 低价值帧旁路）。
 //
-// 中间态铁律（§9 / v3-p0-checklist §5）：
-//   - 旧直投路径（putBulk/fanoutToPut）完全保留，hub 是**旁路写入**（双写，
-//     便于逐字节对照）；连接写循环一行不动——那是 P3d-2。
+// 中间态铁律（§9 / v3-p0-checklist §5；P3d-2 已在 v3attach.go 接线，状态更新）：
+//   - 旧直投路径仍是唯一投递路径直到灰度开启：hub 先以旁路双写接入
+//     （逐字节对照），v3attach.go（P3d-2）在装配层按 flag 快照对灰度 uid
+//     关闭旧直投并由 Router 双投递保护兜底；flag off / 未装配时本文件
+//     行为逐字节不变。
 //   - sink 为 nil（未装配，例如全部单测夹具）时 offerTo 是零成本 no-op：
 //     flag-off / 未装配时旧路径行为逐字节不变。
 //   - 灰度判定（uid 哈希分桶 + 总开关）不在这里做：由装配层的 WireV3

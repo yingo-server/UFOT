@@ -41,6 +41,7 @@ import (
 
 	"github.com/yingo-server/UFOT/server/internal/data/store"
 	"github.com/yingo-server/UFOT/server/internal/pkg/cors"
+	"github.com/yingo-server/UFOT/server/internal/pkg/httputil"
 	"github.com/yingo-server/UFOT/server/internal/pkg/log"
 	"github.com/yingo-server/UFOT/server/internal/user/core/authn"
 )
@@ -417,10 +418,7 @@ func (s *Service) writeError(w http.ResponseWriter, e *apiError) {
 }
 
 func (s *Service) writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	httputil.WriteJSON(w, status, v)
 }
 
 // jsonEncode writes an already-encoded body to the response writer.

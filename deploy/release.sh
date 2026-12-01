@@ -122,8 +122,13 @@ done
 # 部署件随包发布，保证「发布即自包含」——必须包含 install.sh 无条件引用的
 # 全部路径（journald/ 缺失会让安装第 7 步硬失败）。
 cp -R deploy/systemd deploy/journald deploy/keygen deploy/lib deploy/policy.json deploy/ufot.toml deploy/Caddyfile "$STAGE/deploy/"
-cp deploy/install.sh deploy/release.sh deploy/backup.sh deploy/install-interactive deploy/logrotate.conf "$STAGE/deploy/" 2>/dev/null || true
+cp deploy/install.sh deploy/release.sh deploy/backup.sh deploy/restore.sh deploy/install-interactive deploy/logrotate.conf "$STAGE/deploy/" 2>/dev/null || true
 chmod 0755 "$STAGE/deploy/install.sh"
+
+# 第三方许可清单随包分发（罪 12.21：Apache-2.0 §4 redistribution 义务）
+for f in "$REPO_DIR/LICENSE" "$REPO_DIR/THIRD_PARTY_LICENSES"; do
+  [ -f "$f" ] && install -m 0644 "$f" "$STAGE/$(basename "$f")"
+done
 
 TARBALL="dist/ufot-$VERSION-linux-$(go env GOARCH 2>/dev/null || echo amd64).tar.gz"
 tar -czf "$TARBALL" -C "$STAGE" .

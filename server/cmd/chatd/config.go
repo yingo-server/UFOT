@@ -3,7 +3,7 @@ package main
 // config.go: the chatd configuration (config/chatd.toml, a deliberately tiny
 // TOML subset: comments, [sections], key = value with strings/bools/ints).
 // No third-party TOML dependency: the file is small, owned by this binary, and
-// unknown keys must not crash a running deployment.
+// unknown keys fail startup (typo detection): the loader errors on unrecognized keys instead of silently ignoring them.
 
 import (
 	"errors"
@@ -75,6 +75,11 @@ type config struct {
 	// MetricsListen 是 Prometheus 抓取监听地址（罪 7.3：此前是幽灵配置，
 	// 现由 internal/pkg/metrics 提供 /metrics 文本端点）。空 = 不启动。
 	MetricsListen string
+
+	// JWTKid 是 token header 的期望 kid（罪 12.8：此前硬编码 "k1"）。签发与
+	// 验签两侧使用同一值；密钥轮换时改配置即切换，旧 kid 的 token 会被验签
+	// 端拒绝。空 = 不写入/不校验 kid（兼容存量 token）。
+	JWTKid string
 }
 
 func defaultConfig() *config {
@@ -141,6 +146,7 @@ var knownConfigKeys = map[string]bool{
 	"log_level": true, "rate_limit_enabled": true, "dev_otp": true,
 	"shutdown_timeout_sec": true, "access_ttl_sec": true, "refresh_ttl_sec": true,
 	"providers_path": true, "turn_url": true, "metrics_listen": true,
+	"jwt_kid": true,
 }
 
 var reservedConfigKeys = map[string]bool{
@@ -268,6 +274,8 @@ func loadConfig(path string) (*config, error) {
 			cfg.MetricsListen = v
 		case "turn_url":
 			cfg.TurnURL = v
+		case "jwt_kid":
+			cfg.JWTKid = v
 		}
 	}
 	// [feature_flags] section overrides the compiled defaults. Values are

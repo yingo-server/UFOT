@@ -1,7 +1,10 @@
 package main
 
-// assemble.go: the embedded assembly. Everything here is wiring — construct,
-// attach, inject. No business rules, no branching on message semantics.
+// assemble.go: the embedded assembly. The great majority of this file is
+// wiring — construct, attach, inject. A small number of integration rules
+// (dual-delivery protection, policy→limiter convergence, push notify hook)
+// necessarily live at the assembly boundary; none of them branch on message
+// payload semantics — that stays in the component layers.
 //
 // Layer graph (docs/architecture.md, embedded form):
 //
@@ -12,7 +15,7 @@ package main
 //	                                                                   │
 //	                     dataPeer ◄── pipe.Run ◄───────────────────────┘
 //	                          └──► SQLite (hot DB, WAL)
-//	admin :admin_listen ──► AdminAPI(/admin/inject) + /api/admin/* (TODO)
+//	admin :admin_listen ──► AdminAPI(/admin/inject) + /api/admin/* REST
 //
 // and on SIGTERM: usergw.Drain → pipe.Drain → pipeline.Drain → close.
 
@@ -81,9 +84,9 @@ type assembly struct {
 	// adaptive_control_enabled=true 时由 startAdaptiveControl 创建并注入。
 	adaptiveStore *pipe.AdaptiveStoreHandle
 
-	// push 是 Web Push（系统推送）服务端句柄：订阅登记 + Notify。本批只挂载
-	// 订阅端点与 Notify API，尚未接入"每条消息送达即推送"的路径
-	// （见 docs/push-setup.md §5）。
+	// push 是 Web Push（系统推送）服务端句柄：订阅登记 + Notify。订阅端点、
+	// Notify API 与 flusher 的 SetPushNotify 钩子均已接线（见下方 v1.5 注释
+	// 与 docs/push-setup.md §5）。
 	push *pushsvc.Service
 
 	// metricsSrv 是 Prometheus 抓取监听（metrics_listen；罪 7.3）。nil 或
@@ -109,6 +112,8 @@ func newAssembly(cfg *config, lg *log.Logger) (*assembly, error) {
 	a.metricsSrv = metricsSrv
 	a.reg = reg
 	registerBaseMetrics(reg, a)
+	registerDegradationMetrics(reg, a)
+	registerV3SplitMetrics(reg, a)
 
 	// 1. hot database (+ migrations).
 	if err := os.MkdirAll(filepath.Dir(cfg.HotDB), 0o750); err != nil {
@@ -192,12 +197,16 @@ func newAssembly(cfg *config, lg *log.Logger) (*assembly, error) {
 			"(APP_ENV=prod/production); it exists only for capacity testing")
 	}
 
-	signer := authn.NewSigner(priv).WithKID("k1")
+	// kid（罪 12.8）：不再硬编码，也不在默认路径强制校验（存量签发器不带
+	// kid）。配置 jwt_kid 后：签发端写入该 kid，验签端精确匹配（旧 kid 的
+	// token fail-closed 拒绝）——即显式声明才启用轮换闸。
+	kid := cfg.JWTKid
+	signer := authn.NewSigner(priv).WithKID(kid)
 	pub, ok := priv.Public().(ed25519.PublicKey)
 	if !ok {
 		return nil, fmt.Errorf("chatd: signing key is not Ed25519")
 	}
-	verifier := authn.NewVerifier(pub)
+	verifier := authn.NewVerifier(pub).WithKID(kid)
 	a.verifier = verifier
 	hasher := authn.NewHasher(authn.DefaultArgon2Params())
 
@@ -237,7 +246,12 @@ func newAssembly(cfg *config, lg *log.Logger) (*assembly, error) {
 	// skeleton deployments must start, not panic (docs/deploy.md 附录 A).
 	// env 覆盖 toml：部署密钥不入配置文件，DSN 由 UFOT_COLD_DSN 注入（install.sh
 	// 把它写进 /etc/ufot/env，0600）。toml 里的 cold_dsn 仅作占位/文档用途。
+	// 注入值先做格式校验（罪 12.19）：env 是纯文本，一个抄错的 DSN 此前会静默
+	// 覆盖合法配置，然后在冷库连接处炸出难排查的错误。格式非法 = 启动失败。
 	if dsn := os.Getenv("UFOT_COLD_DSN"); dsn != "" {
+		if err := validateColdDSN(dsn); err != nil {
+			return nil, fmt.Errorf("chatd: UFOT_COLD_DSN: %w", err)
+		}
 		cfg.ColdDSN = dsn
 	}
 	// 依次尝试已注册的 PostgreSQL driver 名：

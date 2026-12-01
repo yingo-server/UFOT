@@ -1,0 +1,25 @@
+# ufot-audit-verify.service — 审计链完整性校验（罪 12.7）
+# 由 ufot-audit-verify.timer 周期触发：ufotctl audit-verify 对冷库审计链
+# 做哈希链校验，断链非 0 退出 → timer 记 failed → 运维告警。
+[Unit]
+Description=UFOT audit chain verification (ufotctl audit-verify)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ufot
+Group=ufot
+# UFOT_COLD_DSN 从 /etc/ufot/env 读（0600，含冷库 DSN）
+EnvironmentFile=/etc/ufot/env
+ExecStart=/opt/ufot/bin/ufotctl audit-verify
+TimeoutStartSec=600
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ufot-audit-verify
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+UMask=0077

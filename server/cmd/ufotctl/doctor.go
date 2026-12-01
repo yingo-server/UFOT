@@ -71,6 +71,7 @@ func cmdDoctor(ctx context.Context, e *environment, g globals, args []string) er
 		checks = append(checks, checkCold(e))
 	}
 	checks = append(checks, checkAuditStore(e))
+	checks = append(checks, checkConfig(e))
 
 	rep := doctorReport{OK: true, Checks: checks}
 	fails, warns := 0, 0

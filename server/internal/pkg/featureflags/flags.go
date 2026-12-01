@@ -75,8 +75,10 @@ func Defaults() map[string]any {
 		KeyWatermarkIntervalMS: 2000,
 		KeyWatermarkJitterMS:   2000,
 
-		// 1.4 转生产：四项实验性功能全部默认开启，由 CI 的 S-1~S-7 扫测与压测
-		// 守门；回滚 = SIGHUP 热改对应 flag 为 false / percent=0（S-7 逐字节基线）。
+		// 1.4 转生产：四项实验性功能全部默认开启。守门 = .github/workflows/
+		// ci.yml 的 soak job（v3 帧级回归探针）+ stress.yml 的验收场景
+		// S-1~S-7（scripts/stress/acceptance.sh 编排）；回滚 = SIGHUP 热改
+		// 对应 flag 为 false / percent=0（S-7 逐字节基线）。
 		KeyUniversalPullEnabled:   true, // 普遍拉取：所有会话走水位线（无 kind14 能力的旧客户端自动保持 inline）
 		KeyAdaptiveControlEnabled: true, // AIMD 自适应：effective[cid] 由控制循环写入
 

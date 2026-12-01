@@ -1,0 +1,15 @@
+# ufot-audit-verify.timer — 审计链校验调度（罪 12.7：此前该任务不存在，
+# install.sh 提示"需自行加入 cron/timer"）
+# 默认每小时第 7 分钟跑一次（与归档/备份错峰）。
+[Unit]
+Description=UFOT audit chain verification schedule (hourly)
+
+[Timer]
+# 每小时第 7 分钟（与归档 0 4 * * *、备份 30 5 * * * 错峰）
+OnCalendar=*-*-* *:07:00
+Persistent=true
+RandomizedDelaySec=120
+Unit=ufot-audit-verify.service
+
+[Install]
+WantedBy=timers.target

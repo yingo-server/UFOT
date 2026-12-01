@@ -348,6 +348,13 @@ JOURNALD_DIR="${UFOT_JOURNALD_DIR:-/etc/systemd/journald.conf.d}"
 install -d -m 0755 -o root -g root "$UNIT_DIR"
 install -m 0644 -o root -g root "$SCRIPT_DIR/systemd/ufot.service" "$UNIT_DIR/ufot.service"
 log "  ufot.service → $UNIT_DIR"
+# 备份与审计链校验调度（罪 12.5/12.7：此前只能手跑或自行加 cron）
+for u in ufot-backup.service ufot-backup.timer ufot-audit-verify.service ufot-audit-verify.timer; do
+  if [ -f "$SCRIPT_DIR/systemd/$u" ]; then
+    install -m 0644 -o root -g root "$SCRIPT_DIR/systemd/$u" "$UNIT_DIR/$u"
+    log "  $u → $UNIT_DIR"
+  fi
+done
 
 install -d -m 0755 -o root -g root "$JOURNALD_DIR"
 install -m 0644 -o root -g root "$SCRIPT_DIR/journald/ufot.conf" "$JOURNALD_DIR/ufot.conf"
@@ -361,6 +368,11 @@ elif [ "$START" -eq 1 ]; then
   systemctl daemon-reload
   systemctl try-restart systemd-journald >/dev/null 2>&1 || true
   systemctl enable --now ufot.service
+  # 备份 + 审计链校验 timer（timer 单元 enable；service 由 timer 拉起）
+  systemctl enable --now ufot-backup.timer 2>/dev/null \
+    || warn "ufot-backup.timer 启用失败（检查 unit 是否安装）"
+  systemctl enable --now ufot-audit-verify.timer 2>/dev/null \
+    || warn "ufot-audit-verify.timer 启用失败（无冷库时可 systemctl disable）"
   sleep 1
   systemctl --no-pager --lines=0 status ufot.service 2>/dev/null | head -5 || true
 else
@@ -396,9 +408,12 @@ cat <<EOF
        UFOT_DOMAIN=chat.example.com
        把 /api/admin/* 的 remote_ip 白名单改成你的运维出口 IP
   4. 防火墙只放行 22 / 80 / 443（security-spec §6.3 红线）
-  5. 首次登录管理后台后立即：开启 TOTP、核对 IP 白名单、确认审计链校验任务
+  5. 首次登录管理后台后立即：开启 TOTP、核对 IP 白名单；审计链校验已由
+     ufot-audit-verify.timer 每小时自动执行（ufotctl audit-verify）
   6. 自检：ufotctl status && journalctl -u ufot -n 50 --no-pager
 
 升级与回滚：deploy/release.sh（保留 current/last 两个 release 目录）
-备份：deploy/backup.sh（默认 05:30，由 policy.json 的 backup.cron 调度）
+备份：deploy/backup.sh（ufot-backup.timer 每日自动执行）
+恢复：deploy/restore.sh（--list / --latest --target PATH；绝不覆盖运行中热库，
+      恢复产物核对 integrity 后手动替换并重启服务）
 EOF

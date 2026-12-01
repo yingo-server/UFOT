@@ -1,0 +1,26 @@
+THIRD_PARTY_LICENSES — UFOT server 依赖的第三方组件与许可证
+=============================================================
+
+本文件由 deploy/release.sh 随发布包分发（罪 12.21：release 包此前缺少
+第三方许可清单，不满足 Apache-2.0 §4 redistribution 义务）。
+
+直接依赖（go.mod require）
+--------------------------
+github.com/golang-jwt/jwt/v5 v5.2.1        MIT
+github.com/gorilla/websocket v1.5.3        BSD-2-Clause
+github.com/jackc/pgx/v5 v5.6.0             MIT
+github.com/mattn/go-sqlite3 v1.14.22       MIT（含 SQLite public domain 部分）
+golang.org/x/crypto v0.24.0                BSD-3-Clause
+
+间接依赖（go.sum 传递引入）
+--------------------------
+github.com/jackc/pgpassfile v1.0.0         MIT
+github.com/jackc/pgservicefile v0.0.0      MIT
+github.com/jackc/puddle/v2 v2.2.1          MIT
+golang.org/x/sync v0.7.0                   BSD-3-Clause
+golang.org/x/sys v0.21.0                   BSD-3-Clause
+golang.org/x/text v0.16.0                  BSD-3-Clause
+
+许可证全文可在各模块源码（go mod download 后的模块缓存）或上游仓库获取；
+MIT / BSD 系列许可均要求保留版权与许可声明，本项目分发二进制时以本清单
+履行该义务。本项目自身采用仓库根目录 LICENSE（Apache License 2.0）。

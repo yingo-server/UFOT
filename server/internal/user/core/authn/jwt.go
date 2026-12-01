@@ -22,6 +22,9 @@ var (
 	ErrWrongType = errors.New("authn: wrong token type")
 	// ErrNoKey 验签公钥缺失。
 	ErrNoKey = errors.New("authn: missing public key")
+	// ErrUnknownKID token header 的 kid 与配置的期望 kid 不符（罪 12.8：
+	// 密钥轮换时旧密钥签发的 token 必须被拒，而不是静默用新公钥碰运气）。
+	ErrUnknownKID = errors.New("authn: unknown kid")
 )
 
 // Identity 是验签通过后的身份（最小集，绝不含 PII）。
@@ -55,6 +58,7 @@ func (c *Claims) UserIDInt() (int64, error) {
 // Verifier Ed25519 验签器（security-spec §2.1：alg 白名单 ["EdDSA"]）。
 type Verifier struct {
 	pub  ed25519.PublicKey
+	kid  string // 期望的 token header kid（密钥轮换标识）；空 = 不校验
 	opts []jwt.ParserOption
 	now  func() time.Time
 }
@@ -74,6 +78,14 @@ func NewVerifier(pub ed25519.PublicKey) *Verifier {
 
 // SetTimeFunc 测试注入时钟。
 func (v *Verifier) SetTimeFunc(f func() time.Time) { v.now = f }
+
+// WithKID 设置期望的 token header kid（罪 12.8：密钥轮换标识）。设置后，
+// kid 不匹配的 token 一律拒绝（fail-closed）——旧密钥签发的 token 在轮换后
+// 不能再用同一公钥蒙混验签通过。空字符串 = 不校验（兼容无 kid 的存量 token）。
+func (v *Verifier) WithKID(kid string) *Verifier {
+	v.kid = kid
+	return v
+}
 
 // Verify 校验 access token 并返回 Identity。
 // 校验项：签名（EdDSA/Ed25519）、exp、sub、jti、did、typ。
@@ -99,6 +111,13 @@ func (v *Verifier) verify(token, wantTyp string) (*Identity, error) {
 		}
 		if _, ok := t.Method.(*jwt.SigningMethodEd25519); !ok {
 			return nil, ErrInvalidToken
+		}
+		// kid 轮换闸（罪 12.8）：配置了期望 kid 时，header kid 必须精确匹配。
+		if v.kid != "" {
+			hdrKid, _ := t.Header["kid"].(string)
+			if hdrKid != v.kid {
+				return nil, fmt.Errorf("%w: %q", ErrUnknownKID, hdrKid)
+			}
 		}
 		return v.pub, nil
 	})

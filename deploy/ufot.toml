@@ -52,6 +52,11 @@ media_dir = "/var/lib/ufot/media"
 jwt_key_path = "/etc/ufot/keys/jwt_sign_key.pem"
 pii_hmac_key_path = "/etc/ufot/keys/phone_lookup_key"
 
+# JWT kid（密钥轮换标识，罪 12.8）。默认空 = token 不带 kid、验签不校验
+# （与历史行为一致）。配置后：签发写入该 kid，验签精确匹配——旧 kid 的
+# token 在轮换后 fail-closed 拒绝。轮换流程：换 key.pem 同时改此值并 reload。
+# jwt_kid = "k1"
+
 # 冷库 Postgres（外部实例；sslmode=require 为底线）
 cold_dsn = "postgres://ufot@db.internal:5432/ufot?sslmode=require"
 
@@ -71,7 +76,9 @@ log_level = "info"
 # 优雅退出预算（秒）：flusher 最后一次组提交 + 归档断点落盘
 shutdown_timeout_sec = 30
 
-# 进程看门狗（需与 systemd WatchdogSec=15 对齐，取一半）
+# 进程看门狗：本键为 chatd 已知配置键（config.go 白名单），但当前程序未接
+# sd_notify WATCHDOG=1（见 ufot.service 中 WatchdogSec 注释），键值暂不生效。
+# 启用 sd_notify 后需与 systemd WatchdogSec=15 对齐，取一半。
 watchdog_interval_sec = 7
 
 # 单设备上限（用户级限流聚合用；security-spec §1.2.1）
