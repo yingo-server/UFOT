@@ -128,12 +128,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   async login(input) {
     set({ busy: true, error: null, notice: null });
     try {
-      // 唯一流程：真实后端注册端点（email + username + password）。
-      const session = await authApi.register({
-        email: input.email,
-        username: input.username,
-        password: input.password,
-      });
+      // 先尝试注册（新用户）；邮箱已存在（409 EMAIL_TAKEN）则降级为
+      // 密码登录（老用户）。两种路径都返回一致的 Session。
+      let session: Session;
+      try {
+        session = await authApi.register({
+          email: input.email,
+          username: input.username,
+          password: input.password,
+        });
+      } catch (err) {
+        const code = (err as { code?: string }).code ?? '';
+        if (code !== 'EMAIL_TAKEN' && code !== 'USERNAME_TAKEN') throw err;
+        session = await authApi.loginPassword(input.email, input.password);
+      }
       persist(session);
       set({ session, status: 'authenticated', busy: false });
     } catch (error) {
