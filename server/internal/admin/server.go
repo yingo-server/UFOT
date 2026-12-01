@@ -2,8 +2,11 @@
 // service → bridgeproxy, with the audit shim decorating service mutations.
 //
 // Isolation red line (docs/security-spec.md §3.3): this package never imports
-// the user plane's authn/JWT middleware. Admin sessions are opaque random
+// the user plane's authn/JWT *middleware*. Admin sessions are opaque random
 // tokens in a separate adm schema; no user JWT signing key is referenced.
+// The one user/core/authn import below is the Argon2id primitive only — the
+// same KDF is used for admin passwords; JWT/claims/verifier code is never
+// pulled into the management plane.
 package admin
 
 import (

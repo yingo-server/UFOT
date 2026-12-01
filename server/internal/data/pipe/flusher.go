@@ -105,21 +105,23 @@ func (f *flusher) setPushNotify(fn func(int64, []byte)) { f.pushNotify = fn }
 
 // applyWritePolicy overrides the group-commit batch size and flush interval
 // from the policy snapshot (write_path section) when one is supplied. The
-// argument is the value pipe.New receives (a policy.Policy, a policy.Snapshot
-// or a *policy.Store); anything else — or a zero field — keeps the built-in
-// defaults (batchSize=1000, interval=50ms), so a missing policy degrades
-// predictably. Safe to call at runtime (SIGHUP): the new values apply to the
-// next batch, the in-flight batch commits with the old ones.
+// preferred input is any WritePolicySource (policy.Policy, policy.Snapshot,
+// *policy.Store). The legacy type switch below keeps "any" callers/tests
+// working; a nil or unknown value keeps the built-in defaults
+// (batchSize=1000, interval=50ms), so a missing policy degrades predictably.
+// Safe to call at runtime (SIGHUP): the new values apply to the next batch,
+// the in-flight batch commits with the old ones.
 func (f *flusher) applyWritePolicy(pol any) {
 	var wc policy.WritePathConfig
-	switch v := pol.(type) {
-	case policy.Policy:
-		wc = v.WritePath
-	case policy.Snapshot:
-		wc = v.Policy.WritePath
-	case *policy.Store:
-		if v != nil {
-			wc = v.Current().Policy.WritePath
+	if src, ok := pol.(interface{ WritePathConfig() policy.WritePathConfig }); ok {
+		wc = src.WritePathConfig()
+	} else {
+		// Legacy compatibility: values that predate the typed seam.
+		switch v := pol.(type) {
+		case policy.Policy:
+			wc = v.WritePath
+		case policy.Snapshot:
+			wc = v.Policy.WritePath
 		}
 	}
 	var every time.Duration
@@ -240,9 +242,11 @@ func (f *flusher) flush(ctx context.Context, buf []ReadyMsg) {
 }
 
 // resolveMediaBatch collects every media_id referenced by the batch and
-// resolves it to its store row. The result is a map keyed by media_id that
-// the payload builder consults. A nil map means "no media store wired" and
-// the builder falls back to the uplink content only.
+// resolves ALL of them with a single WHERE IN query (chunked by the store to
+// respect the driver's bind ceiling) — never one Get per id. The result is a
+// map keyed by media_id that the payload builder consults. A nil map means
+// "no media store wired or no ids found" and the builder falls back to the
+// uplink content only.
 func (f *flusher) resolveMediaBatch(ctx context.Context, batch []store.PendingMsg) map[string]*store.Media {
 	if f.media == nil || len(batch) == 0 {
 		return nil
@@ -261,13 +265,10 @@ func (f *flusher) resolveMediaBatch(ctx context.Context, batch []store.PendingMs
 	if len(ids) == 0 {
 		return nil
 	}
-	out := make(map[string]*store.Media, len(ids))
-	for _, id := range ids {
-		rec, err := f.media.Get(ctx, id)
-		if err != nil || rec == nil {
-			continue // missing row: the payload keeps the uplink fields only
-		}
-		out[id] = rec
+	out, err := f.media.GetMediaBatch(ctx, ids)
+	if err != nil {
+		f.lg.Warn("flusher: batch media lookup failed", "ids", len(ids), "err", err.Error())
+		return nil // uplink-only fallback: never claim store fields we could not load
 	}
 	return out
 }

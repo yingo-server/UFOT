@@ -10,7 +10,9 @@ package mailbox
 
 import (
 	"context"
+	"container/list"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"hash/fnv"
 	"sync"
@@ -42,37 +44,38 @@ func (e Envelope) DedupKey(uid int64) uint64 {
 	return h.Sum64()
 }
 
-// dedupLRU 是定容去重集合（容量 4096/uid，§2.2）。O(1) 命中/淘汰，无锁——
-// 每个实例由该 uid 的单写者独占访问。
+// dedupLRU 是真正的 LRU 去重集合（容量 4096/uid，§2.2）。O(1) 命中/淘汰，
+// 无锁——每个实例由该 uid 的单写者独占访问。用 container/list 维护访问序：
+// 命中即移到表头，满时从表尾淘汰最久未用的 key（而非整批淘汰早期一半），
+// 保证刚用过的 key 不会因一次突发流量被误淘汰。
 type dedupLRU struct {
-	cap   int
-	order []uint64 // LRU 淘汰序（近似：满时整体淘汰最早一半，均摊 O(1)）
-	live  map[uint64]struct{}
+	cap  int
+	list *list.List               // front = 最近使用；back = 最久未用
+	idx  map[uint64]*list.Element // key -> list element（O(1) 命中/移动）
 }
 
 func newDedupLRU(capacity int) *dedupLRU {
 	if capacity <= 0 {
 		capacity = 4096
 	}
-	return &dedupLRU{cap: capacity, live: make(map[uint64]struct{}, capacity)}
+	return &dedupLRU{cap: capacity, list: list.New(), idx: make(map[uint64]*list.Element, capacity)}
 }
 
-// Seen 返回 key 是否已存在（不存在则登记）。
+// Seen 返回 key 是否已存在（不存在则登记）。命中会把 key 移到表头（刷新
+// recency）；满时只淘汰表尾一个 key，避免批量淘汰误伤热点 key。
 func (l *dedupLRU) Seen(key uint64) bool {
-	if _, ok := l.live[key]; ok {
+	if el, ok := l.idx[key]; ok {
+		l.list.MoveToFront(el)
 		return true
 	}
-	if len(l.live) >= l.cap {
-		// 近似 LRU：批量淘汰前半段，均摊成本低于逐键双向链表，够用于去重语义
-		//（重复投递窗口取淘汰批次尺寸，远小于容量）。
-		half := l.cap / 2
-		for _, k := range l.order[:half] {
-			delete(l.live, k)
+	if len(l.idx) >= l.cap {
+		tail := l.list.Back()
+		if tail != nil {
+			delete(l.idx, tail.Value.(uint64))
+			l.list.Remove(tail)
 		}
-		l.order = l.order[half:]
 	}
-	l.live[key] = struct{}{}
-	l.order = append(l.order, key)
+	l.idx[key] = l.list.PushFront(key)
 	return false
 }
 
@@ -80,7 +83,10 @@ func (l *dedupLRU) Seen(key uint64) bool {
 // 成功后才视为"已投递"，否则一次瞬时的 SQLite busy 会让该帧永远丢掉
 // （v3 灰度 uid 旧直投被抑制，mailbox 是唯一投递路径）。
 func (l *dedupLRU) Forget(key uint64) {
-	delete(l.live, key)
+	if el, ok := l.idx[key]; ok {
+		delete(l.idx, key)
+		l.list.Remove(el)
+	}
 }
 
 // userMailbox 是单写者状态机（同一 uid 的全部访问持 mu）。
@@ -247,9 +253,11 @@ func (h *MailboxHub) Stats() Stats {
 	return st
 }
 
-// dedupKeyString 把 uint64 delivery_key 定长编码为落盘兜底键（TEXT 列）。
+// dedupKeyString 把 uint64 delivery_key 定长编码为 16 字符 hex 文本（TEXT 列）。
+// hex 只含 ASCII 可打印字符，不含 \x00 等控制字节，规避 SQLite TEXT 对二进制
+// 字符串的未定义行为；定长便于日志比对，未来恢复扫描可直接 HexDecode 回去。
 func dedupKeyString(k uint64) string {
 	var buf [8]byte
 	binary.LittleEndian.PutUint64(buf[:], k)
-	return string(buf[:])
+	return hex.EncodeToString(buf[:])
 }

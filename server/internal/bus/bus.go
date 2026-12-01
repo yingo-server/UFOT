@@ -15,7 +15,9 @@ import (
 	"github.com/yingo-server/UFOT/server/internal/proto"
 )
 
-// ChanCap 每订阅者 channel 容量；满即 drop（Egress 负责真正的背压）。
+// ChanCap is the DEFAULT per-subscriber channel capacity; a full channel
+// drops + counts (Egress owns real backpressure). Existing callers keep this
+// value; new deployments can override it with NewWithCap.
 const ChanCap = 1024
 
 const shardCount = 16
@@ -31,8 +33,9 @@ type Stats struct {
 
 // Bus topic 订阅表。零值不可用，用 New。
 type Bus struct {
-	shards [shardCount]shard
-	wild   wildRegistry // `>` 尾通配单独广播列表
+	shards  [shardCount]shard
+	wild    wildRegistry // `>` 尾通配单独广播列表
+	chanCap int          // per-subscriber channel capacity (0 → ChanCap)
 
 	// 计数器以独立字段 + atomic 访问。
 	statsPublished uint64
@@ -60,9 +63,17 @@ type wildSubscriber struct {
 	sub    *subscriber
 }
 
-// New 构造。
-func New() *Bus {
-	b := &Bus{}
+// New 构造（默认 ChanCap）。
+func New() *Bus { return NewWithCap(ChanCap) }
+
+// NewWithCap constructs a bus with a custom per-subscriber channel capacity.
+// cap <= 0 falls back to ChanCap, so a bad config degrades to the proven
+// default instead of an unbuffered channel.
+func NewWithCap(cap int) *Bus {
+	if cap <= 0 {
+		cap = ChanCap
+	}
+	b := &Bus{chanCap: cap}
 	for i := range b.shards {
 		b.shards[i].subs = map[string][]*subscriber{}
 	}
@@ -79,7 +90,11 @@ func (b *Bus) shardFor(topic string) *shard {
 // layer 仅用于归属标识。返回订阅流与退订函数；退订后 channel 不关闭
 // （bus 不保证关闭语义，调用方以 ctx/unsub 结束消费即可）。
 func (b *Bus) Sub(pattern, layer string) (<-chan *proto.Frame, func()) {
-	ch := make(chan *proto.Frame, ChanCap)
+	cap := b.chanCap
+	if cap <= 0 {
+		cap = ChanCap
+	}
+	ch := make(chan *proto.Frame, cap)
 	sub := &subscriber{ch: ch, layer: layer}
 	if prefix, ok := trimWildcard(pattern); ok {
 		b.wild.mu.Lock()

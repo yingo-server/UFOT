@@ -94,10 +94,6 @@ func (r *Runner) rootDir() string {
 	}
 }
 
-func (r *Runner) quote(id string) string {
-	return `"` + strings.ReplaceAll(id, `"`, `""`) + `"`
-}
-
 // Discover lists all migrations for every domain under the runner's root, in
 // (domain, version) order. It errors on bad layout or naming, or duplicate
 // versions within a domain.
@@ -213,22 +209,29 @@ func parseVersion(base string) (int, bool) {
 //
 //	_migrations(domain TEXT, version INT, name TEXT, applied_at INT,
 //	            checksum TEXT, PRIMARY KEY(domain, version))
-func (r *Runner) ensureTable(ctx context.Context) error {
-	q := fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+// The migration ledger table is a fixed identifier baked into these constant
+// statements — no runtime Sprintf of SQL text (review chapter 4 issue 4.17).
+const (
+	createMigrationsTableSQL = `CREATE TABLE IF NOT EXISTS "_migrations" (
 	domain     TEXT    NOT NULL,
 	version    INTEGER NOT NULL,
 	name       TEXT    NOT NULL,
 	applied_at INTEGER NOT NULL,
 	checksum   TEXT    NOT NULL,
 	PRIMARY KEY (domain, version)
-)`, r.quote(migrTable))
-	_, err := r.DB.ExecContext(ctx, q)
+)`
+	selectMigrationsSQL = `SELECT domain, version, checksum FROM "_migrations"`
+	insertMigrationSQLiteSQL = `INSERT INTO "_migrations" (domain, version, name, applied_at, checksum) VALUES (?, ?, ?, ?, ?)`
+	insertMigrationPGSQL     = `INSERT INTO "_migrations" (domain, version, name, applied_at, checksum) VALUES ($1, $2, $3, $4, $5)`
+)
+
+func (r *Runner) ensureTable(ctx context.Context) error {
+	_, err := r.DB.ExecContext(ctx, createMigrationsTableSQL)
 	return err
 }
 
 func (r *Runner) applied(ctx context.Context) (map[string]string, error) {
-	rows, err := r.DB.QueryContext(ctx,
-		fmt.Sprintf("SELECT domain, version, checksum FROM %s", r.quote(migrTable)))
+	rows, err := r.DB.QueryContext(ctx, selectMigrationsSQL)
 	if err != nil {
 		return nil, err
 	}
@@ -299,11 +302,9 @@ func (r *Runner) applyOne(ctx context.Context, m Migration) error {
 	// Placeholder style is dialect-specific: SQLite accepts ?, PostgreSQL
 	// only $n. Using ? on PG is the classic "syntax error near ," source.
 	vals := []any{m.Domain, m.Version, m.Name, timeNowUnix(), m.Checksum}
-	ins := ""
+	ins := insertMigrationSQLiteSQL
 	if r.Dialect == DialectPostgres {
-		ins = fmt.Sprintf("INSERT INTO %s (domain, version, name, applied_at, checksum) VALUES ($1, $2, $3, $4, $5)", r.quote(migrTable))
-	} else {
-		ins = fmt.Sprintf("INSERT INTO %s (domain, version, name, applied_at, checksum) VALUES (?, ?, ?, ?, ?)", r.quote(migrTable))
+		ins = insertMigrationPGSQL
 	}
 	if _, err := tx.ExecContext(ctx, ins, vals...); err != nil {
 		return fmt.Errorf("migrate: record %s: %w", m.Name, err)

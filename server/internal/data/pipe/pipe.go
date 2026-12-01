@@ -8,6 +8,7 @@ import (
 
 	"github.com/yingo-server/UFOT/server/internal/data/cache"
 	"github.com/yingo-server/UFOT/server/internal/data/pipe/wire"
+	"github.com/yingo-server/UFOT/server/internal/data/policy"
 	"github.com/yingo-server/UFOT/server/internal/data/store"
 	"github.com/yingo-server/UFOT/server/internal/data/store/sqlite"
 	"github.com/yingo-server/UFOT/server/internal/pkg/featureflags"
@@ -136,25 +137,39 @@ type Pipe struct {
 	draining bool
 }
 
+// WritePolicySource is the typed seam for write_path tunables.
+//
+// The flusher only needs one value: the active policy.WritePathConfig.
+// policy.Policy, policy.Snapshot and *policy.Store each expose that value
+// through WritePathConfig() (defined in the policy package); callers should
+// pass one of those instead of an untyped value. The legacy `any` parameters
+// on New / SetWritePolicy / applyWritePolicy remain for API stability and
+// normalize their input through this interface first.
+type WritePolicySource interface {
+	WritePathConfig() policy.WritePathConfig
+}
+
 // New assembles the pipe over the real hot SQLite store. cold carries
-// optional cold deps; pol is accepted for signature stability but unused by
-// the pipe's mechanism (policy is the jobs'/callers' concern — mechanism/
-// policy separation); lg is the component logger.
+// optional cold deps; pol is the write_path policy source; lg is the
+// component logger.
 //
 // p := pipe.New(peer, hot, coldDeps, pol, lg); go p.Run(ctx);
 // SIGTERM: p.Drain(ctx) → exit 143.
 //
-// pol carries the write_path tunables (batch_size / flush_interval_ms) into
-// the group-commit flusher; it accepts a policy.Policy, policy.Snapshot or
-// *policy.Store, or nil for the built-in defaults.
+// pol accepts a policy.Policy, policy.Snapshot, *policy.Store (all satisfy
+// WritePolicySource), or nil for the built-in defaults. Untyped values fall
+// back to defaults; see applyWritePolicy's compatibility switch.
 func New(peer transport.Peer, hot *sqlite.DB, cold ColdDeps, pol any, lg *log.Logger) *Pipe {
 	p := NewStores(peer, hot, cold, lg)
 	p.fl.applyWritePolicy(pol)
 	return p
 }
 
-// NewStores is New with the hot store behind the structural interface
-// (tests inject fakes; production passes *sqlite.DB).
+// NewStores is the low-level constructor with the hot store behind a
+// structural interface. It is the TEST seam (fakes) and the implementation
+// behind New; it does NOT re-apply write policy (call SetWritePolicy if the
+// caller needs tunables). Production calls New. Keeping one implementation
+// avoids divergent wiring between tests and production.
 func NewStores(peer transport.Peer, hot HotStores, cold ColdDeps, lg *log.Logger) *Pipe {
 	if lg == nil {
 		lg = log.For("data")
@@ -184,7 +199,6 @@ func NewStores(peer transport.Peer, hot HotStores, cold ColdDeps, lg *log.Logger
 	p.fl.mc = p.mc
 	p.rr = &readRouter{r: hot, cold: cold.Cold}
 	p.msg = &msgDomain{conv: hot, cache: p.cache, msg: hot, dedup: p.dedup}
-	p.mc = newMemberCache(hot)
 	p.conv = &convDomain{conv: hot, id: hot, cache: p.cache, members: p.mc}
 	p.emit = DefaultEmit
 	p.fanout = newFanoutPlane(p.mc, p.sendFanout, lg)

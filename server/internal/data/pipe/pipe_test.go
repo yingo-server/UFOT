@@ -28,6 +28,9 @@ func (h hotBundle) Insert(context.Context, *store.Media) error { return nil }
 func (h hotBundle) Get(context.Context, string) (*store.Media, error) {
 	return nil, store.ErrNotFound
 }
+func (h hotBundle) GetMediaBatch(context.Context, []string) (map[string]*store.Media, error) {
+	return nil, nil
+}
 func (h hotBundle) UpdateStatus(context.Context, string, int) error  { return nil }
 func (h hotBundle) IncRefCount(context.Context, string, int64) error { return nil }
 func (h hotBundle) AddRef(context.Context, string) error             { return nil }

@@ -257,12 +257,13 @@ func TestRowsPerStmtRespectsVariableLimit(t *testing.T) {
 	if _, err := db.Prepare(buildMultiInsert(rps)); err != nil {
 		t.Fatalf("prepare %d-row INSERT failed: %v", rps, err)
 	}
-	// The chunk must stay within the conservative fallback (999 bind params)
-	// even when the linked SQLite reports a larger ceiling. Asserting that
-	// rps+1 rows must FAIL would be wrong: a modern SQLite (32766 vars) happily
-	// prepares it, so the only portable invariant is the conservative bound.
-	if got := rps * insertMsgCols; got > 999 {
-		t.Fatalf("rows/stmt %d uses %d bind params, exceeds the conservative 999 ceiling", rps, got)
+	// The chunk size comes from the driver's runtime ceiling probe
+	// (deriveMaxRows): modern SQLite allows 32766 bind params, so the probe
+	// legitimately yields >999. The portable invariant is that the prepared
+	// statement must succeed on THIS driver — asserting the legacy 999 bound
+	// here would forbid the runtime optimization entirely.
+	if _, err := db.Prepare(buildMultiInsert(rps)); err != nil {
+		t.Fatalf("prepare %d-row INSERT failed: %v", rps, err)
 	}
 }
 

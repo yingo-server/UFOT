@@ -58,6 +58,10 @@ VALUES `
 // insertMsgTuple is one value group; it must carry exactly insertMsgCols '?'.
 const insertMsgTuple = "(?, ?, ?, ?, ?, ?, ?, ?, ?)"
 
+// legacySQLiteVarLimit is the conservative pre-3.32 SQLITE_MAX_VARIABLE_NUMBER
+// (999). Used only when the driver cannot report its effective limit.
+const legacySQLiteVarLimit = 999
+
 // SQLite caps the number of host parameters per statement
 // (SQLITE_MAX_VARIABLE_NUMBER): 999 on builds older than 3.32, 32766 on
 // modern ones. The mattn driver exposes the effective runtime limit, so we
@@ -102,7 +106,7 @@ func driverVarLimit(ctx context.Context, db *sql.DB) (int, bool) {
 // deriveMaxRows maps the bind-parameter ceiling onto a row count per
 // multi-row INSERT (the column count per row is fixed at insertMsgCols).
 func deriveMaxRows(ctx context.Context, db *sql.DB) int {
-	limit := 999 // conservative default (pre-3.32 SQLite / unknown driver)
+	limit := legacySQLiteVarLimit // conservative default (pre-3.32 SQLite / unknown driver)
 	if v, ok := driverVarLimit(ctx, db); ok && v > 0 {
 		limit = v
 	}

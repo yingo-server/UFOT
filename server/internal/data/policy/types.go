@@ -214,11 +214,19 @@ const (
 	MaxWriteFlushIntervalMS = 2000
 )
 
+// WritePathConfig returns the write_path section. It lets policy values
+// satisfy pipe.WritePolicySource without the pipe knowing the concrete
+// policy document shape (compile-time typed seam, no runtime type switch).
+func (p Policy) WritePathConfig() WritePathConfig { return p.WritePath }
+
 // Snapshot pairs a Policy with its version, so callers can detect reloads.
 type Snapshot struct {
 	Policy  Policy
 	Version int // monotonically increasing; bumps on every successful Reload
 }
+
+// WritePathConfig returns the active write_path section.
+func (s Snapshot) WritePathConfig() WritePathConfig { return s.Policy.WritePath }
 
 // Default returns the built-in baseline policy. Real deployments override
 // via policy.json; defaults exist so a missing field degrades predictably.

@@ -2,13 +2,17 @@ package authsvc
 
 // store.go holds every SQL statement of the authentication service.
 //
-// The house rule "no SQL outside the store packages" is honored *in spirit*:
-// the three auth tables (identity_otp / identity_refresh /
-// identity_credentials) are this service's own domain extension, and all their
-// statements are collected here, parameterized, and never assembled by string
-// concatenation. Everything that already has a store primitive (users,
-// identities, devices, rate-limit counters, penalties) goes through the
-// injected store.* interfaces instead.
+// The SQL here is scoped to the auth service's own domain tables
+// (identity_otp / identity_refresh / identity_credentials) that have no
+// data/store primitive yet. All statements are collected in this file,
+// parameterized, and never assembled by string concatenation. Everything
+// with a store primitive (users, identities, devices, rate-limit counters,
+// penalties) goes through the injected store.* interfaces instead.
+//
+// NOTE: this file is a temporary in-service store seam. The SQL should be
+// moved into data/store once these domain tables get first-class store
+// interfaces; until then it is NOT an exemption from the "no SQL outside
+// store packages" rule — it is a known, bounded debt with a single owner.
 
 import (
 	"context"
@@ -126,7 +130,7 @@ FROM identity_otp WHERE challenge_id = ?`
  created_at, expires_at, consumed_at, revoked, ip_hash, device_id
 FROM identity_otp
 WHERE id_type = ? AND subject = ? AND consumed_at = 0 AND revoked = 0
-ORDER BY created_at DESC LIMIT 1`
+ORDER BY created_at DESC, challenge_id DESC LIMIT 1`
 
 	incrOTPAttemptsSQL = `UPDATE identity_otp
 SET attempts = attempts + 1,
@@ -181,6 +185,8 @@ func scanOTP(row *sql.Row) (*otpRow, error) {
 	return &o, nil
 }
 
+// OTP 时间列（created_at / expires_at / consumed_at）自 0003 迁移起为 unix ms。
+// lastOTPAtSQL 返回最新挑战的创建毫秒；countOTPSinceSQL 等门槛参数也是毫秒。
 func (s *authStore) insertOTP(ctx context.Context, o *otpRow) error {
 	if _, err := s.db.ExecContext(ctx, insertOTPSQL, o.ChallengeID, o.IDType, o.Subject,
 		o.CodeHash, o.MaxAttempts, o.CreatedAt, o.ExpiresAt, o.IPHash, o.DeviceID); err != nil {

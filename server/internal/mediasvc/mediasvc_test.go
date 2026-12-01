@@ -259,6 +259,16 @@ func (f *fakeMediaStore) Get(_ context.Context, id string) (*store.Media, error)
 	return nil, store.ErrNotFound
 }
 
+func (f *fakeMediaStore) GetMediaBatch(_ context.Context, ids []string) (map[string]*store.Media, error) {
+	out := make(map[string]*store.Media, len(ids))
+	for _, id := range ids {
+		if m, ok := f.rows[id]; ok {
+			out[id] = m
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeMediaStore) UpdateStatus(_ context.Context, id string, status int) error {
 	f.rows[id].Status = status
 	return nil

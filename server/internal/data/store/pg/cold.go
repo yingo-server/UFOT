@@ -103,6 +103,20 @@ var (
 	_ store.AuditJournal  = (*ColdDB)(nil)
 )
 
+const ensurePartitionsSQL = `SELECT msg.ensure_recent_partitions()`
+
+// EnsurePartitions creates upcoming monthly archive partitions (idempotent).
+// Called by the archiver job before each copy so a deployment running longer
+// than 0001's three-month window never hits "no partition for row" (issue 4.5).
+// Degrades to a no-op error when the cold DB has no 0002 migration applied yet
+// — the caller logs and continues rather than blocking archival.
+func (c *ColdDB) EnsurePartitions(ctx context.Context) error {
+	if _, err := c.DB.ExecContext(ctx, ensurePartitionsSQL); err != nil {
+		return fmt.Errorf("pg: ensure partitions: %w", err)
+	}
+	return nil
+}
+
 // ----------------------------------------------------------------- archive
 
 const copyBatchSQL = `INSERT INTO msg.messages_archive

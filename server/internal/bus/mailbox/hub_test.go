@@ -11,6 +11,8 @@ package mailbox
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
+	"encoding/hex"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -356,14 +358,42 @@ func TestDedupKeyRoundTrip(t *testing.T) {
 	if err := st.db.QueryRow(`SELECT dedup_key FROM mailbox_entries WHERE user_id=1`).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 8 {
-		t.Fatalf("dedup_key len = %d, want 8", len(got))
+	if len(got) != 16 {
+		t.Fatalf("dedup_key len = %d, want 16 hex chars", len(got))
 	}
-	var back uint64
-	for i := 0; i < 8; i++ {
-		back |= uint64(got[i]) << (8 * i)
+	back, err := hex.DecodeString(got)
+	if err != nil {
+		t.Fatalf("dedup_key not hex: %v", err)
 	}
-	if back != k {
+	if len(back) != 8 || binary.LittleEndian.Uint64(back) != k {
 		t.Fatalf("round trip = %x, want %x", back, k)
+	}
+}
+
+// TestDedupLRUTrueLRU: a key touched recently must survive eviction even when
+// the cache is full — the old "drop the first half" batch eviction deleted
+// hot keys after a burst, causing duplicate deliveries.
+func TestDedupLRUTrueLRU(t *testing.T) {
+	l := newDedupLRU(4)
+	for _, k := range []uint64{1, 2, 3, 4} {
+		if l.Seen(k) {
+			t.Fatalf("key %d unexpectedly seen", k)
+		}
+	}
+	if !l.Seen(1) {
+		t.Fatal("key 1 should be in cache")
+	}
+	if l.Seen(5) { // full: must evict LRU tail (2), not recently used 1
+		t.Fatal("key 5 unexpectedly seen")
+	}
+	if !l.Seen(1) {
+		t.Fatal("recently used key 1 was evicted")
+	}
+	if l.Seen(2) {
+		t.Fatal("LRU key 2 should have been evicted")
+	}
+	l.Forget(1)
+	if l.Seen(1) {
+		t.Fatal("forgotten key should be absent")
 	}
 }

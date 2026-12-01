@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/yingo-server/UFOT/server/internal/data/store"
 )
@@ -50,6 +51,56 @@ FROM media_media WHERE media_id = ?`, mediaID).
 		return nil, fmt.Errorf("sqlite: get media %q: %w", mediaID, err)
 	}
 	return &m, nil
+}
+
+// mediaSelectCols is the single projection shared by Get and GetMediaBatch —
+// adding a column to media_media must only change this constant.
+const mediaSelectCols = `media_id, uid, mtype, name, size, mime, width, height, duration_ms, status, sha256, created_at, ref_count, thumb_data, thumb_path, waveform`
+
+// GetMediaBatch resolves ALL ids with one WHERE IN query (chunked to stay
+// under SQLite's bind-parameter ceiling). Missing ids are simply absent from
+// the result; a partial failure returns the error so callers can fall back to
+// uplink-only media data rather than claiming store fields are authoritative.
+func (s *mediaStore) GetMediaBatch(ctx context.Context, ids []string) (map[string]*store.Media, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]*store.Media, len(ids))
+	const chunkSize = 500 // 16 columns/row × 500 = 8000 binds, safe on pre-3.32 SQLite
+	for start := 0; start < len(ids); start += chunkSize {
+		end := start + chunkSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		part := ids[start:end]
+		ph := make([]string, len(part))
+		args := make([]any, len(part))
+		for i, id := range part {
+			ph[i] = "?"
+			args[i] = id
+		}
+		q := `SELECT ` + mediaSelectCols + ` FROM media_media WHERE media_id IN (` +
+			strings.Join(ph, ",") + `)`
+		rows, err := s.db.QueryContext(ctx, q, args...)
+		if err != nil {
+			return nil, fmt.Errorf("sqlite: batch get media: %w", err)
+		}
+		for rows.Next() {
+			var m store.Media
+			if err := rows.Scan(&m.MediaID, &m.UID, &m.MType, &m.Name, &m.Size, &m.Mime, &m.Width, &m.Height,
+				&m.DurationMS, &m.Status, &m.SHA256, &m.CreatedAt, &m.RefCount, &m.ThumbData, &m.ThumbPath, &m.Waveform); err != nil {
+				_ = rows.Close()
+				return nil, fmt.Errorf("sqlite: batch scan media: %w", err)
+			}
+			out[m.MediaID] = &m
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("sqlite: batch rows media: %w", err)
+		}
+		_ = rows.Close()
+	}
+	return out, nil
 }
 
 func (s *mediaStore) UpdateStatus(ctx context.Context, mediaID string, status int) error {

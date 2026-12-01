@@ -26,28 +26,26 @@ func TestMailboxDomainDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("discover: %v", err)
 	}
-	var found *Migration
+	var found []Migration
 	for i := range ms {
 		if ms[i].Domain == "mailbox" {
-			if found != nil {
-				t.Fatal("duplicate mailbox domain entry")
-			}
-			found = &ms[i]
+			found = append(found, ms[i])
 		}
 	}
-	if found == nil {
+	if len(found) < 1 {
 		t.Fatal("mailbox domain not discovered")
 	}
-	if found.Version != 1 {
-		t.Fatalf("mailbox version = %d, want 1", found.Version)
+	if found[0].Version != 1 {
+		t.Fatalf("mailbox version = %d, want 1", found[0].Version)
 	}
+	// 0002+ may add indexes; the core tables must remain in 0001.
 	for _, table := range []string{
 		"CREATE TABLE IF NOT EXISTS mailbox_entries",
 		"CREATE TABLE IF NOT EXISTS mailbox_cursors",
 		"idx_mailbox_user_seq",
 		"idx_mailbox_state_delivered",
 	} {
-		if !strings.Contains(found.SQL, table) {
+		if !strings.Contains(found[0].SQL, table) {
 			t.Errorf("mailbox 0001 missing %q", table)
 		}
 	}

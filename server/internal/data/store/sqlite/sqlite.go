@@ -76,20 +76,27 @@ func (db *DB) MemberPeersOf(ctx context.Context, uid int64) ([]int64, error) {
 //
 // Space management (the hot DB is the largest artifact in a deployment):
 //
+//	journal_mode=WAL / busy_timeout=5000 / foreign_keys=ON / synchronous=FULL
+//	  — carried by the mattn DSN so EVERY pooled connection gets them (an
+//	  Exec on one arbitrary connection never guaranteed that; issue 4.7).
+//	  FULL is required by the flusher's "ACK hangs off COMMIT" contract:
+//	  NORMAL can lose the last committed transaction on power loss while the
+//	  client has already been ACKed (issue 4.8).
 //	auto_vacuum=INCREMENTAL — the DB reclaims freed pages at the end of the
 //	  file, so DELETEd rows actually give the disk back. IMPORTANT: this
 //	  pragma only takes effect on a database that has NEVER been written to
 //	  (it must be set before the first table is created). An EXISTING
 //	  database needs a one-time conversion: `PRAGMA auto_vacuum=INCREMENTAL;
-//	  VACUUM;` while the service is STOPPED (see docs/deploy.md).
+//	  VACUUM;` via `ufotctl upgrade --run` while the service is STOPPED.
 //	journal_size_limit=64MB — WAL files are truncated instead of growing
-//	  without bound.
+//	  without bound (applied once; WAL-wide, not per-connection).
 //	wal_autocheckpoint=2000 — a passive checkpoint is attempted every ~2000
 //	  pages (~8MB) of WAL, up from SQLite's 1000-page default, so the hot
 //	  write path spends less time stalling on checkpoints; journal_size_limit
-//	  still bounds the file.
-//	cache_size=-8000 — 8MB page cache per connection (negative = KiB), a
-//	  bound instead of the driver's default.
+//	  still bounds the file. (WAL-wide, applied once.)
+//	cache_size=-4000 — 4MB page cache per connection (negative = KiB), a
+//	  bound instead of the driver's default. The pool of 4 connections then
+//	  holds ~16MB total, not 32MB (issue 小罪 4.1).
 //
 // driverName is "sqlite3" (mattn, CGO). It is kept a parameter so tests and
 // future drivers can inject a variant without touching call sites.
@@ -100,11 +107,13 @@ func Open(path string) (*DB, error) {
 // openDriver is the injection seam: same construction, parameterized driver
 // registration name (see pg/cold.go for the cold-side analog).
 func openDriver(driverName, path string) (*DB, error) {
-	// The DSN carries the per-connection invariants (mattn extensions); the
-	// Exec pass below repeats them so a future driver that ignores DSN
-	// params still gets the same behavior.
+	// Per-connection invariants ride in the DSN (mattn applies them on every
+	// connection it opens), so no pool member can miss them. synchronous=FULL
+	// honors the flusher's ACK-after-COMMIT durability promise. The two WAL
+	// sizing pragmas have no DSN key; they are database-wide and applied once
+	// below (journal_size_limit / wal_autocheckpoint persist in the -wal file).
 	dsn := fmt.Sprintf("file:%s?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=1"+
-		"&_auto_vacuum=2&_cache_size=-8000&_txlock=immediate", path)
+		"&_synchronous=FULL&_auto_vacuum=2&_cache_size=-4000", path)
 	db, err := sql.Open(driverName, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)
@@ -114,14 +123,11 @@ func openDriver(driverName, path string) (*DB, error) {
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(4)
 	db.SetConnMaxLifetime(0)
+	// WAL sizing pragmas are per-database (stored in the WAL header), so one
+	// Exec is sufficient — unlike the per-connection invariants above.
 	for _, p := range []string{
-		"PRAGMA journal_mode=WAL",
-		"PRAGMA busy_timeout=5000",
-		"PRAGMA foreign_keys=ON",
-		"PRAGMA synchronous=NORMAL",          // WAL-safe default; durability knobs are deployment policy
 		"PRAGMA journal_size_limit=67108864", // 64MB: truncate the WAL, don't hoard it
-		"PRAGMA wal_autocheckpoint=2000",     // checkpoint every ~8MB of WAL (vs 1000-page/~4MB default): fewer passive-checkpoint stalls on the hot write path; the WAL is capped by journal_size_limit above
-		"PRAGMA cache_size=-8000",            // 8MB page cache per connection
+		"PRAGMA wal_autocheckpoint=2000",     // checkpoint every ~8MB of WAL (vs 1000-page/~4MB default)
 	} {
 		if _, err := db.Exec(p); err != nil {
 			db.Close()
@@ -326,6 +332,11 @@ func (d *DB) Insert(ctx context.Context, m *store.Media) error { return d.media.
 
 func (d *DB) Get(ctx context.Context, mediaID string) (*store.Media, error) {
 	return d.media.Get(ctx, mediaID)
+}
+
+// GetMediaBatch resolves many media rows in one round trip (flusher batch path).
+func (d *DB) GetMediaBatch(ctx context.Context, ids []string) (map[string]*store.Media, error) {
+	return d.media.GetMediaBatch(ctx, ids)
 }
 
 func (d *DB) UpdateStatus(ctx context.Context, mediaID string, status int) error {

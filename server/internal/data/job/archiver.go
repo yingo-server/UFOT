@@ -48,6 +48,19 @@ type Archiver struct {
 	BatchSize int           // rows per copy transaction (policy archive.batch_size)
 	Ledger    ArchiveLedger // optional run ledger (breakpoint bookkeeping)
 	Now       func() int64  // test seam
+
+	// Maintain, when set, ensures cold-side monthly partitions exist before
+	// copying. A failure is logged and ignored (an older cold DB without the
+	// 0002 migration still archives into the 0001 partitions).
+	Maintain PartitionMaintainer
+}
+
+// PartitionMaintainer is the optional cold-side partition maintenance seam
+// (pg.ColdDB satisfies it via msg.ensure_recent_partitions, migration 0002).
+// The archiver calls it at the start of each wired pass so long-running
+// deployments never outgrow the three partitions created by 0001.
+type PartitionMaintainer interface {
+	EnsurePartitions(ctx context.Context) error
 }
 
 // ArchiveLedger is the archive_runs ledger seam (pg.ColdDB satisfies it).
@@ -109,9 +122,14 @@ func (a *Archiver) Run(ctx context.Context, dryRun bool) (Result, error) {
 		return a.dryRun(ctx, cutoff, batch, degraded)
 	}
 
+	if a.Maintain != nil {
+		// Best effort: an older cold DB (no 0002 migration) simply lacks the
+		// function; archival into the existing three partitions still works.
+		_ = a.Maintain.EnsurePartitions(ctx)
+	}
+
 	var runID int64
-	if a.Ledger != nil {
-		id, err := a.Ledger.StartRun(ctx, now)
+	if a.Ledger != nil {		id, err := a.Ledger.StartRun(ctx, now)
 		if err != nil {
 			return Result{}, fmt.Errorf("archiver: ledger start: %w", err)
 		}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -103,6 +104,47 @@ func defaultConfig() *config {
 	}
 }
 
+// parseBool parses a TOML boolean. The old `v == "true"` comparison silently
+// turned "True"/"TRUE"/"1" into false — a typo in a security switch (e.g.
+// rate_limit_enabled) then disabled the limiter without any warning.
+// strconv.ParseBool accepts 1/t/T/TRUE/true/True/0/f/F/FALSE/false/False.
+// An unparseable value is an ERROR (fail closed): a broken boolean must stop
+// startup, never silently default to false.
+func parseBool(v string) (bool, error) {
+	b, err := strconv.ParseBool(strings.TrimSpace(v))
+	if err != nil {
+		return false, fmt.Errorf("invalid boolean %q (want true/false)", v)
+	}
+	return b, nil
+}
+
+// knownConfigKeys is the set of top-level keys chatd understands. A key that
+// is not in this set is almost always a typo; silently ignoring it means the
+// operator believes a hardening switch is on while it is not (the 罪 5.10
+// class of bug). Unknown keys are therefore a startup error.
+//
+// reservedConfigKeys are keys that appear in shipped deployment templates
+// (deploy/ufot.toml) but are not implemented by this binary yet. They are
+// accepted (so an existing deployment file keeps booting) but reported as a
+// warning at startup — never silently ignored.
+var knownConfigKeys = map[string]bool{
+	"mode": true, "listen": true, "admin_listen": true, "admin_rest_listen": true,
+	"public_origin": true, "cors_mode": true, "cors_origins": true,
+	"cookie_same_site": true, "tls_cert": true, "tls_key": true,
+	"allow_any_origin": true, "hot_db": true, "admin_db": true, "cold_dsn": true,
+	"require_audit_store": true, "policy_path": true, "jwt_key_path": true,
+	"pii_hmac_key_path": true, "phone_lookup_key_path": true, "media_dir": true,
+	"log_level": true, "rate_limit_enabled": true, "dev_otp": true,
+	"shutdown_timeout_sec": true, "access_ttl_sec": true, "refresh_ttl_sec": true,
+	"providers_path": true, "turn_url": true,
+}
+
+var reservedConfigKeys = map[string]bool{
+	"metrics_listen": true, "watchdog_interval_sec": true,
+	"max_devices_per_user": true, "max_upload_bytes": true,
+	"daily_upload_bytes_per_user": true,
+}
+
 // loadConfig reads path. A missing file is not an error (all defaults), which
 // keeps `chatd` runnable from a checkout; a malformed file is (exit 1).
 func loadConfig(path string) (*config, error) {
@@ -120,6 +162,19 @@ func loadConfig(path string) (*config, error) {
 	}
 
 	for k, v := range doc.top {
+		if !knownConfigKeys[k] {
+			if reservedConfigKeys[k] {
+				// Known-but-unimplemented (shipped deployment templates):
+				// accepted so the file keeps booting, but reported loudly.
+				fmt.Fprintf(os.Stderr, "chatd: config %s: key %q is not implemented by this build (ignored)\n", path, k)
+				continue
+			}
+			// Unknown key = almost certainly a typo. Failing closed here is
+			// the whole point: a silently ignored hardening switch (e.g.
+			// "rate_limit_enabeld = false") is worse than a failed startup.
+			return nil, fmt.Errorf("%s: unknown config key %q (typo? known keys: %s)",
+				path, k, strings.Join(sortedBoolKeys(knownConfigKeys), ", "))
+		}
 		switch k {
 		case "mode":
 			cfg.Mode = v
@@ -154,7 +209,11 @@ func loadConfig(path string) (*config, error) {
 		case "cold_dsn":
 			cfg.ColdDSN = v
 		case "require_audit_store":
-			cfg.RequireAuditStore = v == "true"
+			b, err := parseBool(v)
+			if err != nil {
+				return nil, fmt.Errorf("%s: require_audit_store: %w", path, err)
+			}
+			cfg.RequireAuditStore = b
 		case "policy_path":
 			cfg.PolicyPath = v
 		case "jwt_key_path":
@@ -166,21 +225,35 @@ func loadConfig(path string) (*config, error) {
 		case "log_level":
 			cfg.LogLevel = v
 		case "rate_limit_enabled":
-			cfg.RateLimitEnabled = v == "true"
+			b, err := parseBool(v)
+			if err != nil {
+				return nil, fmt.Errorf("%s: rate_limit_enabled: %w", path, err)
+			}
+			cfg.RateLimitEnabled = b
 		case "dev_otp":
-			cfg.DevOTP = v == "true"
+			b, err := parseBool(v)
+			if err != nil {
+				return nil, fmt.Errorf("%s: dev_otp: %w", path, err)
+			}
+			cfg.DevOTP = b
 		case "shutdown_timeout_sec":
-			if n, e := strconv.Atoi(v); e == nil && n > 0 {
-				cfg.ShutdownTimeout = n
+			n, e := strconv.Atoi(v)
+			if e != nil || n <= 0 {
+				return nil, fmt.Errorf("%s: shutdown_timeout_sec: invalid positive integer %q", path, v)
 			}
+			cfg.ShutdownTimeout = n
 		case "access_ttl_sec":
-			if n, e := strconv.Atoi(v); e == nil && n > 0 {
-				cfg.AccessTTLSec = n
+			n, e := strconv.Atoi(v)
+			if e != nil || n <= 0 {
+				return nil, fmt.Errorf("%s: access_ttl_sec: invalid positive integer %q", path, v)
 			}
+			cfg.AccessTTLSec = n
 		case "refresh_ttl_sec":
-			if n, e := strconv.Atoi(v); e == nil && n > 0 {
-				cfg.RefreshTTLSec = n
+			n, e := strconv.Atoi(v)
+			if e != nil || n <= 0 {
+				return nil, fmt.Errorf("%s: refresh_ttl_sec: invalid positive integer %q", path, v)
 			}
+			cfg.RefreshTTLSec = n
 		case "providers_path":
 			cfg.ProvidersPath = v
 		case "turn_url":
@@ -200,6 +273,16 @@ func loadConfig(path string) (*config, error) {
 		cfg.PIIKeyPath = defaultPIIKeyPath(cfg.JWTKeyPath)
 	}
 	return cfg, nil
+}
+
+// sortedBoolKeys returns the sorted key list of m (stable error messages).
+func sortedBoolKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func defaultPIIKeyPath(jwtPath string) string {

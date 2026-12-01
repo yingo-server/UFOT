@@ -82,6 +82,7 @@ func newJobPlane(hot *sqlite.DB, cold *pg.ColdDB, pol *policy.Store, lg *log.Log
 	if cold != nil {
 		arch.W = cold
 		arch.Ledger = cold // archive_runs ledger (breakpoint bookkeeping)
+		arch.Maintain = cold // cold-side monthly partition maintenance (migration 0002)
 	}
 	trim := &job.Trimmer{
 		T:      hot, // *sqlite.DB implements store.TrimTarget via TrimTable

@@ -221,8 +221,8 @@ func TestPragmasApplied(t *testing.T) {
 	if err := row.Scan(&cs); err != nil {
 		t.Fatal(err)
 	}
-	if cs != -8000 {
-		t.Fatalf("cache_size = %d, want -8000", cs)
+	if cs != -4000 {
+		t.Fatalf("cache_size = %d, want -4000", cs)
 	}
 }
 

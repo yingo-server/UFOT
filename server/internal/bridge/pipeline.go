@@ -1,7 +1,12 @@
-// Package bridge 装配文件：唯一允许 import 全部组件包的地方
-// （docs/bridge-design.md §2.2 验收标准 / CI import-lint 红线）。
-// 链：framerw → verifier → router → bus → egress → framerw(写侧)；
-// session/ack/supervisor 为旁路。
+// Package bridge assembles the pipeline from the component packages.
+//
+// This file is the bridge-level assembly point (docs/bridge-design.md §2.2).
+// The chatd binary is the PROCESS-level assembly point: it additionally wires
+// user/data/admin/auth layers, HTTP listeners, databases and policy. The two
+// assemblies are complementary, not competing; import-lint enforces that no
+// component package imports a sibling directly.
+// Chain: framerw → verifier → router → bus → egress → framerw(write side);
+// session/ack/supervisor are side channels.
 package bridge
 
 import (

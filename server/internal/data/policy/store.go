@@ -51,6 +51,16 @@ func (s *Store) Current() Snapshot {
 	return s.cur.Load().(Snapshot)
 }
 
+// WritePathConfig returns the live write_path section (reads the latest
+// snapshot). A nil *Store is safe: it returns the zero config, which the
+// flusher treats as "keep built-in defaults".
+func (s *Store) WritePathConfig() WritePathConfig {
+	if s == nil {
+		return WritePathConfig{}
+	}
+	return s.Current().Policy.WritePath
+}
+
 // Path returns the configured policy file path.
 func (s *Store) Path() string { return s.path }
 

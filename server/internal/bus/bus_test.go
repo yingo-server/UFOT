@@ -66,6 +66,27 @@ func TestUnsubscribe(t *testing.T) {
 	}
 }
 
+func TestNewWithCap(t *testing.T) {
+	const cap = 4
+	b := NewWithCap(cap)
+	_, _ = b.Sub("conv.cap", "user")
+	for i := 0; i < cap+2; i++ {
+		b.Pub("conv.cap", frame(101))
+	}
+	st := b.Stats()
+	if st.Delivered != cap {
+		t.Fatalf("Delivered = %d, want %d", st.Delivered, cap)
+	}
+	if st.DroppedSlow != 2 {
+		t.Fatalf("DroppedSlow = %d, want 2", st.DroppedSlow)
+	}
+	// invalid cap falls back to the proven default
+	b2 := NewWithCap(0)
+	if b2.chanCap != ChanCap {
+		t.Fatalf("NewWithCap(0) cap = %d, want %d", b2.chanCap, ChanCap)
+	}
+}
+
 func TestSlowConsumerDrop(t *testing.T) {
 	b := New()
 	ch, _ := b.Sub("conv.1", "user")

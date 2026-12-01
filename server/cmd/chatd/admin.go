@@ -2,25 +2,15 @@ package main
 
 // admin.go: the management-plane seam.
 //
-// TODO-ASSEMBLY — admin.NewProduction(cfg, deps) does not exist yet (another
-// agent is implementing it). This file is the ONLY place the assembly touches
-// the management plane, so the swap is one function:
-//
-//	// when admin.NewProduction lands:
-//	srv, err := admin.NewProduction(admin.Config{ListenAddr: cfg.AdminListen, ...},
-//	    admin.Deps{DB: adminDB, AuditJournal: <cold journal>, Bridge: ...})
-//	return srv, err
-//
 // What IS wired here (and is genuinely useful today):
 //   - POST /admin/inject  → the bridge's AdminAPI frame injector, the single
 //     non-socket entry into the bus (bridge/adminapi already implements it).
 //   - GET  /healthz       → liveness of the admin listener.
 //
-// What is NOT wired: the RBAC REST layer under /api/admin/*. It answers
-// 501 NOT_IMPLEMENTED with an explicit code so callers cannot mistake it for a
-// working endpoint. The audit journal it requires is a cold-store component
-// (hash-chained, Postgres); fabricating one in the assembler would violate the
-// audit red line.
+// The RBAC REST layer under /api/v1/* is assembled separately in adminrest.go
+// via adminprod.NewAdminServer (admin/prod is the single management-plane
+// production entry point). Keep this file limited to the frame-injector plane;
+// do not duplicate REST wiring here.
 
 import (
 	"context"

@@ -87,8 +87,8 @@ func (s *Service) handlePhoneCode(w http.ResponseWriter, r *http.Request) *apiEr
 		Subject:     index,
 		CodeHash:    s.codeDigest(challengeID, code),
 		MaxAttempts: s.cfg.OTPMaxAttempts,
-		CreatedAt:   now.Unix(),
-		ExpiresAt:   now.Add(s.cfg.OTPTTL).Unix(),
+		CreatedAt:   now.UnixMilli(),
+		ExpiresAt:   now.Add(s.cfg.OTPTTL).UnixMilli(),
 		IPHash:      ipHash,
 	}
 	if err := s.st.insertOTP(ctx, row); err != nil {
@@ -128,19 +128,19 @@ func (s *Service) checkOTPSendAllowed(ctx context.Context, idType int, index, ip
 		return errInternal()
 	}
 	if last > 0 {
-		if elapsed := now.Unix() - last; elapsed < int64(s.cfg.ResendInterval/time.Second) {
-			return errRateLimited("OTP_RESEND_TOO_SOON", s.cfg.ResendInterval-time.Duration(elapsed)*time.Second)
+		if elapsed := now.UnixMilli() - last; elapsed < s.cfg.ResendInterval.Milliseconds() {
+			return errRateLimited("OTP_RESEND_TOO_SOON", s.cfg.ResendInterval-time.Duration(elapsed)*time.Millisecond)
 		}
 	}
 
-	daily, err := s.st.countOTPSince(ctx, idType, index, now.Add(-24*time.Hour).Unix())
+	daily, err := s.st.countOTPSince(ctx, idType, index, now.Add(-24*time.Hour).UnixMilli())
 	if err != nil {
 		return errInternal()
 	}
 	if daily >= s.cfg.PhoneDailyCap {
 		return errRateLimited("OTP_DAILY_LIMIT", 24*time.Hour)
 	}
-	hourly, err := s.st.countOTPSince(ctx, idType, index, now.Add(-time.Hour).Unix())
+	hourly, err := s.st.countOTPSince(ctx, idType, index, now.Add(-time.Hour).UnixMilli())
 	if err != nil {
 		return errInternal()
 	}
@@ -151,7 +151,7 @@ func (s *Service) checkOTPSendAllowed(ctx context.Context, idType int, index, ip
 	// >= 3 distinct source IPs within the freeze window -> freeze sending 24h
 	// (docs §1.5.2). Notification to the account owner is not wired (no
 	// channel yet) — TODO-NOTIFY in the report.
-	distinct, err := s.st.countOTPDistinctIPsSince(ctx, idType, index, now.Add(-s.cfg.FreezeWindow).Unix())
+	distinct, err := s.st.countOTPDistinctIPsSince(ctx, idType, index, now.Add(-s.cfg.FreezeWindow).UnixMilli())
 	if err != nil {
 		return errInternal()
 	}
@@ -164,7 +164,7 @@ func (s *Service) checkOTPSendAllowed(ctx context.Context, idType int, index, ip
 		return errRateLimited("OTP_FROZEN", 24*time.Hour)
 	}
 
-	ipCount, err := s.st.countOTPByIPSince(ctx, ipHash, now.Add(-time.Hour).Unix())
+	ipCount, err := s.st.countOTPByIPSince(ctx, ipHash, now.Add(-time.Hour).UnixMilli())
 	if err != nil {
 		return errInternal()
 	}
@@ -269,7 +269,7 @@ func (s *Service) verifyOTP(ctx context.Context, row *otpRow, code, penalty stri
 	if row.Revoked || row.Attempts >= row.MaxAttempts {
 		return errUnauthorized("OTP_LOCKED")
 	}
-	if row.ExpiresAt <= now.Unix() {
+	if row.ExpiresAt <= now.UnixMilli() {
 		return errUnauthorized("OTP_EXPIRED")
 	}
 	if !hmacEqual(row.CodeHash, s.codeDigest(row.ChallengeID, code)) {
@@ -289,7 +289,7 @@ func (s *Service) verifyOTP(ctx context.Context, row *otpRow, code, penalty stri
 		}
 		return errUnauthorized("OTP_INVALID")
 	}
-	ok, err := s.st.consumeOTP(ctx, row.ChallengeID, now.Unix())
+	ok, err := s.st.consumeOTP(ctx, row.ChallengeID, now.UnixMilli())
 	if err != nil {
 		return errInternal()
 	}
@@ -337,8 +337,8 @@ func (s *Service) handleEmailLink(w http.ResponseWriter, r *http.Request) *apiEr
 		Subject:     index,
 		CodeHash:    s.codeDigest(challengeID, token),
 		MaxAttempts: s.cfg.OTPMaxAttempts,
-		CreatedAt:   now.Unix(),
-		ExpiresAt:   now.Add(magicLinkTTL).Unix(),
+		CreatedAt:   now.UnixMilli(),
+		ExpiresAt:   now.Add(magicLinkTTL).UnixMilli(),
 		IPHash:      ipHash,
 	}
 	if err := s.st.insertOTP(ctx, row); err != nil {

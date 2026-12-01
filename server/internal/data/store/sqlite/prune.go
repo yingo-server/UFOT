@@ -39,11 +39,15 @@ func (db *DB) DeleteHotBefore(ctx context.Context, before int64) (int64, error) 
 // Each statement deletes rows whose EXPIRY column is older than the cutoff:
 //
 //	sys_rate_limit         — window_start (fixed-window counters)
+//	sys_rate_limit_penalty — until (absolute expiry; built-in GC)
 //	identity_login_history — at (login history; cold side is mirrored too)
 //	identity_refresh       — expires_at (refresh tokens)
 //	media_media            — created_at AND ref_count = 0 (unreferenced media)
 var trimStatements = map[string]string{
 	"sys_rate_limit": `DELETE FROM sys_rate_limit WHERE window_start < ?`,
+	// Penalty rows are upserted per (subject, penalty) and never deleted by
+	// the auth/login paths: without this rule the table grows unbounded.
+	"sys_rate_limit_penalty": `DELETE FROM sys_rate_limit_penalty WHERE until < ?`,
 	// identity_login_history lives in the COLD store (identity.login_history).
 	// The hot DB has no such table, so the statement is a no-op guarded by a
 	// table-existence check in TrimTable.

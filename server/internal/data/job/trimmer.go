@@ -58,6 +58,7 @@ func (t *Trimmer) Name() string { return "trim" }
 // expire (expires_at); media rows with ref_count = 0 are unreferenced garbage
 // (created_at). Both live in the hot DB.
 var builtInTrimRules = []builtInRule{
+	{table: "sys_rate_limit_penalty", column: "until", ttl: 0}, // absolute expiry: cutoff = now
 	{table: "identity_refresh", column: "expires_at", ttl: 0}, // ttl 0 = use the row's own expiry
 	{table: "media_media", column: "created_at", ttl: 0},      // ttl 0 = mediaRetentionDays
 }
@@ -112,9 +113,9 @@ func (t *Trimmer) Run(ctx context.Context, dryRun bool) (Result, error) {
 	// built-in rules.
 	for _, r := range builtInTrimRules {
 		switch r.table {
-		case "identity_refresh":
-			// expires_at is absolute: the cutoff is "now" — the DELETE drops
-			// rows whose own expires_at is in the past.
+		case "sys_rate_limit_penalty", "identity_refresh":
+			// Both columns are absolute expiry timestamps: the cutoff is
+			// "now" — the DELETE drops rows whose own deadline is past.
 			targets = append(targets, target{table: r.table, until: now})
 		case "media_media":
 			targets = append(targets, target{table: r.table, until: now - mediaRetentionDays*24*3600})
