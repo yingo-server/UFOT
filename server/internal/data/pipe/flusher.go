@@ -24,9 +24,9 @@ const (
 	defaultFlushEvery = 50 * time.Millisecond
 )
 
-// flusher accumulates ReadyMsg up to batchSize (default 1000) or interval
-// (default 50ms), commits the batch in ONE transaction
-// (store.MsgWriter.AppendMessages), then — and only then — emits ack frames.
+// flusher accumulates ReadyMsg up to batchSize (default 500, see
+// defaultFlushBatch) or interval (default 50ms), commits the batch in ONE
+// transaction (store.MsgWriter.AppendMessages), then — and only then — emits ack frames.
 // Acks hang off the COMMIT, never off the enqueue (docs §1.2). A failed
 // batch answers the WHOLE batch with code=500 (all-or-nothing contract).
 type flusher struct {

@@ -8,12 +8,28 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/yingo-server/UFOT/server/internal/admin/middleware"
 	"github.com/yingo-server/UFOT/server/internal/admin/service"
 )
 
 const maxBodyBytes = 1 << 20 // 1 MiB, security-spec E-7
+
+// maxQueryRunes bounds the `q` search parameter (B-08): a 64KB query string
+// would drive a huge LIKE pattern against the admin DB (full scan + giant
+// pattern = CPU exhaustion). 200 runes is generous for any operator search.
+const maxQueryRunes = 200
+
+// searchQuery returns the trimmed `q` parameter, bounded to maxQueryRunes.
+func searchQuery(r *http.Request) (string, error) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if utf8.RuneCountInString(q) > maxQueryRunes {
+		return "", fmt.Errorf("%w: q exceeds %d runes", service.ErrInvalid, maxQueryRunes)
+	}
+	return q, nil
+}
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
@@ -23,6 +39,12 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 			return fmt.Errorf("%w: empty body", service.ErrInvalid)
 		}
 		return fmt.Errorf("%w: invalid json: %w", service.ErrInvalid, err)
+	}
+	// B-07: reject trailing garbage / a second JSON value — the first value
+	// must be the whole request body, or the two sides disagree on what was
+	// decoded.
+	if dec.More() {
+		return fmt.Errorf("%w: trailing data after json value", service.ErrInvalid)
 	}
 	return nil
 }
@@ -37,6 +59,10 @@ func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 			return nil
 		}
 		return fmt.Errorf("%w: invalid json: %w", service.ErrInvalid, err)
+	}
+	// B-07: same single-JSON-value rule as decodeJSON.
+	if dec.More() {
+		return fmt.Errorf("%w: trailing data after json value", service.ErrInvalid)
 	}
 	return nil
 }

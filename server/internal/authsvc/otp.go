@@ -12,9 +12,10 @@ import (
 
 const magicLinkTTL = 10 * time.Minute
 
-// SMSSender delivers one OTP code. NOT wired in this batch: without it the
-// service still issues challenges (dev builds accept the fixed 123456 code),
-// but nothing reaches a handset. See the "not wired" list in the report.
+// SMSSender delivers one OTP code. The assembly wires a webhook adapter via
+// authsvc.LoadProviders (deploy/providers.example.toml §[providers.sms]); with
+// no adapter configured the service still issues challenges (dev builds accept
+// the fixed 123456 code) but nothing reaches a handset — fail-closed, no panic.
 type SMSSender interface {
 	SendOTP(ctx context.Context, phone, code string) error
 }
@@ -157,8 +158,8 @@ func (s *Service) checkOTPSendAllowed(ctx context.Context, idType int, index, ip
 	}
 
 	// >= 3 distinct source IPs within the freeze window -> freeze sending 24h
-	// (docs §1.5.2). Notification to the account owner is not wired (no
-	// channel yet) — TODO-NOTIFY in the report.
+	// (docs §1.5.2). No owner-notification channel exists in this service;
+	// the freeze itself is enforced below.
 	distinct, err := s.st.countOTPDistinctIPsSince(ctx, idType, index, now.Add(-s.cfg.FreezeWindow).UnixMilli())
 	if err != nil {
 		return errInternal()
@@ -307,8 +308,8 @@ func (s *Service) verifyOTP(ctx context.Context, row *otpRow, code, penalty stri
 	return nil
 }
 
-// handleEmailLink issues a magic-link challenge. Without a Mailer nothing is
-// delivered (reported as "not wired"); dev mode returns the link in the body.
+// handleEmailLink issues a magic-link challenge. Without a configured Mailer
+// nothing is delivered (fail-closed); dev mode returns the link in the body.
 func (s *Service) handleEmailLink(w http.ResponseWriter, r *http.Request) *apiError {
 	if !s.methodAllowed("email") {
 		return errMethodDisabled("email")

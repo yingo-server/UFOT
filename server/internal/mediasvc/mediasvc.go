@@ -419,12 +419,37 @@ func (s *Service) handleGet(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------- internals
 
 // canReadMedia reports whether uid is a member of some conversation that
-// references mediaID in a stored message. The reference scan is a LIKE on the
-// message content BLOB; media_id chars are escaped so `_`/`%`/`\` are literal.
+// references mediaID in a stored message.
+//
+// Primary path (B-11): the indexed sys_media_refs table — an O(log n) point
+// query instead of a LIKE '%…%' full scan over msg_messages_hot.content
+// (a BLOB: no index possible; every non-uploader GET was a full table scan).
+// Fallbacks (fail-closed preserved): a missing ref-table row (legacy upload
+// predating hot/sys/0004) or a missing table falls back to the legacy LIKE
+// scan and backfills refs so later lookups hit the index.
 func (s *Service) canReadMedia(ctx context.Context, mediaID string, uid int64) bool {
 	if s.deps.Conv == nil || s.deps.QueryDB == nil {
 		return false
 	}
+	if n, err := countRefs(ctx, s.deps.QueryDB, mediaID); err == nil && n > 0 {
+		rows, err := s.deps.QueryDB.QueryContext(ctx,
+			`SELECT cid FROM sys_media_refs WHERE media_id = ?`, mediaID)
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var cid int64
+				if rows.Scan(&cid) != nil {
+					continue
+				}
+				if m, err := s.deps.Conv.CheckMember(ctx, cid, uid); err == nil && m != nil {
+					return true
+				}
+			}
+			return false // indexed path answered definitively
+		}
+	}
+	// Fallback: legacy LIKE reference scan (media_id chars escaped so
+	// `_`/`%`/`\` are literal) + opportunistic backfill into sys_media_refs.
 	pattern := "%" + escapeLike(mediaID) + "%"
 	rows, err := s.deps.QueryDB.QueryContext(ctx,
 		`SELECT DISTINCT cid FROM msg_messages_hot WHERE content LIKE ? ESCAPE '\'`, pattern)
@@ -433,16 +458,47 @@ func (s *Service) canReadMedia(ctx context.Context, mediaID string, uid int64) b
 		return false
 	}
 	defer rows.Close()
+	found := false
+	var cids []int64
 	for rows.Next() {
 		var cid int64
 		if err := rows.Scan(&cid); err != nil {
 			continue
 		}
+		cids = append(cids, cid)
 		if m, err := s.deps.Conv.CheckMember(ctx, cid, uid); err == nil && m != nil {
-			return true
+			found = true
 		}
 	}
-	return false
+	if len(cids) > 0 {
+		s.backfillRefs(ctx, mediaID, cids)
+	}
+	return found
+}
+
+// backfillRefs writes the (media_id, cid) pairs discovered by the legacy
+// LIKE scan into sys_media_refs so subsequent ACL checks are index hits.
+// Errors are logged and ignored — the fallback stays correct either way.
+func (s *Service) backfillRefs(ctx context.Context, mediaID string, cids []int64) {
+	now := s.deps.Now().Unix()
+	for _, cid := range cids {
+		if _, err := s.deps.QueryDB.ExecContext(ctx,
+			`INSERT OR IGNORE INTO sys_media_refs (media_id, cid, created_at) VALUES (?, ?, ?)`,
+			mediaID, cid, now); err != nil {
+			s.deps.Logger.Warn("media ACL: ref backfill failed", "err", err.Error())
+			return
+		}
+	}
+}
+
+// countRefs reports how many conversation references exist for mediaID in
+// sys_media_refs (0 = no reference or the table is missing, i.e. legacy data
+// not yet backfilled).
+func countRefs(ctx context.Context, db *sql.DB, mediaID string) (int, error) {
+	var n int
+	err := db.QueryRowContext(ctx,
+		`SELECT count(*) FROM sys_media_refs WHERE media_id = ?`, mediaID).Scan(&n)
+	return n, err
 }
 
 // escapeLike escapes LIKE metacharacters with a backslash so the media_id is
@@ -546,9 +602,10 @@ func (s *Service) checkRate(ctx context.Context, uid int64) error {
 	day := s.deps.Now().UTC().Truncate(24 * time.Hour).Unix()
 	w, err := s.deps.Sys.RateLimitIncr(ctx, fmt.Sprintf("u:%d", uid), "media.upload", day)
 	if err != nil {
-		// Counter failure must not brick uploads; log and allow.
-		s.deps.Logger.Warn("media rate counter failed", "err", err.Error())
-		return nil
+		// B-12 fail-closed: a counter outage must not disable the upload
+		// gate (disk-fill DoS). 503-equivalent error; clients retry.
+		s.deps.Logger.Error("media rate counter failed; rejecting upload (fail-closed)", "err", err.Error())
+		return fmt.Errorf("rate limit unavailable; retry later")
 	}
 	if w != nil && w.Count > dailyUploadLimit {
 		return errors.New("rate limited")
@@ -630,14 +687,20 @@ func (s *Service) storeThumbFile(rel string, payload []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, path)
+	// B-13: same no-overwrite guarantee as storeFile (see above).
+	if err := os.Link(tmpName, path); err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // checkQuota enforces the per-user and global storage caps. incoming is the
 // size of the upload about to be stored. A nil Quota dep disables the check
-// (unit tests without a DB); a counter failure is logged and the upload
-// proceeds (a quota counter outage must not brick the media plane — the same
-// leniency as checkRate).
+// (unit tests without a DB). A counter failure is fail-closed (B-12): the
+// upload is rejected so a quota-store outage cannot open an unlimited
+// upload window.
 func (s *Service) checkQuota(ctx context.Context, uid int64, incoming int64) error {
 	q := s.deps.Quota
 	if q == nil {
@@ -654,8 +717,10 @@ func (s *Service) checkQuota(ctx context.Context, uid int64, incoming int64) err
 	if userCap > 0 {
 		used, err := q.UsageOf(ctx, uid)
 		if err != nil {
-			s.deps.Logger.Warn("quota usage query failed; allowing upload", "err", err.Error())
-			return nil
+			// B-12 fail-closed: quota accounting outage must not open an
+			// unbounded-upload window.
+			s.deps.Logger.Error("quota usage query failed; rejecting upload (fail-closed)", "err", err.Error())
+			return fmt.Errorf("quota check unavailable; retry later")
 		}
 		if used+incoming > userCap {
 			s.deps.Logger.Info("user media quota exceeded", "uid", uid, "used", used, "cap", userCap)
@@ -665,8 +730,9 @@ func (s *Service) checkQuota(ctx context.Context, uid int64, incoming int64) err
 	if globalCap > 0 {
 		used, err := q.TotalUsage(ctx)
 		if err != nil {
-			s.deps.Logger.Warn("quota total query failed; allowing upload", "err", err.Error())
-			return nil
+			// B-12 fail-closed (same rationale as the per-user gate).
+			s.deps.Logger.Error("quota total query failed; rejecting upload (fail-closed)", "err", err.Error())
+			return fmt.Errorf("quota check unavailable; retry later")
 		}
 		if used+incoming > globalCap {
 			s.deps.Logger.Info("global media quota exceeded", "used", used, "cap", globalCap)
@@ -704,10 +770,18 @@ func (s *Service) storeFile(sha string, body []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, path)
+	// B-13: link instead of rename. POSIX rename silently overwrites the
+	// destination, so two concurrent uploads of the same content could
+	// swap files mid-read. os.Link is atomic and fails with EEXIST when
+	// the (content-addressed) target already exists — the loser keeps its
+	// bytes intact and the deferred Remove cleans its temp file.
+	if err := os.Link(tmpName, path); err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+	}
+	return nil
 }
-
-// newMediaID = base64url(sha256[:16] ‖ 8 random bytes). The random tail makes
 // the DB key non-derivable from the object path (spec §4.3), and the result
 // is 32 chars of URL-safe alphabet.
 func newMediaID(shaHex string) (string, error) {

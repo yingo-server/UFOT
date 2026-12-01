@@ -6,8 +6,11 @@
 # server/internal/proto/kinds/kinds.go 一个文件。本脚本守住它的完整性：
 #
 #   1. 每个 Kind* 常量都必须注册了 DISPLAY 名称（register(KindX, "NAME")）；
+#      （例外：别名常量 —— 与另一常量同数值者 —— 允许不注册，B-17：
+#      别名注册会覆盖真名，KindName(401) 曾被污染成 "PRESENCE_SUBSCRIBE"。）
 #   2. 同一个数值不得被两个不同常量占用（号段冲突会让路由/能力表语义漂移）；
-#   3. v3 号段 15/16/17 必须存在且唯一（v3-bus-design §4.1 前置锁定）。
+#   3. 同一数值最多只允许一个 DISPLAY 名（同 value 双注册 = 别名覆盖回归）；
+#   4. v3 号段 15/16/17 必须存在且唯一（v3-bus-design §4.1 前置锁定）。
 #
 # 用法：sh scripts/kinds-registry.sh
 set -u

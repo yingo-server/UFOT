@@ -2,7 +2,6 @@ package handler
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/yingo-server/UFOT/server/internal/admin/middleware"
 	"github.com/yingo-server/UFOT/server/internal/admin/service"
@@ -88,8 +87,13 @@ func (a *API) handleMessageSearch(w http.ResponseWriter, r *http.Request) {
 		a.writeServiceError(w, r, err)
 		return
 	}
+	q, err := searchQuery(r)
+	if err != nil {
+		a.writeServiceError(w, r, err)
+		return
+	}
 	page, err := a.deps.Messages.Search(r.Context(), middleware.IdentityFrom(r.Context()), service.MessageQuery{
-		Query: strings.TrimSpace(r.URL.Query().Get("q")), ConvID: convID, Limit: limit, Offset: offset,
+		Query: q, ConvID: convID, Limit: limit, Offset: offset,
 	})
 	if err != nil {
 		a.writeServiceError(w, r, err)

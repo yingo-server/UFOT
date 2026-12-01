@@ -118,6 +118,20 @@ func (f *fakeSessions) GetSession(_ context.Context, sid string) (*service.Admin
 	return s, nil
 }
 
+// DeleteExpired satisfies the optional sweeper capability (B-10).
+func (f *fakeSessions) DeleteExpired(_ context.Context, now int64) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var n int64
+	for sid, s := range f.rows {
+		if s.ExpiresAt < now {
+			delete(f.rows, sid)
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (f *fakeSessions) DeleteSession(_ context.Context, sid string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

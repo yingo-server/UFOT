@@ -2,7 +2,6 @@ package handler
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/yingo-server/UFOT/server/internal/admin/middleware"
 	"github.com/yingo-server/UFOT/server/internal/admin/service"
@@ -24,7 +23,11 @@ func (a *API) handleUserList(w http.ResponseWriter, r *http.Request) {
 		a.writeServiceError(w, r, err)
 		return
 	}
-	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	q, err := searchQuery(r)
+	if err != nil {
+		a.writeServiceError(w, r, err)
+		return
+	}
 	page, err := a.deps.Users.List(r.Context(), middleware.IdentityFrom(r.Context()), service.UserFilter{
 		Query: q, Status: status, Limit: limit, Offset: offset,
 	})

@@ -47,6 +47,16 @@ type SessionRepository interface {
 	CreateSession(ctx context.Context, s *AdminSession) error
 	GetSession(ctx context.Context, sid string) (*AdminSession, error)
 	DeleteSession(ctx context.Context, sid string) error
+	// DeleteExpired removes sessions past their expiry. It is optional:
+	// an in-memory/test store may not implement it (B-10 GC is opportunistic).
+	SessionSweeper
+}
+
+// SessionSweeper is the expired-session GC port (B-10): without a sweeper,
+// expired sessions accumulate forever in adm_sessions (they were previously
+// only deleted lazily, when someone presented the dead token).
+type SessionSweeper interface {
+	DeleteExpired(ctx context.Context, now int64) (int64, error)
 }
 
 // AuthConfig controls admin login mechanics.
@@ -157,6 +167,12 @@ func (s *AuthService) Login(ctx context.Context, username, password, totpCode st
 		return nil, fmt.Errorf("auth: csrf: %w", err)
 	}
 	expires := s.cfg.Now().Add(s.cfg.SessionTTL).Unix()
+	// B-10: opportunistic sweep — every login also deletes expired sessions
+	// so adm_sessions cannot grow without bound. Failures are ignored: GC
+	// must never block a login (Resolve() still deletes lazily on use).
+	if sw, ok := s.sessions.(SessionSweeper); ok {
+		_, _ = sw.DeleteExpired(ctx, s.cfg.Now().Unix())
+	}
 	sess := &AdminSession{SID: tokenHash(token), AdminID: acc.ID, ExpiresAt: expires, CSRF: csrf}
 	if err := s.sessions.CreateSession(ctx, sess); err != nil {
 		return nil, fmt.Errorf("auth: create session: %w", err)

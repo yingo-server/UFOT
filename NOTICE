@@ -6,6 +6,12 @@ licensed under the Apache License, Version 2.0 (the "License"); you may not
 use this product except in compliance with the License. A copy of the License
 is included in the LICENSE file at the root of this distribution.
 
+This distribution contains modified versions of the following Apache-2.0
+licensed components; modifications are marked with "UFOT:" comments or noted
+in the repository history:
+- server/internal/proto/gen/chatpb/chatpb.go (hand-maintained wire-compatible
+  codec derived from protoc-gen-go output)
+
 --------------------------------------------------------------------------------
 THIRD-PARTY NOTICES
 --------------------------------------------------------------------------------

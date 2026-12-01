@@ -39,7 +39,7 @@ ExecReload=/bin/kill -HUP $MAINPID
 KillSignal=SIGTERM
 KillMode=mixed
 TimeoutStartSec=30
-TimeoutStopSec=30
+TimeoutStopSec=45
 
 # crash-only：故障即拉起，1s 后重试（架构设计律 4）
 Restart=always

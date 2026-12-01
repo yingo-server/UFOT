@@ -84,9 +84,9 @@ const (
 	defaultClockSkewSecond = 0
 )
 
-// Mailer delivers a magic link. The transport (SMTP / provider API) is NOT
-// wired in this batch: the interface exists so the assembly can inject one
-// later without touching the auth flow.
+// Mailer delivers a magic link. The assembly wires a webhook adapter via
+// authsvc.LoadProviders (deploy/providers.example.toml §[providers.mail]);
+// with no adapter configured the request fails closed (no send, no panic).
 type Mailer interface {
 	SendMagicLink(ctx context.Context, email, link string) error
 }

@@ -439,3 +439,9 @@ func (r *adminSessionRepo) GetSession(ctx context.Context, sid string) (*service
 func (r *adminSessionRepo) DeleteSession(ctx context.Context, sid string) error {
 	return r.db.DeleteSession(ctx, sid)
 }
+
+// DeleteExpired implements service.SessionSweeper (B-10: periodic GC of
+// expired admin sessions instead of lazy delete-on-use only).
+func (r *adminSessionRepo) DeleteExpired(ctx context.Context, now int64) (int64, error) {
+	return r.db.DeleteExpired(ctx, now)
+}

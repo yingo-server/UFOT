@@ -4,8 +4,9 @@
 // P3c：只构造 MailboxHub / DeliveryPlane 并挂到 assembly.v3。
 // P3d-1：新增 AttachV3Split，把 hub.Offer 适配成 pipe.V3Offer 注入 data 层
 //
-//	fanout 产出点。**旧直投路径仍是唯一投递路径**：这里只做双写旁路，
-//	不改连接写循环（P3d-2），不接 DeliveryPlane.Pump 到任何连接。
+//	fanout 产出点。本函数本身只做双写旁路，不改连接写循环；
+//	P3d-2 的真接线在 v3attach.go（AttachV3Deliver）：deliverLoop 把
+//	DeliveryPlane.Pump 接到认证连接，灰度 uid 的旧直投由 Router 抑制。
 //	flag-off 时 adapter 直接返回 (false, nil)，hub.Offer 本身也是 no-op。
 //
 // 孤立说明：cmd/ufot/v3.go 是 P3b 的孤立构造/测试单元，不是主干入口；
@@ -24,7 +25,8 @@ import (
 )
 
 // WireV3 是 v3 总线在 chatd 装配层的句柄集合。P3d-1 起 Hub 会收到 fanout
-// 的旁路双写，但 Plane 仍未接连接（P3d-2）；旧直投路径不受影响。
+// 的旁路双写；P3d-2（v3attach.go）已把 Plane 接到认证连接（deliverLoop），
+// 灰度 uid 的旧直投由 Router.V3DirectEnabled 抑制，避免双投递。
 type WireV3 struct {
 	Hub   *mailbox.MailboxHub
 	Plane *delivery.Plane

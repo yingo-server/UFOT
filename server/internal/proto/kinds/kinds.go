@@ -229,9 +229,22 @@ const (
 // kindNames 由 init 注册，避免本文件出现两份真源。
 var kindNames = map[Kind]string{}
 
-func register(k Kind, name string) {
+// registerBuiltin 记录某个 kind 的真名（首个注册者获胜）。别名常量
+// （数值相同的第二个常量，如 KindPresenceSubscribe==KindPresenceOnline）
+// 不再注册 —— 否则按 key 覆盖后 KindName(401) 会显示别名
+// "PRESENCE_SUBSCRIBE"，日志/门禁里再 grep 不到真实名 "PRESENCE_ONLINE"（B-17）。
+func registerBuiltin(k Kind, name string) {
+	if old, ok := kindNames[k]; ok {
+		if old != name {
+			panic("kinds: conflicting display names for kind " + itoa(uint64(k)) + ": " + old + " vs " + name)
+		}
+		return // 首个注册者（真名）保留；别名不再覆盖
+	}
 	kindNames[k] = name
 }
+
+// register 是历史入口：init 之外的调用点语义与 registerBuiltin 一致。
+func register(k Kind, name string) { registerBuiltin(k, name) }
 
 func init() {
 	register(KindHello, "HELLO")
@@ -296,8 +309,10 @@ func init() {
 	// carry the authoritative semantics.
 	register(KindPresenceOnline, "PRESENCE_ONLINE")
 	register(KindPresenceOffline, "PRESENCE_OFFLINE")
-	register(KindPresenceSubscribe, "PRESENCE_SUBSCRIBE")     // == PRESENCE_ONLINE (401)
-	register(KindPresenceUnsubscribe, "PRESENCE_UNSUBSCRIBE") // == PRESENCE_OFFLINE (402)
+	// B-17: KindPresenceSubscribe(401) == KindPresenceOnline、
+	// KindPresenceUnsubscribe(402) == KindPresenceOffline 只是 Go 标识符
+	// 层面的别名，不再注册显示名 —— KindName(401) 必须返回真实名
+	// PRESENCE_ONLINE / PRESENCE_OFFLINE，日志与门禁口径一致。
 
 	register(KindProfileUpdate, "PROFILE_UPDATE")
 	register(KindBlock, "BLOCK")

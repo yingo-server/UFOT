@@ -72,29 +72,45 @@ func (a *assembly) run(ctx context.Context) error {
 	}
 }
 
-// shutdown implements the cross-layer SIGTERM order:
+// shutdown implements the cross-layer SIGTERM order (B-05/B-06 revised):
 //
-//	usergw.Drain (stop accept, ERROR{SHUTDOWN}, flush forwarder, BYE)
-//	→ pipe.Drain (final group commit; acks flushed)
-//	→ pipeline.Drain (bridge peers/egress)
+//	1. stop the admin ingress planes first (adminREST.Drain + admin.Drain) —
+// 	   an in-flight admin ban/broadcast must not be hard-cut AFTER the user
+// 	   and data layers already drained (audit half-records);
+//	2. usergw.Drain (stop accept, ERROR{SHUTDOWN}, flush forwarder, BYE)
+//	3. pipe.Drain (final group commit; acks flushed)
+//	4. pipeline.Drain (bridge peers/egress)
+//	5. bridge.Close (last)
 //
-// The caller cancels the root ctx afterwards so every Run() returns.
+// The drain deadline comes from a FRESH Background-derived ctx (B-06): the
+// caller cancels the run ctx BEFORE calling shutdown, so every Run() loop
+// has already exited — Drain no longer races pipe.Run/writeCh on the same
+// channel. Decoupling from runCtx is the point here, not a bug (罪 1.7's
+// concern is addressed by the caller's cancel-first ordering).
 func (a *assembly) shutdown() {
 	timeout := time.Duration(a.cfg.ShutdownTimeout) * time.Second
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	// Derive the drain deadline from the run context so a canceled parent
-	// (SIGTERM) propagates — a fresh Background ctx is decoupled from the
-	// process lifetime and can leave half-written transactions (罪 1.7).
-	base := a.runCtx
-	if base == nil {
-		base = context.Background()
-	}
-	ctx, cancel := context.WithTimeout(base, timeout)
+	// B-06: independent drain deadline. The run ctx was canceled by the
+	// caller (quit / run error path) so all Run()s are exiting already.
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	a.lg.Info("draining", "timeout_s", int(timeout/time.Second))
 
+	// 1. admin planes first (B-05): Drain stops accepting and waits for
+	// in-flight admin requests, instead of Close's immediate connection
+	// reset after everything else already drained.
+	if a.adminREST != nil {
+		if err := a.adminREST.Drain(ctx); err != nil {
+			a.lg.Warn("adminREST drain", "err", err.Error())
+		}
+	}
+	if a.admin != nil {
+		if err := a.admin.Drain(ctx); err != nil {
+			a.lg.Warn("admin drain", "err", err.Error())
+		}
+	}
 	if a.user != nil {
 		if err := a.user.Drain(ctx); err != nil {
 			a.lg.Warn("usergw drain", "err", err.Error())
@@ -108,12 +124,6 @@ func (a *assembly) shutdown() {
 	}
 	if a.pipeline != nil {
 		a.pipeline.Drain(ctx)
-	}
-	if a.adminREST != nil {
-		_ = a.adminREST.Close()
-	}
-	if a.admin != nil {
-		_ = a.admin.Close()
 	}
 	if a.bridge != nil {
 		_ = a.bridge.Close()

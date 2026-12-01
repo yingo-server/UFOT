@@ -132,8 +132,13 @@ func (a *adminPlane) Addr() string {
 	return a.addr
 }
 
-// Close stops the listener immediately (drain path).
+// Close stops the listener immediately (legacy/error path).
 func (a *adminPlane) Close() error { return a.srv.Close() }
+
+// Drain stops accepting and waits for in-flight admin requests up to the
+// ctx deadline (B-05: graceful shutdown must not hard-cut in-flight admin
+// ban/broadcast/archive requests with a connection reset).
+func (a *adminPlane) Drain(ctx context.Context) error { return a.srv.Shutdown(ctx) }
 
 func isLoopbackHost(host string) bool {
 	if host == "localhost" {

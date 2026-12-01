@@ -111,8 +111,12 @@ func run() int {
 	var once sync.Once
 	quit := func() {
 		once.Do(func() {
-			a.shutdown()
+			// B-06: cancel the run ctx FIRST so every Run() loop (pipe/
+			// flusher/pipeline) has exited before the drain starts — the
+			// drain deadline is an independent Background timeout, so a
+			// canceled parent cannot cut the drain short either.
 			cancel()
+			a.shutdown()
 		})
 	}
 	watch := signalset.NewSet()
