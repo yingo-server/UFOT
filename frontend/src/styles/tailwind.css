@@ -22,8 +22,9 @@
     min-height: 100dvh;
     background: var(--bg, #fafafa);
     color: var(--ink, #212121);
-    font-family: Roboto, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-    line-height: 1.45;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC',
+      'PingFang SC', 'Microsoft YaHei', sans-serif;
+    line-height: 1.5;
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
   }
@@ -39,9 +40,9 @@
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
-  /* 焦点可见：延续 MD1 主色描边。 */
+  /* 焦点可见：延续主色柔和描边。 */
   :focus-visible {
-    outline: 2px solid var(--blue, #1d4ed8);
+    outline: 2px solid var(--primary, #3b6ef6);
     outline-offset: 2px;
   }
 }
