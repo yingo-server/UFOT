@@ -54,7 +54,7 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 		a.writeServiceError(w, r, err)
 		return
 	}
-	fp := middleware.Fingerprint(r, a.cfg.TrustProxy)
+	fp := middleware.Fingerprint(r, a.cfg.TrustProxy, a.cfg.TrustedProxyCIDRs...)
 	subject := "admin:" + sanitizeSubject(req.Username)
 	status := a.deps.LoginLimiter.Check(req.Username, fp)
 	if status.Locked {

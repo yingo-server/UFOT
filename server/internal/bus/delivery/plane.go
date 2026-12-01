@@ -19,6 +19,7 @@ package delivery
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -285,14 +286,53 @@ func (p *Plane) Pump(ctx context.Context, c *Conn) PumpResult {
 	}
 }
 
+// ErrAckOutOfRange 表示客户端上报的 ACK 游标超出服务端权威上界
+// （伪造游标 / 游标错乱）。该 ACK 被整条丢弃（fail-closed）：不推进
+// 内存 cursor、不归还 credit、不触发 AckFn 持久化。
+var ErrAckOutOfRange = errors.New("delivery: ack cursor out of range")
+
+// ackHeadTimeout 是读取 mailbox head（上界）时的超时上限——
+// ACK 路径不能因 DB 卡住而无限期挂住调用方。
+const ackHeadTimeout = 2 * time.Second
+
 // OnAck 处理一批累积 ACK（kind 15，§3.2/§4.2）：cursor 单调推进（后退幂等忽略），
 // credit += n 并解除 PAUSED（如有余量）；cursor 前进时调用 AckFn（持久化在组装层）。
+//
+// 安全：客户端上报的 cursor 是不可信输入。若不钳制，一次伪造的
+// "cursor=1e9" ACK 会把内存 cursor 与持久化游标直接推过 head，
+// 未投递条目被永久跳过（消息静默丢失）。因此这里以服务端 reader.Head(uid)
+// 为上界钳制：cursor > 上界 → 整条 ACK 丢弃并返回 ErrAckOutOfRange。
 func (p *Plane) OnAck(ctx context.Context, c *Conn, cursor int64, n int) error {
 	if cursor < 0 {
 		cursor = 0
 	}
 	if n < 0 {
 		n = 0
+	}
+	c.mu.Lock()
+	cur := c.cursor
+	c.mu.Unlock()
+	// 幂等 ACK（cursor <= 已确认游标）不推进任何持久化状态，无需查 head。
+	if cursor > cur {
+		// 上界钳制（fail-closed）：head 读取失败同样丢弃 ACK（宁可少收 ACK，
+		// 也不能让未验证的游标推进持久化状态）。
+		hctx, cancel := context.WithTimeout(ctx, ackHeadTimeout)
+		defer cancel()
+		head, err := p.reader.Head(hctx, c.uid)
+		if err != nil {
+			return fmt.Errorf("delivery: ack head uid=%d: %w", c.uid, err)
+		}
+		// bound = max(head, c.cursor)：压缩回收（Compact 删已 ack 条目）后
+		// head 可能回退到 c.cursor 之下，此时以已确认游标为上界，
+		// 避免把"压缩后的合法 ACK"误判为越界。
+		bound := head
+		if cur > bound {
+			bound = cur
+		}
+		if cursor > bound {
+			return fmt.Errorf("%w: cursor=%d > bound=%d (head=%d uid=%d)",
+				ErrAckOutOfRange, cursor, bound, head, c.uid)
+		}
 	}
 	c.mu.Lock()
 	if cursor > c.cursor {

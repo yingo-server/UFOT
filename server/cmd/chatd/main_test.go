@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,7 +107,7 @@ func startAssembly(t *testing.T) (*assembly, context.CancelFunc) {
 	done := make(chan error, 1)
 	go func() { done <- a.run(ctx) }()
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testTimeout())
 	for time.Now().Before(deadline) {
 		if addr := a.user.Addr(); addr != "" && !strings.HasSuffix(addr, ":0") {
 			break
@@ -123,7 +122,7 @@ func startAssembly(t *testing.T) (*assembly, context.CancelFunc) {
 		cancel()
 		select {
 		case <-done:
-		case <-time.After(10 * time.Second):
+		case <-time.After(testTimeout()):
 			t.Errorf("assembly did not stop")
 		}
 		a.close()
@@ -165,7 +164,7 @@ func signedAccessToken(t *testing.T, cfgPath string) string {
 	if err != nil {
 		t.Fatalf("parse signing key: %v", err)
 	}
-	signer := newTestSigner(priv)
+	signer := newTestSigner(t, priv)
 	return signer
 }
 
@@ -186,7 +185,7 @@ func TestWebSocketMsgSendAck(t *testing.T) {
 
 	hdr := http.Header{}
 	hdr.Set("Cookie", "access_token="+token)
-	dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second}
+	dialer := websocket.Dialer{HandshakeTimeout: testTimeout()}
 	conn, resp, err := dialer.Dial("ws://"+a.user.Addr()+"/ws", hdr)
 	if err != nil {
 		status := 0
@@ -224,7 +223,7 @@ func TestWebSocketMsgSendAck(t *testing.T) {
 
 	// One deadline for the whole wait: gorilla treats any read error as fatal,
 	// so a per-iteration timeout would poison the connection.
-	_ = conn.SetReadDeadline(time.Now().Add(8 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(testTimeout()))
 	var ack wire.MsgAck
 	var seen []string
 	for {
@@ -345,11 +344,14 @@ func TestGracefulShutdown(t *testing.T) {
 
 // newTestSigner mints an access token with the production signer, so the test
 // exercises the exact claims/code path a real login uses.
-func newTestSigner(priv ed25519.PrivateKey) string {
+func newTestSigner(t *testing.T, priv ed25519.PrivateKey) string {
+	t.Helper()
 	signer := authn.NewSigner(priv)
 	tok, err := signer.SignAccess(testUID, "dev-smoke", 15*time.Minute)
 	if err != nil {
-		panic("sign test access token: " + err.Error())
+		// t.Fatal 而不是 panic：失败必须归属到当前测试，且不会打断
+		// 其它测试的运行（panic 会带崩整个测试二进制）。
+		t.Fatalf("sign test access token: %v", err)
 	}
 	return tok
 }
@@ -377,9 +379,6 @@ func postJSON(t *testing.T, url, body string, out any) (int, string) {
 	}
 	return resp.StatusCode, string(raw)
 }
-
-// ensure httptest stays referenced for future HTTP-level cases.
-var _ = httptest.NewRequest
 
 func TestReloadAndStatusDump(t *testing.T) {
 	a, _ := startAssembly(t)
@@ -430,7 +429,7 @@ func TestReloadAndStatusDump(t *testing.T) {
 // own goroutine, so reading Addr() too early yields ":0").
 func waitAddr(t *testing.T, addr func() string) string {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testTimeout())
 	for time.Now().Before(deadline) {
 		a := addr()
 		if a != "" && !strings.HasSuffix(a, ":0") {
@@ -572,7 +571,7 @@ func dialToken(t *testing.T, addr, token string) *websocket.Conn {
 	t.Helper()
 	hdr := http.Header{}
 	hdr.Set("Cookie", "access_token="+token)
-	dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second}
+	dialer := websocket.Dialer{HandshakeTimeout: testTimeout()}
 	conn, resp, err := dialer.Dial("ws://"+addr+"/ws", hdr)
 	if err != nil {
 		status := 0
@@ -647,7 +646,7 @@ func TestE2EConvCreateThenPeerMsgNew(t *testing.T) {
 		t.Fatalf("write CONV_CREATE: %v", err)
 	}
 
-	resEnv, seenA := readKind(t, ca, kinds.KindConvDataResult, 8*time.Second)
+	resEnv, seenA := readKind(t, ca, kinds.KindConvDataResult, testTimeout())
 	var res wire.DataResult
 	if err := json.Unmarshal(resEnv.Payload, &res); err != nil {
 		t.Fatalf("931 payload is not wire.DataResult: %v (%q)", err, resEnv.Payload)
@@ -672,7 +671,7 @@ func TestE2EConvCreateThenPeerMsgNew(t *testing.T) {
 	if err := ca.WriteMessage(websocket.BinaryMessage, createRaw); err != nil {
 		t.Fatalf("write duplicate CONV_CREATE: %v", err)
 	}
-	dupEnv, _ := readKind(t, ca, kinds.KindConvDataResult, 8*time.Second)
+	dupEnv, _ := readKind(t, ca, kinds.KindConvDataResult, testTimeout())
 	var dupRes wire.DataResult
 	if err := json.Unmarshal(dupEnv.Payload, &dupRes); err != nil || !dupRes.Ok {
 		t.Fatalf("duplicate CONV_CREATE failed: %v %q", err, dupEnv.Payload)
@@ -702,7 +701,7 @@ func TestE2EConvCreateThenPeerMsgNew(t *testing.T) {
 		t.Fatalf("write MSG_SEND: %v", err)
 	}
 	// Wait for A's ack first: MSG_NEW is emitted only after the group commit.
-	ackEnv, seenAck := readKind(t, ca, kinds.KindMsgAck, 8*time.Second)
+	ackEnv, seenAck := readKind(t, ca, kinds.KindMsgAck, testTimeout())
 	var ack wire.MsgAck
 	if err := json.Unmarshal(ackEnv.Payload, &ack); err != nil {
 		t.Fatalf("MSG_ACK payload: %v (%q)", err, ackEnv.Payload)
@@ -712,7 +711,7 @@ func TestE2EConvCreateThenPeerMsgNew(t *testing.T) {
 	}
 
 	// --- B: must receive MSG_NEW (202 CONV_PAYLOAD may precede it) ---
-	newEnv, seenB := readKind(t, cb, kinds.KindMsgNew, 8*time.Second)
+	newEnv, seenB := readKind(t, cb, kinds.KindMsgNew, testTimeout())
 	var got struct {
 		MsgID    uint64 `json:"msg_id"`
 		Seq      uint64 `json:"seq"`

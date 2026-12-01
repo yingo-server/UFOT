@@ -12,6 +12,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yingo-server/UFOT/server/internal/pkg/featureflags"
@@ -80,12 +81,53 @@ func New(sess Session, lim *limit.Limiter, pol *policy.Policy, fwd *bridge.Forwa
 	// 被限流丢弃的帧此前完全不可见（静默丢帧表现为"客户端发了没回包"，
 	// 生产排查耗时数小时）。任何 Drop/Throttle 都必须留痕；OnDrop 仍可被
 	// 装配层覆盖为计数器/指标。
+	//
+	// 日志采样（罪 7.18）：限流风暴下逐帧 WARN 是日志风暴（journald 配额
+	// 200MB 会被淹没）。同类 (kind, verdict) 前三条全记，之后指数退避采样
+	// （每翻倍再记一条），风暴结束后计数衰减复位——无计数器依赖，纯函数。
 	if logger != nil {
+		var dropMu sync.Mutex
+		dropCounts := map[string]int{}
 		r.OnDrop = func(kind uint32, v limit.Verdict) {
-			logger.Warn("router: frame dropped by limiter", "kind", kinds.KindName(kind), "verdict", v.String())
+			key := kinds.KindName(kind) + "/" + v.String()
+			dropMu.Lock()
+			n := dropCounts[key] + 1
+			dropCounts[key] = n
+			dropMu.Unlock()
+			// n=1,2,3 全记；4..7 记第 4；8..15 记第 8；……衰减由
+			// idle 衰减循环负责（idle 衰减），保证长期速率受限。
+			if !sampleLog(n) {
+				return
+			}
+			logger.Warn("router: frame dropped by limiter (sampled)", "kind", kinds.KindName(kind), "verdict", v.String(), "count", n)
 		}
+		// 每 30s 把所有计数折半，风暴结束后恢复全量记录。
+		go func() {
+			t := time.NewTicker(30 * time.Second)
+			defer t.Stop()
+			for range t.C {
+				dropMu.Lock()
+				for k, n := range dropCounts {
+					if n /= 2; n <= 0 {
+						delete(dropCounts, k)
+					} else {
+						dropCounts[k] = n
+					}
+				}
+				dropMu.Unlock()
+			}
+		}()
 	}
 	return r
+}
+
+// sampleLog 报告第 n 次同型事件是否应记录：前 3 次全记，之后 2^k 次记一次
+// （4, 8, 16, ...）。n==0 不会出现（调用方先 +1）。
+func sampleLog(n int) bool {
+	if n <= 3 {
+		return true
+	}
+	return n&(n-1) == 0 // 2 的幂：4,8,16…
 }
 
 // UpEvent 是 router 的上行事件视图（acceptor 的 ws.FrameEvent 适配而来，
@@ -132,8 +174,11 @@ func (r *Router) HandleUpstream(ev *UpEvent) {
 	}
 	env := ev.Env
 	kind := env.Kind
+	// 服务端按 kind 白名单判定是否用高优桶（security-spec §1.2.2 MSG_PRIORITY 行）。
+	// 客户端置位的 PriorityFlag 一律忽略：限流桶选择属服务端信任边界，
+	// 上行帧 kind 全部按其真实 kind 查桶，杜绝客户端自选宽松/独立桶。
 	bucketKind := kind
-	if env.Flags&limit.PriorityFlag != 0 {
+	if env.Flags&limit.PriorityFlag != 0 && limit.IsServerPriorityKind(kind) {
 		bucketKind = limit.KindPriority
 	}
 	verdict := r.lim.Allow(ev.Conn.ID(), ev.Conn.UserID(), bucketKind, len(env.Payload))

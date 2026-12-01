@@ -18,18 +18,20 @@ import (
 )
 
 // isProduction reports whether the deployment must NOT auto-generate secrets.
-// Production is defined as APP_ENV != "dev" AND an HTTPS public origin: a
-// localhost dev run (APP_ENV=dev) or a plain http origin stays in the lenient
-// first-boot convenience mode. In production a missing key file is a startup
-// error (exit 1), never a silent auto-generation.
+// 生产判定为显式 env 判定（fail-closed）：
+//
+//	APP_ENV ∈ {prod, production} → 生产
+//	APP_ENV == "dev"             → 开发（宽松首启模式）
+//	其他值 / 未设置               → 生产（未声明环境按最严处理）
+//
+// 旧实现把 "未设置 + https origin" 当生产、"未设置 + 非 https" 当开发，
+// 允许一次配置疏漏就静默生成密钥；新判定下环境必须显式声明。
 func isProduction(cfg *config) bool {
-	if cfg == nil {
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	if env == "dev" {
 		return false
 	}
-	if strings.TrimSpace(os.Getenv("APP_ENV")) == "dev" {
-		return false
-	}
-	return strings.HasPrefix(strings.TrimSpace(cfg.PublicOrigin), "https://")
+	return env == "prod" || env == "production"
 }
 
 // loadOrCreateSigningKey reads an Ed25519 PKCS#8 PEM private key. When the file

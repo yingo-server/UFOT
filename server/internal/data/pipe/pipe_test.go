@@ -146,6 +146,21 @@ func decodeAck(t *testing.T, e *env) wire.MsgAck {
 	return a
 }
 
+// waitStableBatches 轮询等待"提交数在 window 内保持不变"的稳定窗口。
+// 负向断言（不得出现第二次提交 / 不得触达存储）用稳定窗口代替固定 sleep：
+// 一旦出现新提交立即失败，而不是睡醒后再看。
+func waitStableBatches(t *testing.T, msgs *pipefakes.FakeMsgStore, window time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(window)
+	base := msgs.BatchCount()
+	for time.Now().Before(deadline) {
+		if got := msgs.BatchCount(); got != base {
+			t.Fatalf("unexpected extra commit during stability window: batches %d -> %d", base, got)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
 // full chain: kind 101 frame → gates → seqalloc → flusher → ack on outbound.
 func TestFullChainMsgSendAck(t *testing.T) {
 	p, msgs, convs, _ := newTestPipe(t)
@@ -189,12 +204,13 @@ func TestDedupReplay(t *testing.T) {
 	if second.Seq != first.Seq || second.MsgID != first.MsgID {
 		t.Fatalf("replay ack differs: first=%+v second=%+v", first, second)
 	}
-	time.Sleep(30 * time.Millisecond)
+	// 负向断言：重放不得产生第二次提交——用稳定窗口轮询代替固定 sleep。
+	waitStableBatches(t, msgs, 50*time.Millisecond)
 	if len(msgs.Snapshot()) != 1 {
 		t.Fatalf("dedup re-enqueued: %d rows", len(msgs.Snapshot()))
 	}
-	if msgs.Batches != 1 {
-		t.Fatalf("expected one commit, got %d", msgs.Batches)
+	if got := msgs.BatchCount(); got != 1 {
+		t.Fatalf("expected one commit, got %d", got)
 	}
 }
 
@@ -212,7 +228,8 @@ func TestUnauthorized403(t *testing.T) {
 	if err := wire.Unmarshal(e.Payload, &er); err != nil || er.Code != 403 {
 		t.Fatalf("want 403, got kind=%d payload=%s err=%v", e.Kind, e.Payload, err)
 	}
-	time.Sleep(20 * time.Millisecond)
+	// 负向断言：越权消息不得触达存储——稳定窗口轮询代替固定 sleep。
+	waitStableBatches(t, msgs, 50*time.Millisecond)
 	if len(msgs.Snapshot()) != 0 {
 		t.Fatal("unauthorized message reached the store")
 	}
@@ -264,8 +281,8 @@ func TestFlusherBatchAndDrain(t *testing.T) {
 	if len(msgs.Snapshot()) != 10 {
 		t.Fatalf("drain lost messages: %d/10", len(msgs.Snapshot()))
 	}
-	if msgs.Batches != 1 {
-		t.Fatalf("expected single group commit, got %d", msgs.Batches)
+	if got := msgs.BatchCount(); got != 1 {
+		t.Fatalf("expected single group commit, got %d", got)
 	}
 }
 

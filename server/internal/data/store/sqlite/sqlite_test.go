@@ -6,11 +6,39 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yingo-server/UFOT/server/internal/data/store"
 )
+
+// isBusyErr 判断错误是否为 SQLite 的瞬时写锁竞争（database is locked）。
+// 全量并行跑测试时（make test 现在默认 -p 4），包间 CPU 争用可能让
+// busy_timeout(5s) 用尽 —— 那是环境噪声，不是被测逻辑的失败。
+func isBusyErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	return strings.Contains(s, "database is locked") ||
+		strings.Contains(s, "database table is locked") ||
+		strings.Contains(s, "SQLITE_BUSY")
+}
+
+// retryBusy 对"锁忙"做有界重试，其它错误立即返回（不放宽任何断言）。
+func retryBusy(t *testing.T, fn func() error) error {
+	t.Helper()
+	var err error
+	for attempt := 0; attempt < 20; attempt++ {
+		if err = fn(); err == nil || !isBusyErr(err) {
+			return err
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	return err
+}
 
 // testDB opens a fresh migrated database in t.TempDir().
 func testDB(t *testing.T) *DB {
@@ -133,7 +161,12 @@ func TestAllocateSeqConcurrent(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := 0; i < per; i++ {
-				start, err := db.AllocateSeq(ctx, cid, 1)
+				var start int64
+				err := retryBusy(t, func() error {
+					s, e := db.AllocateSeq(ctx, cid, 1)
+					start = s
+					return e
+				})
 				if err != nil {
 					errCh <- err
 					return

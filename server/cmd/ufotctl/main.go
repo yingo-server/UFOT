@@ -5,6 +5,9 @@ import (
 	"errors"
 	"os"
 	"strings"
+
+	// register the postgres driver for audit-verify's cold-store access
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 func main() {
@@ -42,6 +45,8 @@ func run(args []string, e *environment) int {
 		err = cmdBackup(ctx, e, g, sub)
 	case "archive":
 		err = cmdArchive(ctx, e, g, sub)
+	case "audit-verify":
+		err = cmdAuditVerify(ctx, e, g, sub)
 	case "migrate":
 		err = cmdMigrate(ctx, e, g, sub)
 	case "flags":
@@ -87,6 +92,9 @@ const usageText = `ufotctl — UFOT system-level operations CLI (local systemd/s
             备份热库；--dry-run 只校验环境不写文件
   archive   --dry-run | --run
             经管理 API 触发归档（未登录时提示 adminctl archive）
+  audit-verify [--dsn DSN] [--from ID] [--limit N]
+            校验冷库审计链（prev_hash→record_hash 重算）；cron 定期跑，
+            链断裂退出码非 0
   migrate   thumbs [--dry-run] [--batch N] [--hot-db PATH] [--media-dir DIR]
             一次性把旧 thumb_data 内联缩略图迁移到 media_dir/thumbs/ 文件并清空该列
   flags     list | set KEY=VALUE

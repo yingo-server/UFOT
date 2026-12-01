@@ -113,7 +113,9 @@ func TestConnLifecycleHooks(t *testing.T) {
 		t.Fatalf("reply kind = %d, want PONG", env.Kind)
 	}
 	var pong chatpb.Pong
-	_ = pong.Unmarshal(env.Payload)
+	if err := pong.Unmarshal(env.Payload); err != nil {
+		t.Fatalf("pong decode: %v", err)
+	}
 	if pong.ClientMs != 4242 {
 		t.Fatalf("pong = %+v, want ClientMs 4242", pong)
 	}

@@ -9,8 +9,8 @@
 package mailbox
 
 import (
-	"context"
 	"container/list"
+	"context"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"

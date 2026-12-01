@@ -21,9 +21,12 @@ func init() {
 }
 
 // ClientIP extracts the caller address. X-Forwarded-For is honoured only when
-// the deployment explicitly enables TrustProxy (Caddy is the expected proxy).
-func ClientIP(r *http.Request, trustProxy bool) string {
-	if trustProxy {
+// BOTH conditions hold: the deployment explicitly enables TrustProxy AND the
+// direct peer (RemoteAddr) is inside a trusted proxy CIDR (default loopback).
+// A client that forges XFF from outside the trusted range gets its header
+// ignored — the raw peer address is used for lockout/ratelimit fingerprinting.
+func ClientIP(r *http.Request, trustProxy bool, trustedCIDRs ...*net.IPNet) string {
+	if trustProxy && ipInAny(r.RemoteAddr, trustedCIDRs) {
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 			first := strings.TrimSpace(strings.Split(xff, ",")[0])
 			if first != "" {
@@ -41,11 +44,33 @@ func ClientIP(r *http.Request, trustProxy bool) string {
 	return host
 }
 
+// ipInAny reports whether host:port's IP falls inside one of the CIDRs.
+// A nil/empty CIDR list denies proxy trust (fail-closed).
+func ipInAny(hostPort string, cidrs []*net.IPNet) bool {
+	if len(cidrs) == 0 {
+		return false
+	}
+	host, _, err := net.SplitHostPort(hostPort)
+	if err != nil {
+		host = hostPort
+	}
+	ip := net.ParseIP(strings.TrimSpace(host))
+	if ip == nil {
+		return false
+	}
+	for _, c := range cidrs {
+		if c != nil && c.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 // Fingerprint derives a stable, non-reversible source identity from
 // IP + normalized User-Agent. It is used as the second lockout dimension
 // (A-1: 账号+来源指纹双计数). Raw IPs are never stored in limiter maps.
-func Fingerprint(r *http.Request, trustProxy bool) string {
-	ip := ClientIP(r, trustProxy)
+func Fingerprint(r *http.Request, trustProxy bool, trustedCIDRs ...*net.IPNet) string {
+	ip := ClientIP(r, trustProxy, trustedCIDRs...)
 	ua := normalizeUA(r.UserAgent())
 	mac := hmac.New(sha256.New, fingerprintKey[:])
 	mac.Write([]byte(ip))

@@ -75,7 +75,7 @@ func createDirect(t *testing.T, ca *websocket.Conn, alice, bob guestSession) int
 	if err := ca.WriteMessage(websocket.BinaryMessage, raw); err != nil {
 		t.Fatalf("write CONV_CREATE: %v", err)
 	}
-	resEnv, _ := readKind(t, ca, kinds.KindConvDataResult, 8*time.Second)
+	resEnv, _ := readKind(t, ca, kinds.KindConvDataResult, testTimeout())
 	var res wire.DataResult
 	if err := json.Unmarshal(resEnv.Payload, &res); err != nil || !res.Ok {
 		t.Fatalf("CONV_CREATE failed: %v %q", err, resEnv.Payload)
@@ -104,7 +104,7 @@ func sendMsg(t *testing.T, ca *websocket.Conn, cid int64, sender *guestSession, 
 	}
 	// The sender receives its own MSG_NEW fan-out (flusher skips the sender —
 	// actually the flusher DOES skip the sender; wait for the ack instead).
-	ackEnv, _ := readKind(t, ca, kinds.KindMsgAck, 8*time.Second)
+	ackEnv, _ := readKind(t, ca, kinds.KindMsgAck, testTimeout())
 	var ack wire.MsgAck
 	if err := json.Unmarshal(ackEnv.Payload, &ack); err != nil || ack.MsgID == 0 {
 		t.Fatalf("ack: %v %q", err, ackEnv.Payload)
@@ -124,7 +124,7 @@ func TestE2EReceiptReadForwarded(t *testing.T) {
 	writeJSONEnv(t, cb, 10, uint32(kinds.KindMsgRead), cid, map[string]any{
 		"msg_id": msgID, "user_id": 999999, "at": time.Now().UnixMilli(), // forged uid must be overwritten
 	})
-	env, _ := readKind(t, ca, kinds.KindMsgRead, 8*time.Second)
+	env, _ := readKind(t, ca, kinds.KindMsgRead, testTimeout())
 	var got wire.ReceiptPayload
 	if err := json.Unmarshal(env.Payload, &got); err != nil {
 		t.Fatalf("receipt payload: %v %q", err, env.Payload)
@@ -161,7 +161,7 @@ func TestE2ETypingForwarded(t *testing.T) {
 
 	writeJSONEnv(t, ca, 10, uint32(kinds.KindTyping), cid, map[string]any{"typing": true})
 
-	env, _ := readKind(t, cb, kinds.KindTyping, 8*time.Second)
+	env, _ := readKind(t, cb, kinds.KindTyping, testTimeout())
 	var sig wire.TypingSignal
 	if err := json.Unmarshal(env.Payload, &sig); err != nil {
 		t.Fatalf("typing payload: %v %q", err, env.Payload)
@@ -206,7 +206,7 @@ func TestE2EPresenceOnlineOfflineFanout(t *testing.T) {
 
 	// A connects → B receives 401 PRESENCE_SUBSCRIBE with user_id = A.
 	ca := dialToken(t, a.user.Addr(), alice.AccessToken)
-	env, _ := readKind(t, cb, kinds.KindPresenceOnline, 8*time.Second)
+	env, _ := readKind(t, cb, kinds.KindPresenceOnline, testTimeout())
 	var sig wire.PresenceSignal
 	if err := json.Unmarshal(env.Payload, &sig); err != nil {
 		t.Fatalf("401 payload: %v %q", err, env.Payload)
@@ -220,7 +220,7 @@ func TestE2EPresenceOnlineOfflineFanout(t *testing.T) {
 
 	// A disconnects → B receives 402 with online=false.
 	ca.Close()
-	env2, _ := readKind(t, cb, kinds.KindPresenceOffline, 8*time.Second)
+	env2, _ := readKind(t, cb, kinds.KindPresenceOffline, testTimeout())
 	var off wire.PresenceSignal
 	if err := json.Unmarshal(env2.Payload, &off); err != nil {
 		t.Fatalf("402 payload: %v %q", err, env2.Payload)
@@ -250,7 +250,7 @@ func TestE2EMemberAddFires212(t *testing.T) {
 	if err := ca.WriteMessage(websocket.BinaryMessage, graw); err != nil {
 		t.Fatalf("write CONV_CREATE: %v", err)
 	}
-	resEnv, _ := readKind(t, ca, kinds.KindConvDataResult, 8*time.Second)
+	resEnv, _ := readKind(t, ca, kinds.KindConvDataResult, testTimeout())
 	var res wire.DataResult
 	if err := json.Unmarshal(resEnv.Payload, &res); err != nil || !res.Ok {
 		t.Fatalf("group create failed: %q", resEnv.Payload)
@@ -265,7 +265,7 @@ func TestE2EMemberAddFires212(t *testing.T) {
 	writeJSONEnv(t, ca, 20, uint32(kinds.KindMemberAdd), cid, map[string]any{
 		"userIds": []uint64{uint64(bob.UserID)},
 	})
-	env, _ := readKind(t, cb, kinds.KindMemberUpdate, 8*time.Second)
+	env, _ := readKind(t, cb, kinds.KindMemberUpdate, testTimeout())
 	var upd wire.MemberUpdate
 	if err := json.Unmarshal(env.Payload, &upd); err != nil {
 		t.Fatalf("212 payload: %v %q", err, env.Payload)
@@ -291,7 +291,7 @@ func TestE2ERecallPersistAndBroadcast(t *testing.T) {
 
 	// A recalls (108 MSG_RECALL) → B receives 108 with msg_id.
 	writeJSONEnv(t, ca, 30, uint32(kinds.KindMsgRecall), cid, map[string]any{"msg_id": msgID})
-	env, _ := readKind(t, cb, kinds.KindMsgRecall, 8*time.Second)
+	env, _ := readKind(t, cb, kinds.KindMsgRecall, testTimeout())
 	var mut wire.MsgMutation
 	if err := json.Unmarshal(env.Payload, &mut); err != nil {
 		t.Fatalf("108 payload: %v %q", err, env.Payload)
@@ -303,7 +303,7 @@ func TestE2ERecallPersistAndBroadcast(t *testing.T) {
 	// Persisted: reading history through the real stack must show recalled=1.
 	// Read directly from the hot store (the readrouter exposes recalled via
 	// HotMsg; the client maps tombstones from the 108 event).
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testTimeout())
 	defer cancel()
 	rows, err := a.hot.ReadHot(ctx, cid, 0, 50, false)
 	if err != nil {
@@ -327,7 +327,7 @@ func TestE2ERecallPersistAndBroadcast(t *testing.T) {
 
 	// B (not sender, not admin) recalls A's message → 403.
 	writeJSONEnv(t, cb, 32, uint32(kinds.KindMsgRecall), cid, map[string]any{"msg_id": msgID})
-	errEnv, _ := readKind(t, cb, kinds.KindError, 8*time.Second)
+	errEnv, _ := readKind(t, cb, kinds.KindError, testTimeout())
 	var er wire.Error
 	if err := json.Unmarshal(errEnv.Payload, &er); err != nil || er.Code != 403 {
 		t.Fatalf("non-admin recall error = %q (%v), want 403", errEnv.Payload, err)
@@ -350,7 +350,7 @@ func TestE2ERecallWindowExpired(t *testing.T) {
 		t.Fatalf("backdate msg: %v", err)
 	}
 	writeJSONEnv(t, ca, 40, uint32(kinds.KindMsgRecall), cid, map[string]any{"msg_id": msgID})
-	errEnv, _ := readKind(t, ca, kinds.KindError, 8*time.Second)
+	errEnv, _ := readKind(t, ca, kinds.KindError, testTimeout())
 	var er wire.Error
 	if err := json.Unmarshal(errEnv.Payload, &er); err != nil || er.Code != 410 {
 		t.Fatalf("expired recall error = %q (%v), want 410", errEnv.Payload, err)

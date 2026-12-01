@@ -1,16 +1,21 @@
-//go:build v3soak
-
-// v3-on soak probe (opt-in): repeatedly exercises the WS data path under
-// v3_bus_enabled to surface state-dependent regressions (frames silently
-// dropped after N operations). Run with:
+// v3soak_test.go —— v3-on soak probe（wire 帧级回归探针）。
 //
-//	go test -tags v3soak ./server/cmd/chatd/ -run TestV3Soak -v
+// 历史：本文件曾带 `//go:build v3soak` 构建标签 —— CI 的默认 `go test ./...`
+// 永远编译不到它，等于"CI 里没有这个测试"（假绿）。现在去掉构建标签：
+// 探针进入默认测试套件（少量轮次，保证每次 CI 都跑），并允许通过
+// V3_SOAK_ROUNDS 环境变量放大轮数（CI 的 soak job 用它跑长程）。
+//
+// 运行方式：
+//
+//	go test ./server/cmd/chatd/ -run TestV3Soak -v              # 默认轮次
+//	V3_SOAK_ROUNDS=50 go test ./server/cmd/chatd/ -run TestV3Soak -v
 package main
 
 import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -18,13 +23,41 @@ import (
 	"github.com/yingo-server/UFOT/server/internal/proto/kinds"
 )
 
+// soakRounds 返回本轮探针的轮数：默认 5（每次 CI 都跑，成本可接受），
+// V3_SOAK_ROUNDS 可放大（CI soak job 跑长程）。
+func soakRounds(t *testing.T) int {
+	t.Helper()
+	v := os.Getenv("V3_SOAK_ROUNDS")
+	if v == "" {
+		return 5
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		t.Fatalf("V3_SOAK_ROUNDS=%q: want a positive integer", v)
+	}
+	return n
+}
+
+// waitSessionsBelow 条件轮询等待用户层会话数回落到 n 及以下（会话注销完成）。
+func waitSessionsBelow(t *testing.T, a *assembly, n int) {
+	t.Helper()
+	deadline := time.Now().Add(testTimeout())
+	for {
+		got := a.user.Session().Count()
+		if got <= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("user sessions = %d, want <= %d", got, n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // TestV3Soak opens N sequential WS sessions under v3 and asserts every
 // CONV_CREATE gets its 931 reply. A silent-drop regression shows up as the
 // first iteration that times out.
 func TestV3Soak(t *testing.T) {
-	if os.Getenv("V3_TEST") != "1" {
-		t.Skip("set V3_TEST=1 to run the v3 soak probe")
-	}
 	a, cancel := startAssembly(t)
 	defer cancel()
 	base := "http://" + a.user.Addr()
@@ -33,28 +66,42 @@ func TestV3Soak(t *testing.T) {
 	alice := guestUser(t, base, "soak-alice")
 	bob := guestUser(t, base, "soak-bob")
 
-	const rounds = 20
+	rounds := soakRounds(t)
 	for i := 0; i < rounds; i++ {
 		conn, status, err := dialWS(addr, alice.Token)
 		if err != nil || status != 101 {
 			t.Fatalf("round %d: dial failed status=%d err=%v", i, status, err)
 		}
-		payload, _ := (&chatpb.ConvCreate{ConvType: 1, MemberIds: []uint64{uint64(bob.ID)}}).Marshal()
-		_ = writeEnv(conn, &chatpb.Envelope{Id: uint64(i + 1), Kind: kinds.KindConvCreate,
-			RequestId: fmt.Sprintf("soak-%d", i), Payload: payload})
-		env, ok, seen := readKindT(conn, kinds.KindConvDataResult, 5*time.Second)
+		payload, err := (&chatpb.ConvCreate{ConvType: 1, MemberIds: []uint64{uint64(bob.ID)}}).Marshal()
+		if err != nil {
+			conn.Close()
+			t.Fatalf("round %d: marshal conv-create: %v", i, err)
+		}
+		if err := writeEnv(conn, &chatpb.Envelope{Id: uint64(i + 1), Kind: kinds.KindConvCreate,
+			RequestId: fmt.Sprintf("soak-%d", i), Payload: payload}); err != nil {
+			conn.Close()
+			t.Fatalf("round %d: write conv-create: %v", i, err)
+		}
+		env, ok, seen := readKindT(conn, kinds.KindConvDataResult, testTimeout())
 		if !ok {
+			conn.Close()
 			t.Fatalf("round %d: no 931 reply (seen=%v)", i, seen)
 		}
 		var res struct {
 			OK bool `json:"ok"`
 		}
-		_ = json.Unmarshal(env.Payload, &res)
+		if err := json.Unmarshal(env.Payload, &res); err != nil {
+			conn.Close()
+			t.Fatalf("round %d: decode 931 payload: %v (%s)", i, err, string(env.Payload))
+		}
 		if !res.OK {
+			conn.Close()
 			t.Fatalf("round %d: 931 not ok: %s", i, string(env.Payload))
 		}
 		conn.Close()
-		time.Sleep(50 * time.Millisecond)
+		// 会话注销（Unregister）后再开下一条连接，避免上一条连接仍在
+		// 会话表里干扰判定；用条件轮询等注销完成，而不是睡固定时长。
+		waitSessionsBelow(t, a, 0)
 	}
 	t.Logf("v3 soak: %d rounds OK", rounds)
 }

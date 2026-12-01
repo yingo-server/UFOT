@@ -57,6 +57,27 @@ jobs:
         run: make build
 
   # ---------------------------------------------------------------------------
+  # v3 soak：wire 帧级回归探针（8.17：v3soak 曾带构建标签，CI 永远跑不到）。
+  # 现在探针已进入默认测试套件；这个 job 用更大的轮数跑长程，捕捉"跑久
+  # 之后帧被静默丢弃"这类状态相关回归。
+  # ---------------------------------------------------------------------------
+  soak:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: v3 soak probe
+        env:
+          V3_SOAK_ROUNDS: "50"
+        run: go test ./server/cmd/chatd/ -run TestV3Soak -count=1 -v -timeout 15m
+
+  # ---------------------------------------------------------------------------
   # Web 客户端（frontend/）：类型检查 + 构建产物（tag 触发时随 Release 发布）。
   # 环境变量在部署侧注入（.env.* 不入库），构建产物不携带任何域名。
   # ---------------------------------------------------------------------------
@@ -162,12 +183,13 @@ jobs:
             exit 0
           fi
           if [ -n "$CC" ] && ! command -v "$CC" >/dev/null 2>&1; then
-            # Runner 偶发缺交叉编译器（riscv64 常见）。非生产架构缺工具链时
-            # 优雅跳过该 target，不阻塞其余 8 个产物与 release；amd64 绝不会
-            # 走到这里（其 CC 是 gcc，runner 自带）。
-            echo "::warning::cross compiler $CC missing for $GOOS/$GOARCH; skipping this optional target"
-            mkdir -p dist
-            exit 0
+            # 生产架构（linux amd64/386/arm64/arm、windows amd64/386）缺交叉
+            # 编译器必须**硬失败**：exit 0 会让 release 悄悄少一个架构的包，
+            # 而 release 的 fail_on_unmatched_files 只看模式匹配，看不出
+            # "某个架构根本没构建"。缺工具链是 runner/环境问题，不该被静默
+            # 吞掉（8.16：exit 0 跳过让 fail_on_unmatched_files 形同虚设）。
+            echo "::error::cross compiler $CC missing for $GOOS/$GOARCH (required production target)"
+            exit 1
           fi
           # 版本戳：git describe 让每个二进制自报版本，杜绝"tag/binary/docs 不一致"。
           VER=$(git describe --tags --always 2>/dev/null || echo dev)
@@ -273,6 +295,27 @@ jobs:
           ls -lh; cat SHA256SUMS
           # A release with no packages is a silent failure — make it loud.
           test -s SHA256SUMS
+
+      - name: Verify required release packages present
+        # 8.16：build-matrix 里任何一格 exit 0 跳过，都可能让某个生产架构
+        # 的包悄悄缺席；fail_on_unmatched_files 只检查"模式有没有匹配到文件"，
+        # 察觉不到"少了某个架构"。这里按必需清单逐个核对，缺一个就失败。
+        run: |
+          set -eu
+          missing=0
+          for target in linux-amd64 linux-386 linux-arm64 linux-arm windows-amd64 windows-386; do
+            case "$target" in
+              windows-*) pat="ufot-*-${target}.zip" ;;
+              *)         pat="ufot-*-${target}.tar.gz" ;;
+            esac
+            if ls $pat >/dev/null 2>&1; then
+              echo "ok: $target"
+            else
+              echo "::error::missing required release package for $target ($pat)"
+              missing=1
+            fi
+          done
+          test "$missing" -eq 0
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

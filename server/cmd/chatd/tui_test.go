@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 
@@ -78,5 +77,4 @@ func TestSortedKeys(t *testing.T) {
 	if ks[0] != "a" || ks[1] != "b" {
 		t.Fatalf("sortedKeys = %v", ks)
 	}
-	_ = context.Background()
 }

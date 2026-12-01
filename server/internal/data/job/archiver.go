@@ -129,7 +129,8 @@ func (a *Archiver) Run(ctx context.Context, dryRun bool) (Result, error) {
 	}
 
 	var runID int64
-	if a.Ledger != nil {		id, err := a.Ledger.StartRun(ctx, now)
+	if a.Ledger != nil {
+		id, err := a.Ledger.StartRun(ctx, now)
 		if err != nil {
 			return Result{}, fmt.Errorf("archiver: ledger start: %w", err)
 		}

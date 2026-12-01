@@ -40,10 +40,14 @@ type Config struct {
 	CSRFCookieName   string
 	CSRFHeaderName   string
 	SecureCookies    bool
-	TrustProxy       bool
-	SessionTTL       time.Duration // default 15m
-	PasswordMinLen   int           // default 14
-	RequireTOTP      bool
+	// TrustProxy：仅当调用方来自 TrustedProxyCIDR 内（默认 loopback）时才
+	// 采信 X-Forwarded-For / X-Real-IP。开关 + 网段双重门禁：伪造 XFF 的
+	// 客户端若本身不在受信网段，其头一律忽略（防限流指纹欺骗）。
+	TrustProxy        bool
+	TrustedProxyCIDRs []*net.IPNet
+	SessionTTL        time.Duration // default 15m
+	PasswordMinLen    int           // default 14
+	RequireTOTP       bool
 
 	BridgeURL        string
 	BridgeTimeout    time.Duration
@@ -65,7 +69,12 @@ func DefaultConfig() Config {
 		CSRFCookieName:   "oc_admin_csrf",
 		CSRFHeaderName:   "X-CSRF-Token",
 		SecureCookies:    true,
-		TrustProxy:       true,
+		TrustProxy:       false, // opt-in；直连部署不该被 XFF 头欺骗
+		TrustedProxyCIDRs: func() []*net.IPNet {
+			// 默认仅 loopback（Caddy 与 chatd 同机部署形态）。
+			_, loopback, _ := net.ParseCIDR("127.0.0.0/8")
+			return []*net.IPNet{loopback}
+		}(),
 		SessionTTL:       15 * time.Minute,
 		PasswordMinLen:   14,
 		RequireTOTP:      true,
@@ -219,7 +228,8 @@ func New(cfg Config, deps Deps) (*Server, error) {
 		CSRFCookieName: cfg.CSRFCookieName,
 		CSRFHeaderName: cfg.CSRFHeaderName,
 		SecureCookies:  cfg.SecureCookies,
-		TrustProxy:     cfg.TrustProxy,
+		TrustProxy:        cfg.TrustProxy,
+		TrustedProxyCIDRs: cfg.TrustedProxyCIDRs,
 	}, handler.Deps{
 		Auth:          authSvc,
 		Users:         users,
@@ -356,6 +366,11 @@ func withDefaults(c Config) Config {
 	}
 	if c.Now == nil {
 		c.Now = d.Now
+	}
+	// TrustProxy 显式开启但未给受信网段时，落回默认 loopback——绝不静默
+	// 变成"信任任意对端的 XFF"（fail-closed）。
+	if c.TrustProxy && len(c.TrustedProxyCIDRs) == 0 {
+		c.TrustedProxyCIDRs = d.TrustedProxyCIDRs
 	}
 	return c
 }

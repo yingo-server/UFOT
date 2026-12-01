@@ -196,6 +196,11 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid multipart form", "code": "BAD_REQUEST"})
 		return
 	}
+	// ParseMultipartForm 把 >1MiB 的文件段落落到临时文件；不显式清理的话，
+	// 每次"超大文件被拒"（413/415 等早退路径）都会在磁盘上留一份 20MB 级
+	// 垃圾——反复上传即可把磁盘写满。Go 只在解析出错时自动清理临时文件，
+	// 业务早退必须自己 RemoveAll。
+	defer r.MultipartForm.RemoveAll()
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "missing file field", "code": "BAD_REQUEST"})

@@ -175,6 +175,19 @@ func TestV3Split_HubFailureNeverAffectsLegacy(t *testing.T) {
 	}
 }
 
+// waitCountKind 条件轮询等待 captureV3 收到 n 帧指定 kind（替代固定 sleep：
+// 等的是"帧真的到了"，不是"睡够了大概到了"）。
+func waitCountKind(t *testing.T, c *captureV3, kind uint32, n int, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		if c.countKind(kind) >= n || time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // §10：typing/presence 是低价值无序旁路，不进 mailbox；消息帧仍进。
 func TestV3Split_LowValueSignalsBypassMailbox(t *testing.T) {
 	r := newSplitRig(t, 3)
@@ -190,12 +203,13 @@ func TestV3Split_LowValueSignalsBypassMailbox(t *testing.T) {
 	fctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go r.p.fanout.start(fctx)
-	time.Sleep(180 * time.Millisecond)
+	// 数据帧落定即证明聚合窗已冲刷（数据帧走同一 fanout lane）：
+	// 用条件轮询等 2 帧 MSG_NEW，而不是睡固定 180ms 后猜窗口已过。
+	r.send(t, "p3d-after-typing")
+	waitCountKind(t, c, kinds.KindMsgNew, 2, 3*time.Second)
 	if got := c.countKind(uint32(kinds.KindTyping)); got != 0 {
 		t.Fatalf("typing must bypass mailbox, got %d hub frames", got)
 	}
-	r.send(t, "p3d-after-typing")
-	time.Sleep(30 * time.Millisecond)
 	if got := c.countKind(uint32(kinds.KindMsgNew)); got != 2 {
 		t.Fatalf("data frames must still be offered: got %d, want 2", got)
 	}
@@ -222,7 +236,8 @@ func TestV3Split_WatermarkEntersMailboxNotMsgBody(t *testing.T) {
 	go p.fl.run(ctx)
 	p.dispatchReq(ctx, mkReq(101, cid, 1, `{"clientMsgId":"p3d-wm","text":"hi"}`))
 	_ = waitEnv(t, p.Outbound())
-	time.Sleep(60 * time.Millisecond)
+	// 等水位线帧真的落定（条件轮询），而不是睡固定 60ms 后猜窗口已过。
+	waitCountKind(t, c, kinds.KindWatermark, 100, 5*time.Second)
 	if got := c.countKind(uint32(kinds.KindMsgNew)); got != 0 {
 		t.Fatalf("large-group message body must NOT enter mailbox, got %d", got)
 	}

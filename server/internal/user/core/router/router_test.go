@@ -157,7 +157,9 @@ func TestUpstreamPingLocal(t *testing.T) {
 		t.Fatalf("reply = %+v, %v", env, err)
 	}
 	var pong chatpb.Pong
-	_ = pong.Unmarshal(env.Payload)
+	if err := pong.Unmarshal(env.Payload); err != nil {
+		t.Fatalf("pong decode: %v", err)
+	}
 	if pong.ClientMs != 123 || pong.ServerMs == 0 {
 		t.Fatalf("pong = %+v", pong)
 	}
@@ -183,7 +185,9 @@ func TestUpstreamAuthLocal(t *testing.T) {
 		t.Fatalf("kind = %d", env.Kind)
 	}
 	var res chatpb.AuthResult
-	_ = res.Unmarshal(env.Payload)
+	if err := res.Unmarshal(env.Payload); err != nil {
+		t.Fatalf("auth result decode: %v", err)
+	}
 	if !res.Ok || res.UserId != 9 {
 		t.Fatalf("auth result = %+v", res)
 	}

@@ -99,7 +99,9 @@ func TestCallNonMemberRejected(t *testing.T) {
 	var er struct {
 		Code uint32 `json:"code"`
 	}
-	_ = wire.Unmarshal(e.Payload, &er)
+	if err := wire.Unmarshal(e.Payload, &er); err != nil {
+		t.Fatalf("error frame decode: %v (%s)", err, e.Payload)
+	}
 	if er.Code != 403 {
 		t.Fatalf("code = %d, want 403 (%s)", er.Code, e.Payload)
 	}
@@ -192,7 +194,9 @@ func TestCallDisabledByFlag(t *testing.T) {
 		Code   uint32 `json:"code"`
 		Reason string `json:"reason"`
 	}
-	_ = wire.Unmarshal(e.Payload, &er)
+	if err := wire.Unmarshal(e.Payload, &er); err != nil {
+		t.Fatalf("error frame decode: %v (%s)", err, e.Payload)
+	}
 	if er.Code != 403 || er.Reason != "calls disabled" {
 		t.Fatalf("got %+v, want 403 calls disabled", er)
 	}
@@ -382,7 +386,9 @@ func TestCallDuplicateCallIDRejected(t *testing.T) {
 	var er struct {
 		Code uint32 `json:"code"`
 	}
-	_ = wire.Unmarshal(e.Payload, &er)
+	if err := wire.Unmarshal(e.Payload, &er); err != nil {
+		t.Fatalf("error frame decode: %v (%s)", err, e.Payload)
+	}
 	if er.Code != 409 {
 		t.Fatalf("code = %d, want 409 (%s)", er.Code, e.Payload)
 	}

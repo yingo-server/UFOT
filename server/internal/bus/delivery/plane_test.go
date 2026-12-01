@@ -24,6 +24,7 @@ type fakeReader struct {
 	entries map[int64][]mailbox.Entry // uid → 升序条目（Seq 即 mailbox_seq）
 	cursors map[int64]int64
 	nextSeq map[int64]int64
+	headErr error // 非 nil 时 Head 返回错误（模拟 DB 故障）
 }
 
 func newFakeReader() *fakeReader {
@@ -75,6 +76,9 @@ func (f *fakeReader) Cursor(_ context.Context, uid int64) (int64, error) {
 func (f *fakeReader) Head(_ context.Context, uid int64) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.headErr != nil {
+		return 0, f.headErr
+	}
 	if n := len(f.entries[uid]); n > 0 {
 		return f.entries[uid][n-1].MailboxSeq, nil
 	}
@@ -387,8 +391,16 @@ func TestSlowConsumerShouldClose(t *testing.T) {
 	if r := p.Pump(ctx, c); r.ShouldClose {
 		t.Fatal("ShouldClose before slow_consumer_close_s elapsed")
 	}
-	time.Sleep(40 * time.Millisecond)
-	r := p.Pump(ctx, c)
+	// 条件轮询：不猜固定睡眠时长，等到 PAUSED 超过 slow_consumer_close_s。
+	deadline := time.Now().Add(2 * time.Second)
+	var r PumpResult
+	for {
+		r = p.Pump(ctx, c)
+		if r.ShouldClose || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	if !r.ShouldClose {
 		t.Fatal("ShouldClose after slow_consumer_close_s, want true")
 	}
@@ -396,6 +408,83 @@ func TestSlowConsumerShouldClose(t *testing.T) {
 	_ = p.OnAck(ctx, c, 1, 3)
 	if r := p.Pump(ctx, c); r.ShouldClose {
 		t.Fatal("ShouldClose after credit restored, want false")
+	}
+}
+
+// ---- 安全：客户端伪造的 ACK 游标（超 head）必须被整条丢弃（fail-closed）。 ----
+
+func TestOnAckRejectsForgedCursor(t *testing.T) {
+	ctx := context.Background()
+	rd := newFakeReader()
+	sender := &fakeSender{}
+	// AckFn 记录持久化游标：伪造 ACK 不得触达持久化。
+	var ackMu sync.Mutex
+	var acked []int64
+	p := NewPlane(rd, func(_ context.Context, uid, cursor int64) error {
+		ackMu.Lock()
+		defer ackMu.Unlock()
+		acked = append(acked, cursor)
+		return nil
+	}, Config{InitialCredit: 16})
+
+	c := p.Subscribe(21, "dev-a", sender.send)
+	rd.Offer(21, 10)
+	if r := p.Pump(ctx, c); r.Err != nil || r.Sent != 10 {
+		t.Fatalf("pump: sent=%d err=%v", r.Sent, r.Err)
+	}
+	before := c.Cursor()
+	creditBefore := c.Credit()
+
+	// 伪造上界：cursor 远超服务端 head（10）。
+	err := p.OnAck(ctx, c, 1_000_000, 10)
+	if !errors.Is(err, ErrAckOutOfRange) {
+		t.Fatalf("OnAck forged cursor err = %v, want ErrAckOutOfRange", err)
+	}
+	if c.Cursor() != before {
+		t.Fatalf("cursor moved on forged ack: %d -> %d", before, c.Cursor())
+	}
+	if c.Credit() != creditBefore {
+		t.Fatalf("credit changed on forged ack: %d -> %d", creditBefore, c.Credit())
+	}
+	ackMu.Lock()
+	nAck := len(acked)
+	ackMu.Unlock()
+	if nAck != 0 {
+		t.Fatalf("forged ack reached persistence: %v", acked)
+	}
+	// 伪造 ACK 后仍能正常确认合法游标（未被永久毒化）。
+	if err := p.OnAck(ctx, c, 10, 10); err != nil {
+		t.Fatalf("OnAck legit: %v", err)
+	}
+	if c.Cursor() != 10 {
+		t.Fatalf("cursor = %d, want 10", c.Cursor())
+	}
+	ackMu.Lock()
+	defer ackMu.Unlock()
+	if len(acked) != 1 || acked[0] != 10 {
+		t.Fatalf("persisted acks = %v, want [10]", acked)
+	}
+}
+
+// ---- head 读取失败时 ACK 同样 fail-closed（不推进持久化游标）。 ----
+
+func TestOnAckFailsClosedOnHeadError(t *testing.T) {
+	ctx := context.Background()
+	rd := newFakeReader()
+	sender := &fakeSender{}
+	p := newTestPlane(rd, Config{InitialCredit: 8})
+
+	c := p.Subscribe(23, "dev-a", sender.send)
+	rd.Offer(23, 4)
+	if r := p.Pump(ctx, c); r.Err != nil || r.Sent != 4 {
+		t.Fatalf("pump: sent=%d err=%v", r.Sent, r.Err)
+	}
+	rd.headErr = errors.New("db down")
+	if err := p.OnAck(ctx, c, 8, 4); err == nil {
+		t.Fatal("OnAck with failing head must return error (fail-closed)")
+	}
+	if c.Cursor() != 4 { // cursor 只由 Pump 推进，仍等于已发送游标
+		t.Fatalf("cursor = %d, want 4", c.Cursor())
 	}
 }
 

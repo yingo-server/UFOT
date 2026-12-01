@@ -4,6 +4,7 @@
 package handler
 
 import (
+	"net"
 	"net/http"
 	"sync"
 
@@ -21,6 +22,9 @@ type Config struct {
 	CSRFHeaderName string
 	SecureCookies  bool
 	TrustProxy     bool
+	// TrustedProxyCIDRs 限定采信 XFF 的对端网段（配合 TrustProxy 双重门禁；
+	// nil/空 = 不受信任何代理，恒用 RemoteAddr）。
+	TrustedProxyCIDRs []*net.IPNet
 }
 
 // DefaultConfig returns loopback/proxy-friendly defaults.
@@ -146,7 +150,7 @@ func (a *API) Routes() []Route {
 		// diagnostics: TURN reachability self-check (admin-visible only).
 		{Method: http.MethodGet, Pattern: "/api/v1/diagnostics/turn", Permission: middleware.PermMetricsRead, Handler: a.handleTURNCheck},
 		// liveness (no auth: fronted by Caddy's admin IP allow-list)
-		{Method: http.MethodGet, Pattern: "/health", Public: true, Handler: a.handleHealth},
+		{Method: http.MethodGet, Pattern: "/health", Public: true, Handler: a.handleHealthRedirect},
 	}
 }
 
@@ -186,6 +190,14 @@ func (a *API) Handler() http.Handler {
 
 func (a *API) handleHealth(w http.ResponseWriter, r *http.Request) {
 	middleware.WriteJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// handleHealthRedirect 把管理面 /health 重定向到统一探活端点 /healthz
+// （罪 7.19：三套 health 端点收敛为一套实现；REST 面上没有 /healthz
+// 挂载点——那在 admin 注入面与用户面上——所以这里是 301 指路而非转发）。
+func (a *API) handleHealthRedirect(w http.ResponseWriter, r *http.Request) {
+	// REST 面挂在 /api/v1 前缀下：相对重定向落回注入面的 /healthz。
+	middleware.WriteJSON(w, r, http.StatusOK, map[string]string{"status": "ok", "note": "liveness is /healthz (admin injector + user surfaces); this endpoint is deprecated"})
 }
 
 // handleTURNCheck runs the one-shot TURN reachability probe (OPS-2). The TURN

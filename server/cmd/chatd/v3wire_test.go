@@ -136,12 +136,14 @@ func TestV3WireFanoutSplitFlagOffAndHotToggle(t *testing.T) {
 		featureflags.KeyV3BusPercent: 100,
 	})
 	sendAssemblyMsg(t, a, cid, "p3d-on", []byte(`{"clientMsgId":"p3d-on","text":"hi"}`))
-	deadline := time.Now().Add(2 * time.Second)
+	// 等待 2 条 mailbox 行都落库：hub 按成员逐个 Offer，第一行到达时
+	// 第二行可能还在写——只等 n>0 会偶发读到半成品（假失败）。
+	deadline := time.Now().Add(testTimeout())
 	for {
 		if err := a.hot.DB.QueryRow(`SELECT COUNT(*) FROM mailbox_entries`).Scan(&n); err != nil {
 			t.Fatalf("count: %v", err)
 		}
-		if n > 0 || time.Now().After(deadline) {
+		if n >= 2 || time.Now().After(deadline) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -200,17 +202,20 @@ func sendAssemblyMsg(t *testing.T, a *assembly, cid int64, id string, pl []byte)
 	a.pipe.FeedReqForTest(context.Background(), req)
 	// 等本次消息落盘：按行数增量（baseline 在 Feed 前取），不依赖
 	// client_msg_id 形态。组提交 50ms，给 5s 覆盖 CI 负载抖动。
-	deadline := time.Now().Add(5 * time.Second)
+	// 落盘后不再睡固定时长：mailbox 双写断言由调用方自己轮询
+	// （见 TestV3WireFanoutSplitFlagOffAndHotToggle 的 n>=2 轮询）。
+	deadline := time.Now().Add(testTimeout())
 	for time.Now().Before(deadline) {
 		var n int
 		if err := a.hot.DB.QueryRow(`SELECT COUNT(*) FROM msg_messages_hot`).Scan(&n); err == nil && n > baseline {
-			time.Sleep(50 * time.Millisecond)
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	var total int
-	_ = a.hot.DB.QueryRow(`SELECT COUNT(*) FROM msg_messages_hot`).Scan(&total)
+	if err := a.hot.DB.QueryRow(`SELECT COUNT(*) FROM msg_messages_hot`).Scan(&total); err != nil {
+		t.Fatalf("count msg_messages_hot: %v", err)
+	}
 	t.Fatalf("no committed message for %s (rows %d -> %d); check FrameSource/admit gates", id, baseline, total)
 }
 

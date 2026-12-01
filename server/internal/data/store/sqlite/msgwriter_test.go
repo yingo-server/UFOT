@@ -81,8 +81,7 @@ func benchDB(b *testing.B) *DB {
 	if err := db.Migrate(context.Background()); err != nil {
 		b.Fatalf("migrate: %v", err)
 	}
-	cid := mkConvB(b, db, 7)
-	_ = cid
+	mkConvB(b, db, 7)
 	return db
 }
 

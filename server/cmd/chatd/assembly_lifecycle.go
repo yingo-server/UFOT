@@ -123,6 +123,9 @@ func (a *assembly) shutdown() {
 
 // close releases the databases (last step, after every layer stopped).
 func (a *assembly) close() {
+	if a.metricsSrv != nil {
+		a.metricsSrv.Stop() // 抓取监听先停：drain 期间不再暴露内部计数
+	}
 	if a.jobs != nil {
 		a.jobs.stop() // scheduler ctx is derived from the run ctx too; idempotent
 	}

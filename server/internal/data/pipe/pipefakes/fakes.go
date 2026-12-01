@@ -112,6 +112,15 @@ func (f *FakeMsgStore) Snapshot() []store.PendingMsg {
 	return append([]store.PendingMsg(nil), f.Appended...)
 }
 
+// BatchCount 返回 AppendMessages 的调用次数（线程安全）。测试必须用本方法
+// 读取提交次数：直接读导出的 Batches 字段会与 flusher goroutine 竞争
+// （-race 下是真实的数据竞争，不只是风格问题）。
+func (f *FakeMsgStore) BatchCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Batches
+}
+
 // FakeConvStore implements store.ConvStore with a member map.
 type FakeConvStore struct {
 	mu       sync.Mutex

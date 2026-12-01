@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -139,15 +140,44 @@ func TestFingerprintStableAndUASensitive(t *testing.T) {
 		t.Fatal("fingerprint ignores User-Agent")
 	}
 
-	r := mk("ua")
-	r.Header.Set("X-Forwarded-For", "198.51.100.9, 10.0.0.1")
-	if Fingerprint(r, false) == Fingerprint(r, true) {
+	proxy := mk("ua")
+	// 受信代理场景下，直连对端必须是受信 CIDR 内的地址（127.0.0.1），
+	// 否则 XFF 必须被忽略——这是产品代码的双重门禁，测试输入必须匹配。
+	proxy.RemoteAddr = "127.0.0.1:49152"
+	proxy.Header.Set("X-Forwarded-For", "198.51.100.9, 10.0.0.1")
+	if Fingerprint(proxy, false) == Fingerprint(proxy, true, trustedLoopback) {
 		t.Fatal("trustProxy did not change the fingerprint source")
 	}
-	if ClientIP(r, true) != "198.51.100.9" {
-		t.Fatalf("ClientIP trustProxy = %q", ClientIP(r, true))
+	if ClientIP(proxy, true, trustedLoopback) != "198.51.100.9" {
+		t.Fatalf("ClientIP trustProxy = %q", ClientIP(proxy, true, trustedLoopback))
 	}
-	if ClientIP(r, false) != "203.0.113.5" {
-		t.Fatalf("ClientIP !trustProxy = %q", ClientIP(r, false))
+	if ClientIP(proxy, false, trustedLoopback) != "127.0.0.1" {
+		t.Fatalf("ClientIP !trustProxy = %q", ClientIP(proxy, false, trustedLoopback))
 	}
+	// 新双重门禁：即使 trustProxy=true，对端不在受信 CIDR 内时 XFF 必须
+	// 被忽略（伪造 XFF 的外部直连客户端不能操纵限流指纹来源）。
+	forged := mk("ua")
+	forged.Header.Set("X-Forwarded-For", "198.51.100.9, 10.0.0.1")
+	if ClientIP(forged, true, trustedLoopback) != "203.0.113.5" {
+		t.Fatalf("ClientIP trustProxy from untrusted peer = %q, want RemoteAddr", ClientIP(forged, true, trustedLoopback))
+	}
+	if ClientIP(forged, true) != "203.0.113.5" {
+		t.Fatalf("ClientIP trustProxy without trusted CIDR = %q, want RemoteAddr", ClientIP(forged, true))
+	}
+	untrusted := mustCIDR("10.0.0.0/8")
+	if ClientIP(forged, true, untrusted) != "203.0.113.5" {
+		t.Fatalf("ClientIP trustProxy with untrusted CIDR = %q, want RemoteAddr", ClientIP(forged, true, untrusted))
+	}
+}
+
+// trustedLoopback 是测试用受信代理网段（127.0.0.0/8）。
+var trustedLoopback = mustCIDR("127.0.0.0/8")
+
+// mustCIDR parses a CIDR or panics (test helper).
+func mustCIDR(s string) *net.IPNet {
+	_, n, err := net.ParseCIDR(s)
+	if err != nil {
+		panic(err)
+	}
+	return n
 }

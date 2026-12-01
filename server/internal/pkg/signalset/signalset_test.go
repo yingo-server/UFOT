@@ -55,14 +55,28 @@ func TestWatchTranslatesInjectedSignals(t *testing.T) {
 func TestWatchUnknownSignalIgnored(t *testing.T) {
 	s := NewSet()
 	ch := make(chan os.Signal, 2)
+	events := make(chan SignalEvent, 4)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	called := 0
-	s.Watch(ctx, ch, func(SignalEvent) { called++ })
+	s.Watch(ctx, ch, func(ev SignalEvent) {
+		called++
+		events <- ev
+	})
+	// 未知信号必须被忽略：SIGWINCH 之后紧跟一个已知信号 SIGHUP 作为"排空屏障"——
+	// 屏障事件送达即证明 SIGWINCH 已被消费且未触发回调（无需固定 sleep）。
 	ch <- syscall.SIGWINCH
-	time.Sleep(50 * time.Millisecond)
-	if called != 0 {
+	ch <- syscall.SIGHUP
+	select {
+	case ev := <-events:
+		if ev.Semantics != Reload || ev.Signal != syscall.SIGHUP {
+			t.Fatalf("first event = %+v, want the SIGHUP barrier event", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for the SIGHUP barrier event")
+	}
+	if called != 1 {
 		t.Errorf("unknown signal should be ignored, handler called %d times", called)
 	}
 }

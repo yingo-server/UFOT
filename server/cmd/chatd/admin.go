@@ -57,8 +57,16 @@ func newAdminPlane(addr string, injector http.Handler, lg *log.Logger) (*adminPl
 	if injector != nil {
 		mux.Handle("POST /admin/inject", injector)
 	}
+	// 统一探活端点：全进程只有 /healthz（罪 7.19：此前 admin 注入面挂了
+	// 第二套 /health 语义）。/api/admin/v1/health 保留为管理面 API 端点，
+	// 不再作为进程探活真源。
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSONStatus(w, http.StatusOK, map[string]any{"ok": true})
+	})
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		// 301 到 /healthz：旧监控配置和 deploy/ 文档引用平滑迁移，
+		// 不再维护第二套实现。
+		http.Redirect(w, r, "/healthz", http.StatusMovedPermanently)
 	})
 	// The RBAC REST layer lives on admin_rest_listen (a separate loopback
 	// listener) and reaches the bus through this injector. Anything else under

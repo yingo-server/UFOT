@@ -43,7 +43,7 @@ func TestE2ESyncAfterReconnect(t *testing.T) {
 	if err := ca.WriteMessage(websocket.BinaryMessage, createRaw); err != nil {
 		t.Fatalf("write CONV_CREATE: %v", err)
 	}
-	resEnv, seen := readKind(t, ca, kinds.KindConvDataResult, 8*time.Second)
+	resEnv, seen := readKind(t, ca, kinds.KindConvDataResult, testTimeout())
 	var res wire.DataResult
 	if err := json.Unmarshal(resEnv.Payload, &res); err != nil || !res.Ok {
 		t.Fatalf("CONV_CREATE failed: %v %q (seen=%v)", err, resEnv.Payload, seen)
@@ -64,7 +64,7 @@ func TestE2ESyncAfterReconnect(t *testing.T) {
 		if err := ca.WriteMessage(websocket.BinaryMessage, raw); err != nil {
 			t.Fatalf("write MSG_SEND %d: %v", i, err)
 		}
-		ackEnv, _ := readKind(t, ca, kinds.KindMsgAck, 8*time.Second)
+		ackEnv, _ := readKind(t, ca, kinds.KindMsgAck, testTimeout())
 		var ack wire.MsgAck
 		if err := json.Unmarshal(ackEnv.Payload, &ack); err != nil {
 			t.Fatalf("MSG_ACK %d: %v", i, err)
@@ -91,9 +91,9 @@ func TestE2ESyncAfterReconnect(t *testing.T) {
 	}
 
 	var got []uint64
-	deadline := time.Now().Add(8 * time.Second)
+	deadline := time.Now().Add(testTimeout())
 	for len(got) < 2 && time.Now().Before(deadline) {
-		env, _ := readKind(t, cb2, kinds.KindMsgNew, 8*time.Second)
+		env, _ := readKind(t, cb2, kinds.KindMsgNew, testTimeout())
 		var mn struct {
 			Seq    uint64 `json:"seq"`
 			ConvID uint64 `json:"conv_id"`

@@ -119,11 +119,21 @@ func TestUP3a_AdaptiveOverridesStaticWhenUniversalOn(t *testing.T) {
 		t.Fatal("adaptive.set rejected a legal pair")
 	}
 	r.p.SetAdaptiveStore(st)
+	var fan []*env
 	for i := 0; i < 3; i++ {
 		r.send(t, "m"+string(rune('a'+i)))
-		time.Sleep(25 * time.Millisecond) // interval=10ms → each send crosses it
+		// 条件轮询：等本条消息对应的水位线帧真的发出（interval=10ms/batch=1），
+		// 而不是睡固定 25ms 赌聚合窗已过。
+		deadline := time.Now().Add(2 * time.Second)
+		for countKind(fan, uint32(kinds.KindWatermark)) < i+1 {
+			if time.Now().After(deadline) {
+				t.Fatalf("adaptive batch=1/interval=10ms: watermark fan-out rounds = %d after %d sends, want %d",
+					countKind(fan, uint32(kinds.KindWatermark)), i+1, i+1)
+			}
+			fan = append(fan, collectFan(t, r.p, 30*time.Millisecond)...)
+		}
 	}
-	fan := collectFan(t, r.p, 120*time.Millisecond)
+	fan = append(fan, collectFan(t, r.p, 120*time.Millisecond)...)
 	if got := countKind(fan, uint32(kinds.KindWatermark)); got < 3 {
 		t.Fatalf("adaptive batch=1/interval=10ms: %d watermark fan-out rounds, want ≥3 (one per message)", got)
 	}

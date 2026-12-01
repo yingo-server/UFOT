@@ -71,6 +71,10 @@ type config struct {
 	// ProvidersPath 是供应商 webhook 配置文件路径（OPS-2：authsvc 适配器；
 	// 空/缺失 = 通道保持 fail-closed，不发送、不 panic）。
 	ProvidersPath string
+
+	// MetricsListen 是 Prometheus 抓取监听地址（罪 7.3：此前是幽灵配置，
+	// 现由 internal/pkg/metrics 提供 /metrics 文本端点）。空 = 不启动。
+	MetricsListen string
 }
 
 func defaultConfig() *config {
@@ -136,12 +140,12 @@ var knownConfigKeys = map[string]bool{
 	"pii_hmac_key_path": true, "phone_lookup_key_path": true, "media_dir": true,
 	"log_level": true, "rate_limit_enabled": true, "dev_otp": true,
 	"shutdown_timeout_sec": true, "access_ttl_sec": true, "refresh_ttl_sec": true,
-	"providers_path": true, "turn_url": true,
+	"providers_path": true, "turn_url": true, "metrics_listen": true,
 }
 
 var reservedConfigKeys = map[string]bool{
-	"metrics_listen": true, "watchdog_interval_sec": true,
-	"max_devices_per_user": true, "max_upload_bytes": true,
+	"watchdog_interval_sec": true,
+	"max_devices_per_user":  true, "max_upload_bytes": true,
 	"daily_upload_bytes_per_user": true,
 }
 
@@ -201,7 +205,11 @@ func loadConfig(path string) (*config, error) {
 		case "tls_key":
 			cfg.TLSKeyFile = v
 		case "allow_any_origin":
-			cfg.AllowAnyOrigin = v == "true"
+			b, err := parseBool(v) // 布尔统一走 parseBool（大小写/别名）
+			if err != nil {
+				return nil, fmt.Errorf("%s: allow_any_origin: %w", path, err)
+			}
+			cfg.AllowAnyOrigin = b
 		case "hot_db":
 			cfg.HotDB = v
 		case "admin_db":
@@ -256,6 +264,8 @@ func loadConfig(path string) (*config, error) {
 			cfg.RefreshTTLSec = n
 		case "providers_path":
 			cfg.ProvidersPath = v
+		case "metrics_listen":
+			cfg.MetricsListen = v
 		case "turn_url":
 			cfg.TurnURL = v
 		}
@@ -316,6 +326,12 @@ func parseTOML(body string) (*tomlDoc, error) {
 			if name == "" {
 				return nil, fmt.Errorf("line %d: empty section name", i+1)
 			}
+			// 重复 section（罪 7.12）：旧实现静默丢弃前一段的全部键值——
+			// 运维把同一节写两次（复制粘贴合并）会丢配置且无任何提示。
+			// 改为启动失败（fail-closed），报出冲突行。
+			if _, dup := doc.sections[name]; dup {
+				return nil, fmt.Errorf("line %d: duplicate section [%s]", i+1, name)
+			}
 			cur = map[string]string{}
 			doc.sections[name] = cur
 			continue
@@ -326,11 +342,34 @@ func parseTOML(body string) (*tomlDoc, error) {
 		}
 		key := strings.TrimSpace(line[:eq])
 		val := strings.TrimSpace(line[eq+1:])
-		if hash := strings.IndexByte(val, '#'); hash >= 0 && !strings.HasPrefix(val, "\"") {
-			val = strings.TrimSpace(val[:hash])
+		// 注释 strip（罪 7.11）：只在 # 出现在引号外时截断。引号内的
+		// "a # b" 是值的一部分，绝不能截。
+		val = stripTOMLComment(val)
+		val = strings.TrimSpace(val)
+		if val == "" {
+			return nil, fmt.Errorf("line %d: key %q has no value", i+1, key)
 		}
 		val = strings.Trim(val, `"'`)
 		cur[key] = val
 	}
 	return doc, nil
+}
+
+// stripTOMLComment 截掉引号外的注释。对称扫描双/单引号：引号内 # 不算注释。
+func stripTOMLComment(val string) string {
+	var inQuote byte
+	for i := 0; i < len(val); i++ {
+		c := val[i]
+		switch {
+		case inQuote != 0:
+			if c == inQuote {
+				inQuote = 0
+			}
+		case c == '"' || c == '\'':
+			inQuote = c
+		case c == '#':
+			return val[:i]
+		}
+	}
+	return val
 }

@@ -37,15 +37,23 @@ func TestQuitDrainsAndReturnsZero(t *testing.T) {
 
 func TestReloadCallback(t *testing.T) {
 	s := New()
-	// The reload callback runs on Run's goroutine; count it atomically.
+	// The reload callback runs on Run's goroutine; count it atomically and
+	// signal completion so the test never sleeps on a guessed delay.
 	var reloaded atomic.Int32
-	s.AddReload(func() { reloaded.Add(1) })
+	fired := make(chan struct{})
+	s.AddReload(func() {
+		reloaded.Add(1)
+		close(fired)
+	})
 	sigs := make(chan os.Signal, 4)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
 		sigs <- syscall.SIGHUP
-		time.Sleep(50 * time.Millisecond)
+		select {
+		case <-fired: // reload callback 已执行 → 再取消 Run
+		case <-time.After(5 * time.Second):
+		}
 		cancel()
 	}()
 	_, _ = s.Run(ctx, sigs)

@@ -341,9 +341,10 @@ func validateSubscription(endpoint, p256dh, auth string) (Subscription, error) {
 	if u.Scheme != "https" {
 		return Subscription{}, errors.New("endpoint must be https")
 	}
-	// SSRF 防线：Web Push endpoint 由用户提供，绝不能指向内网/环回/
-	// 元数据服务。解析 hostname 并拒绝所有非公网 IP；字面 IP 直接判定，
-	// 域名在发送时还会由 transport 的 DialContext 再校验一次（防 DNS rebinding）。
+	// SSRF 防线（校验 1/2，字面量层）：Web Push endpoint 由用户提供，绝不
+	// 能指向内网/环回/元数据服务。字面 IP 直接判定；域名端点的 DNS 解析
+	// 结果在发送时由 transport 的 DialContext 逐 IP 再校验（校验 2/2，防
+	// DNS rebinding）——两道校验都看 isPublicIP。
 	host := u.Hostname()
 	if host == "" || strings.EqualFold(host, "localhost") {
 		return Subscription{}, errors.New("endpoint host not allowed")
@@ -380,13 +381,57 @@ func validateSubscription(endpoint, p256dh, auth string) (Subscription, error) {
 
 // isPublicIP 判定向公网推送端点的目标 IP 是否可安全连接。
 // 拒绝 loopback / 私有段 / link-local（含 169.254.169.254 云元数据）/ IPv6 ULA
-// 与 unspecified，避免用户通过订阅接口把服务端变成内网 SSRF 跳板。
+// 与 unspecified，另显式拒绝 Go net 标准库不覆盖的保留/共享段：
+//   - 100.64.0.0/10   CGNAT（运营商级 NAT，非公网）
+//   - 192.0.0.0/24    IETF 协议分配（非公网）
+//   - 198.18.0.0/15   基准测试保留（RFC 2544）
+//   - 240.0.0.0/4     保留（含 255.255.255.255 广播）
+//
+// 避免用户通过订阅接口把服务端变成内网 SSRF 跳板。
 func isPublicIP(ip net.IP) bool {
 	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
 		ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
 		return false
 	}
-	return ip.To4() != nil || ip.To16() != nil
+	if v4 := ip.To4(); v4 != nil {
+		for _, c := range reservedCIDRs {
+			if c.Contains(v4) {
+				return false
+			}
+		}
+		return true
+	}
+	// IPv6：仅全局单播（2000::/3）可连；ULA fc00::/7 由 IsPrivate 覆盖，
+	// 此处兜底拒绝其余一切（含 6to4/mapped 包装形式之外的保留段）。
+	return ip.IsGlobalUnicast() && isPublicV6(ip)
+}
+
+// reservedCIDRs 是 IsPrivate/IsLoopback 不覆盖但同样非公网的 IPv4 段。
+var reservedCIDRs = func() []*net.IPNet {
+	specs := []string{"100.64.0.0/10", "192.0.0.0/24", "198.18.0.0/15", "240.0.0.0/4"}
+	out := make([]*net.IPNet, 0, len(specs))
+	for _, s := range specs {
+		_, n, err := net.ParseCIDR(s)
+		if err != nil {
+			panic(err) // 编译期常量，不可达
+		}
+		out = append(out, n)
+	}
+	return out
+}()
+
+// isPublicV6 只放行全局单播 2000::/3（GUA）；其馀（保留、文档、Teredo
+// 之外的一切非常规段）视为不可连。
+func isPublicV6(ip net.IP) bool {
+	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsPrivate() {
+		return false
+	}
+	// 2000::/3：首字节 0x20-0x3f。
+	b := ip.To16()
+	if b == nil || len(b) != 16 {
+		return false
+	}
+	return b[0] >= 0x20 && b[0] <= 0x3f
 }
 
 // decodeB64URL decodes base64url with or without padding.

@@ -5,6 +5,7 @@
 package router
 
 import (
+	"strconv"
 	"sync"
 
 	"github.com/yingo-server/UFOT/server/internal/pipedef"
@@ -128,16 +129,4 @@ func DefaultTable() map[uint32][]Target {
 func topicConv(cid uint64) string { return "conv." + u64(cid) }
 func topicUser(uid uint64) string { return "user." + u64(uid) }
 
-func u64(v uint64) string {
-	if v == 0 {
-		return "0"
-	}
-	var buf [20]byte
-	i := len(buf)
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
-	}
-	return string(buf[i:])
-}
+func u64(v uint64) string { return strconv.FormatUint(v, 10) }

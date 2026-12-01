@@ -36,11 +36,25 @@ proto:
 build: proto
 	go build ./...
 
-# -p 1: each test package boots a real server; running many in parallel on a
-# small machine exhausts ports/CPU and produces spurious failures (observed
-# locally with 2 cores). Determinism matters more than wall-clock here.
+# TEST_P 控制包级并行度（-p）。
+#
+# 历史：这里写死 -p 1，理由是"每个测试包都会起一个真实 server，并行会抢端口/
+# CPU"。但串行化把跨包竞态彻底挡在 CI 之外——-race 在串行测试里几乎测不到
+# 跨包数据竞争，等于把 race detector 架空。
+#
+# 现在：默认按包并行（-p 4，兼顾并发覆盖与小机器的资源占用）。各测试自己
+# 用临时端口 / 临时 DB / t.TempDir() 做隔离；sqlite 的并发写测试对
+# "database is locked" 做了有界重试（见 store/sqlite 测试）。
+# 需要复现串行行为时：make test TEST_P=1。
+TEST_P ?= 4
+
 test:
-	go test ./... -race -count=1 -p 1
+	go test ./... -race -count=1 -p $(TEST_P) -timeout 30m
+
+# test-serial: 串行跑（排查包间干扰时用）。
+.PHONY: test-serial
+test-serial:
+	go test ./... -race -count=1 -p 1 -timeout 30m
 
 lint:
 	go vet ./...

@@ -2,6 +2,7 @@ package pushsvc
 
 import (
 	"bytes"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
@@ -17,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -100,7 +102,14 @@ func NewWebPushSender(cfg WebPushConfig) (*WebPushSender, error) {
 		cfg.Now = time.Now
 	}
 	if cfg.HTTPClient == nil {
-		cfg.HTTPClient = &http.Client{Timeout: 15 * time.Second}
+		cfg.HTTPClient = &http.Client{
+			Timeout: 15 * time.Second,
+			// SSRF 防线（校验 2/2，DNS 解析层）：域名端点在发送时由这里逐 IP
+			// 调 isPublicIP 复查（校验 1/2 只能看字面量），防 DNS rebinding。
+			// resolveAndDial 只使用 Resolver 每次解析的结果发起连接，连接与
+			// 解析同源——LookupIP 后另开一次 DNS 查询的竞态窗口不存在。
+			Transport: &http.Transport{DialContext: resolveAndDial},
+		}
 	}
 	subject := strings.TrimSpace(cfg.Subject)
 	if subject == "" {
@@ -160,6 +169,38 @@ func SenderFromEnv(lg *log.Logger) Sender {
 	}
 	lg.Info("push sender ready (VAPID configured)")
 	return sender
+}
+
+// resolveAndDial 是 Web Push 客户端的拨号器：解析 host 后逐 IP 调
+// isPublicIP，任一解析结果非公网即拒连（fail-closed），保证内网域名端点
+// 在发送路径上也进不去（配合 validateSubscription 的字面量校验）。
+func resolveAndDial(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("pushsvc: dial addr %q: %w", addr, err)
+	}
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("pushsvc: resolve %s: %w", host, err)
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("pushsvc: resolve %s: no addresses", host)
+	}
+	for _, ia := range ips {
+		if !isPublicIP(ia.IP) {
+			return nil, fmt.Errorf("pushsvc: endpoint %s resolves to non-public IP %s (refusing to connect)", host, ia.IP)
+		}
+	}
+	var lastErr error
+	for _, ia := range ips {
+		d := net.Dialer{Timeout: 10 * time.Second}
+		conn, derr := d.DialContext(ctx, network, net.JoinHostPort(ia.IP.String(), port))
+		if derr == nil {
+			return conn, nil
+		}
+		lastErr = derr
+	}
+	return nil, lastErr
 }
 
 // Send delivers one payload to one subscription.

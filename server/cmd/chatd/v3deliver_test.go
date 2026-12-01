@@ -27,7 +27,7 @@ func v3GreyOn(a *assembly) {
 // waitMailboxRows 等待 mailbox_entries 行数达到 n（组提交 50ms，给 5s 余量）。
 func waitMailboxRows(t *testing.T, a *assembly, n int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testTimeout())
 	for time.Now().Before(deadline) {
 		var c int
 		if err := a.hot.DB.QueryRow(`SELECT COUNT(*) FROM mailbox_entries`).Scan(&c); err == nil && c >= n {
@@ -158,7 +158,7 @@ func TestV3DeliverKind15AckAdvancesCursor(t *testing.T) {
 	if cur := a.v3.Hub.Cursor(uid); cur != 3 {
 		t.Fatalf("cursor after ack=3 want 3, got %d", cur)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testTimeout())
 	for time.Now().Before(deadline) {
 		var stored int64
 		if err := a.hot.DB.QueryRow(

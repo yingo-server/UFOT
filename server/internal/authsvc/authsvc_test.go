@@ -114,7 +114,9 @@ func (e *testEnv) post(t *testing.T, path, body string, out any) (int, string) {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	if out != nil {
-		_ = json.Unmarshal(raw.Bytes(), out)
+		if err := json.Unmarshal(raw.Bytes(), out); err != nil {
+			t.Fatalf("decode %s: %v (body=%s)", path, err, raw.String())
+		}
 	}
 	return resp.StatusCode, raw.String()
 }

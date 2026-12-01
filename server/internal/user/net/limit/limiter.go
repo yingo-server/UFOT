@@ -50,7 +50,24 @@ func (v Verdict) String() string {
 const KindPriority uint32 = 1_000_000
 
 // PriorityFlag 是 Envelope.Flags 中的高优标志位。
+//
+// 安全语义（§5.6 修复）：该标志来自客户端，不可信。路由层只在
+// IsServerPriorityKind(kind) 为真（服务端内部帧，如系下行高优控制帧）
+// 时才依据它切换 KindPriority 桶；客户端上行帧即使置位也被忽略，
+// 始终按真实 kind 查桶。
 const PriorityFlag uint32 = 1 << 0
+
+// serverPriorityKinds 是允许使用 KindPriority 桶的服务端内部帧白名单。
+// 客户端上行可发送的 kind 一律不在其中（安全遗留 §5.6：限流桶选择
+// 属服务端信任边界，不接受客户端指定）。
+var serverPriorityKinds = map[uint32]bool{}
+
+// IsServerPriorityKind 报告 kind 是否为服务端侧允许走高优桶的内部帧。
+// 当前白名单为空：仅服务端内部调用 AllowAt(..., KindPriority, ...) 才走
+// 高优桶；任何携带 PriorityFlag 的上行帧都按真实 kind 查桶。
+func IsServerPriorityKind(kind uint32) bool {
+	return serverPriorityKinds[kind]
+}
 
 // Rule 单个 kind 的令牌桶参数（security-spec §1.2.2 表一行）。
 type Rule struct {

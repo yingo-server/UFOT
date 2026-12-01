@@ -47,7 +47,7 @@ func dialTokenJSON(t *testing.T, addr, token string) *websocket.Conn {
 	t.Helper()
 	hdr := http.Header{}
 	hdr.Set("Cookie", "access_token="+token)
-	dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second}
+	dialer := websocket.Dialer{HandshakeTimeout: testTimeout()}
 	conn, resp, err := dialer.Dial("ws://"+addr+"/ws", hdr)
 	if err != nil {
 		status := 0
@@ -109,7 +109,7 @@ func TestJSONWirePingPong(t *testing.T) {
 	pl, _ := (&chatpb.Ping{ClientMs: 1234}).Marshal()
 	writeJSONFrame(t, conn, jsonEnvelope{ID: 1, Kind: kinds.KindPing, Payload: pl})
 
-	env := readJSONKind(t, conn, kinds.KindPong, 5*time.Second)
+	env := readJSONKind(t, conn, kinds.KindPong, testTimeout())
 	var pong chatpb.Pong
 	if err := pong.Unmarshal(env.Payload); err != nil {
 		t.Fatalf("PONG payload not protobuf-decodable: %v (%q)", err, env.Payload)
@@ -132,7 +132,7 @@ func TestJSONWireMsgSendAck(t *testing.T) {
 	text, _ := json.Marshal(map[string]any{"text": "hello json", "clientMsgId": "json-1"})
 	writeJSONFrame(t, conn, jsonEnvelope{ID: 2, Kind: kinds.KindMsgSend, ConvID: uint64(cid), Payload: text})
 
-	ack := readJSONKind(t, conn, kinds.KindMsgAck, 8*time.Second)
+	ack := readJSONKind(t, conn, kinds.KindMsgAck, testTimeout())
 	if len(ack.Payload) == 0 {
 		t.Fatal("MSG_ACK carried no payload")
 	}
@@ -154,7 +154,7 @@ func TestJSONWireErrorIsJSON(t *testing.T) {
 		t.Fatalf("write malformed frame: %v", err)
 	}
 
-	env := readJSONKind(t, conn, kinds.KindError, 5*time.Second)
+	env := readJSONKind(t, conn, kinds.KindError, testTimeout())
 	if len(env.Payload) == 0 {
 		t.Fatal("ERROR carried no payload")
 	}

@@ -77,7 +77,7 @@ func TestE2ECallSignalRelay(t *testing.T) {
 	if err := ca.WriteMessage(websocket.BinaryMessage, createRaw); err != nil {
 		t.Fatalf("write CONV_CREATE: %v", err)
 	}
-	resEnv, seen := readKind(t, ca, kinds.KindConvDataResult, 8*time.Second)
+	resEnv, seen := readKind(t, ca, kinds.KindConvDataResult, testTimeout())
 	var res wire.DataResult
 	if err := json.Unmarshal(resEnv.Payload, &res); err != nil || !res.Ok {
 		t.Fatalf("CONV_CREATE failed: %v %q (seen=%v)", err, resEnv.Payload, seen)
@@ -95,7 +95,7 @@ func TestE2ECallSignalRelay(t *testing.T) {
 		CallID: callID, ConvID: uint64(cid), ToUserID: uint64(bob.UserID),
 		SDP: "v=0\r\no=- offer", Media: "audio", FromUserID: 999999, // forged, must be overwritten
 	})
-	offerEnv, _ := readKind(t, cb, kinds.KindCallOffer, 8*time.Second)
+	offerEnv, _ := readKind(t, cb, kinds.KindCallOffer, testTimeout())
 	offer := decodeCallEnv(t, offerEnv)
 	if offer.CallID != callID {
 		t.Fatalf("offer callId = %q, want %q", offer.CallID, callID)
@@ -108,7 +108,7 @@ func TestE2ECallSignalRelay(t *testing.T) {
 	writeCallFrame(t, cb, 11, uint32(kinds.KindCallAnswer), cid, wire.CallSignal{
 		CallID: callID, SDP: "v=0\r\no=- answer", FromUserID: uint64(bob.UserID),
 	})
-	ansEnv, _ := readKind(t, ca, kinds.KindCallAnswer, 8*time.Second)
+	ansEnv, _ := readKind(t, ca, kinds.KindCallAnswer, testTimeout())
 	ans := decodeCallEnv(t, ansEnv)
 	if ans.CallID != callID || ans.FromUserID != uint64(bob.UserID) {
 		t.Fatalf("answer = %+v, want callId %q from %d", ans, callID, bob.UserID)
@@ -118,7 +118,7 @@ func TestE2ECallSignalRelay(t *testing.T) {
 	writeCallFrame(t, ca, 12, uint32(kinds.KindCallHangup), cid, wire.CallSignal{
 		CallID: callID, Reason: "hangup", FromUserID: uint64(alice.UserID),
 	})
-	hangEnv, _ := readKind(t, cb, kinds.KindCallHangup, 8*time.Second)
+	hangEnv, _ := readKind(t, cb, kinds.KindCallHangup, testTimeout())
 	hang := decodeCallEnv(t, hangEnv)
 	if hang.CallID != callID || hang.Reason != "hangup" {
 		t.Fatalf("hangup = %+v, want callId %q reason hangup", hang, callID)

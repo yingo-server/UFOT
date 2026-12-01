@@ -95,12 +95,20 @@ func (s *Service) handlePhoneCode(w http.ResponseWriter, r *http.Request) *apiEr
 		s.lg.Error("insert otp failed", "err", err.Error())
 		return errInternal()
 	}
+	// 发送失败 ⇒ 请求失败并撤销已插入的 OTP 行（不再 200 假成功）：客户端
+	// 收到 challenge_id 却永远等不到短信只会白白消耗重发窗口与日配额。
 	if s.sms != nil && !s.cfg.DevOTP {
 		sctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		if err := s.sms.SendOTP(sctx, phone, code); err != nil {
-			s.lg.Error("sms send failed", "sub", subjectShort(index), "err", err.Error())
-		}
+		sendErr := s.sms.SendOTP(sctx, phone, code)
 		cancel()
+		if sendErr != nil {
+			s.lg.Error("sms send failed", "sub", subjectShort(index), "err", sendErr.Error())
+			if rerr := s.st.revokeOTP(ctx, challengeID); rerr != nil {
+				// 撤销失败也如实报 5xx（验证码未送达，challenge 已不可用）。
+				s.lg.Error("otp revoke after send failure failed", "challenge", shortToken(challengeID), "err", rerr.Error())
+			}
+			return errInternal()
+		}
 	}
 	s.lg.Info("otp issued", "type", "phone", "sub", subjectShort(index), "challenge", shortToken(challengeID))
 	s.writeJSON(w, http.StatusOK, challengeResponse{

@@ -40,6 +40,7 @@ import (
 	"github.com/yingo-server/UFOT/server/internal/mediasvc"
 	"github.com/yingo-server/UFOT/server/internal/pkg/featureflags"
 	"github.com/yingo-server/UFOT/server/internal/pkg/log"
+	"github.com/yingo-server/UFOT/server/internal/pkg/metrics"
 	"github.com/yingo-server/UFOT/server/internal/pushsvc"
 	"github.com/yingo-server/UFOT/server/internal/transport/embedded"
 	"github.com/yingo-server/UFOT/server/internal/user/app"
@@ -85,6 +86,11 @@ type assembly struct {
 	// （见 docs/push-setup.md §5）。
 	push *pushsvc.Service
 
+	// metricsSrv 是 Prometheus 抓取监听（metrics_listen；罪 7.3）。nil 或
+	// 未启动 = 未配置，指标端点不存在。
+	metricsSrv *metrics.Server
+	reg        *metrics.Registry
+
 	started time.Time
 }
 
@@ -94,6 +100,15 @@ func newAssembly(cfg *config, lg *log.Logger) (*assembly, error) {
 	a := &assembly{cfg: cfg, lg: lg, started: time.Now()}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+
+	// 0. Prometheus 抓取监听（罪 7.3：metrics_listen 不再是幽灵配置）。
+	reg, metricsSrv, err := newMetricsServer(cfg)
+	if err != nil {
+		return nil, err
+	}
+	a.metricsSrv = metricsSrv
+	a.reg = reg
+	registerBaseMetrics(reg, a)
 
 	// 1. hot database (+ migrations).
 	if err := os.MkdirAll(filepath.Dir(cfg.HotDB), 0o750); err != nil {
@@ -174,7 +189,7 @@ func newAssembly(cfg *config, lg *log.Logger) (*assembly, error) {
 	// the gateway to the abuse surface the limiter exists to stop.
 	if isProduction(cfg) && !cfg.RateLimitEnabled {
 		return nil, fmt.Errorf("chatd: rate_limit_enabled=false is not allowed in production " +
-			"(https + APP_ENV!=dev); it exists only for capacity testing")
+			"(APP_ENV=prod/production); it exists only for capacity testing")
 	}
 
 	signer := authn.NewSigner(priv).WithKID("k1")

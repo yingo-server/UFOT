@@ -209,6 +209,7 @@ func parseVersion(base string) (int, bool) {
 //
 //	_migrations(domain TEXT, version INT, name TEXT, applied_at INT,
 //	            checksum TEXT, PRIMARY KEY(domain, version))
+//
 // The migration ledger table is a fixed identifier baked into these constant
 // statements — no runtime Sprintf of SQL text (review chapter 4 issue 4.17).
 const (
@@ -220,7 +221,7 @@ const (
 	checksum   TEXT    NOT NULL,
 	PRIMARY KEY (domain, version)
 )`
-	selectMigrationsSQL = `SELECT domain, version, checksum FROM "_migrations"`
+	selectMigrationsSQL      = `SELECT domain, version, checksum FROM "_migrations"`
 	insertMigrationSQLiteSQL = `INSERT INTO "_migrations" (domain, version, name, applied_at, checksum) VALUES (?, ?, ?, ?, ?)`
 	insertMigrationPGSQL     = `INSERT INTO "_migrations" (domain, version, name, applied_at, checksum) VALUES ($1, $2, $3, $4, $5)`
 )
