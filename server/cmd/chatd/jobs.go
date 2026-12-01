@@ -28,7 +28,6 @@ import (
 	"github.com/yingo-server/UFOT/server/internal/data/store/pg"
 	"github.com/yingo-server/UFOT/server/internal/data/store/sqlite"
 	"github.com/yingo-server/UFOT/server/internal/pkg/log"
-	"github.com/yingo-server/UFOT/server/internal/proto/kinds"
 )
 
 // jobPlane bundles the scheduler and its units.
@@ -127,7 +126,7 @@ func archiveSpec(pol *policy.Store, lg *log.Logger) job.Spec {
 		}
 		return job.Spec{Kind: job.CronDaily, Hour: 4, Min: 0}
 	}
-	_ = kinds.KindJobTrigger // doc link
+
 	switch kind {
 	case job.CronInterval:
 		return job.Spec{Kind: job.CronInterval, Interval: time.Duration(h) * time.Second}

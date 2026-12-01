@@ -58,6 +58,8 @@ type Pipeline struct {
 	sess *session.Manager
 	sup  *supervisor.Supervisor
 
+	ver *verifier.Verifier // 能力表走原子快照；SIGHUP 热更（罪 3.6）
+
 	peers  []transport.Peer
 	rws    []*framerw.FrameRW
 	conns  map[uint64]transport.Peer
@@ -106,9 +108,12 @@ func Assemble(cfg Config, peers ...transport.Peer) (*Pipeline, error) {
 		chVer: make(chan *proto.Frame, 256), chData: make(chan *proto.Frame, 256),
 		chEgress: make(chan *proto.Frame, 256),
 		rejects:  make(chan *proto.Reject, 64), runErr: make(chan error, 1),
-		subs:     map[subKey]subHandle{}, subCtx: context.Background(),
+		subs: map[subKey]subHandle{}, subCtx: context.Background(),
 	}
 	p.cfg.Egress.Rejects = p.rejects
+	// Verifier 在装配期构造：能力表走原子快照，SIGHUP 可随时热更（罪 3.6），
+	// 且不存在 Run 启动与 reload 之间的指针数据竞争。
+	p.ver = verifier.New(p.chData, p.chEgress, p.rejects, cfg.LayerCaps)
 	for k, ts := range cfg.RouteFromData {
 		p.rtr.SetFromData(k, ts)
 	}
@@ -202,8 +207,7 @@ func (p *Pipeline) Run(ctx context.Context) error {
 			}
 		}(rw)
 	}
-	v := verifier.New(p.chData, p.chEgress, p.rejects, p.cfg.LayerCaps)
-	go func() { _ = v.Run(ctx) }()
+	go func() { _ = p.ver.Run(ctx) }()
 	go p.controlLoop(ctx)
 	go p.dispatchLoop(ctx)
 	go p.writeLoop(ctx)
@@ -365,6 +369,22 @@ func (p *Pipeline) Drain(ctx context.Context) { p.sup.Drain(ctx) }
 // SetRoute 覆盖/追加一条 kind 的投递规则（SIGHUP 白名单：路由表热更）。
 // 装配层用它补齐 101→data、103→user 这类精确路由。
 func (p *Pipeline) SetRoute(kind uint32, targets []router.Target) { p.rtr.Set(kind, targets) }
+
+// SetLayerCaps 原子替换 Verifier 能力表快照（SIGHUP 白名单，与 SetRoute 对齐）。
+// nil 恢复启动时的默认能力集。可在 Run 前或运行中调用。
+func (p *Pipeline) SetLayerCaps(caps map[string][]kinds.Kind) {
+	if p == nil || p.ver == nil {
+		return
+	}
+	if caps == nil {
+		caps = defaultCaps()
+	}
+	raw := make(map[string][]uint32, len(caps))
+	for layer, ks := range caps {
+		raw[layer] = append([]uint32(nil), ks...)
+	}
+	p.ver.SetCaps(raw)
+}
 
 // Snapshot 返回总线/egress 的观测快照（SIGUSR1 状态 dump、指标采集）。
 func (p *Pipeline) Snapshot() map[string]string {

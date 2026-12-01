@@ -98,128 +98,13 @@ func newFrameSource(resolve uidResolver, lg *log.Logger) pipe.FrameSource {
 	}
 }
 
-// payloadForPipe converts the protobuf payload of the kinds the data pipe
-// parses into the pipe's placeholder wire structs (data/pipe/wire, JSON).
-//
-// Why here: the pipe is deliberately wire-agnostic ("the assembly installs the
-// chatpb-backed FrameSource; when chatpb lands the FrameSource is the only code
-// that changes" — data/pipe/req.go). This function is that adapter. Kinds the
-// pipe does not parse are passed through verbatim.
-//
-// NOTE: MSG_SEND content is stored in the same form the pipe received it
-// (currently the wire JSON), because the pipe persists req.Payload verbatim.
+// payloadForPipe 按 kind 分派到各 payload adapter（每个 kind 一个函数）。
+// 这是 assembly ↔ wire-agnostic data pipe 之间唯一的 payload 适配入口：
+// 未知 kind 原样透传，避免把业务 kind 知识扩散到 pipe 层。
 func payloadForPipe(kind uint32, payload []byte) []byte {
 	switch kind {
 	case kinds.KindMsgSend:
-		// Browser clients speak the JSON wire form (snake_case); native
-		// clients speak protobuf. Accept both so MSG_SEND works end to end.
-		if isJSONPayload(payload) {
-			var raw struct {
-				ClientMsgID      string `json:"client_msg_id"`
-				ClientMsgIDCamel string `json:"clientMsgId"`
-				Text             string `json:"text"`
-				ReplyTo          uint64 `json:"reply_to"`
-				ReplyToCamel     uint64 `json:"replyTo"`
-				Media            []struct {
-					MediaID    string `json:"media_id"`
-					MediaIDCam string `json:"mediaId"`
-					MType      int32  `json:"mtype"`
-					Name       string `json:"name"`
-					Size       int64  `json:"size"`
-					Mime       string `json:"mime"`
-					Width      uint32 `json:"width"`
-					Height     uint32 `json:"height"`
-					DurationMs uint32 `json:"duration_ms"`
-					DurationMc uint32 `json:"durationMs"`
-				} `json:"media"`
-				Content *struct {
-					Media []struct {
-						MediaID    string `json:"media_id"`
-						MediaIDCam string `json:"mediaId"`
-						MType      int32  `json:"mtype"`
-						Name       string `json:"name"`
-						Size       int64  `json:"size"`
-						Mime       string `json:"mime"`
-						Width      uint32 `json:"width"`
-						Height     uint32 `json:"height"`
-						DurationMs uint32 `json:"duration_ms"`
-						DurationMc uint32 `json:"durationMs"`
-					} `json:"media"`
-				} `json:"content"`
-			}
-			if err := json.Unmarshal(payload, &raw); err == nil {
-				clientMsgID := raw.ClientMsgID
-				if clientMsgID == "" {
-					clientMsgID = raw.ClientMsgIDCamel
-				}
-				replyTo := raw.ReplyTo
-				if replyTo == 0 {
-					replyTo = raw.ReplyToCamel
-				}
-				media := make([]wire.Media, 0, len(raw.Media))
-				for _, m := range raw.Media {
-					id := m.MediaID
-					if id == "" {
-						id = m.MediaIDCam
-					}
-					dm := m.DurationMs
-					if dm == 0 {
-						dm = m.DurationMc
-					}
-					media = append(media, wire.Media{MediaID: id, MType: m.MType, Name: m.Name,
-						Size: m.Size, Mime: m.Mime, Width: m.Width, Height: m.Height, DurationMs: dm})
-				}
-				if len(media) == 0 && raw.Content != nil {
-					for _, m := range raw.Content.Media {
-						id := m.MediaID
-						if id == "" {
-							id = m.MediaIDCam
-						}
-						dm := m.DurationMs
-						if dm == 0 {
-							dm = m.DurationMc
-						}
-						media = append(media, wire.Media{MediaID: id, MType: m.MType, Name: m.Name,
-							Size: m.Size, Mime: m.Mime, Width: m.Width, Height: m.Height, DurationMs: dm})
-					}
-				}
-				if out, err := json.Marshal(wire.MessagePayload{
-					ClientMsgID: clientMsgID,
-					Text:        raw.Text,
-					Media:       media,
-					ReplyTo:     replyTo,
-				}); err == nil {
-					return out
-				}
-			}
-			return payload
-		}
-		var m chatpb.MessagePayload
-		if err := m.Unmarshal(payload); err != nil {
-			return payload
-		}
-		pbMedia := m.GetMedia()
-		if len(pbMedia) == 0 && m.GetContent() != nil {
-			pbMedia = m.GetContent().GetMedia()
-		}
-		media := make([]wire.Media, 0, len(pbMedia))
-		for _, mm := range pbMedia {
-			media = append(media, wire.Media{
-				MediaID: mm.GetMediaId(), MType: mm.GetMtype(), Name: mm.GetName(),
-				Size: mm.GetSize(), Mime: mm.GetMime(), Width: mm.GetWidth(),
-				Height: mm.GetHeight(), DurationMs: mm.GetDurationMs(),
-			})
-		}
-		out, err := json.Marshal(wire.MessagePayload{
-			ClientMsgID: m.GetClientMsgId(),
-			Text:        m.GetText(),
-			Media:       media,
-			ReplyTo:     m.GetReplyTo(),
-		})
-		if err != nil {
-			return payload
-		}
-		return out
+		return msgSendPayload(payload)
 	case kinds.KindMsgRead, kinds.KindMsgDelivered, kinds.KindMsgDelete, kinds.KindMsgRecall,
 		kinds.KindTyping, kinds.KindPresenceUpdate:
 		// Client chat kinds the pipe parses directly. Accept both wire forms:
@@ -233,56 +118,177 @@ func payloadForPipe(kind uint32, payload []byte) []byte {
 		// protobuf is normalised into those structs.
 		return convertDomainV2Payload(kind, payload)
 	case kinds.KindSyncRequest:
-		// SYNC_REQUEST (8): normalize either the browser JSON form
-		// ({convId,sinceSeq,limit} or snake_case) or the native protobuf
-		// chatpb.SyncRequest into the pipe's wire.ReadHistory JSON shape that
-		// onSyncRequest parses.
-		if isJSONPayload(payload) {
-			var raw struct {
-				ConvID     uint64 `json:"convId"`
-				ConvIDSnk  uint64 `json:"conv_id"`
-				SinceSeq   uint64 `json:"sinceSeq"`
-				SinceSnake uint64 `json:"since_seq"`
-				Limit      uint32 `json:"limit"`
+		return syncRequestPayload(payload)
+	case kinds.KindReadHistory:
+		return readHistoryPayload(payload)
+	}
+	return payload
+}
+
+// msgSendPayload 把 MSG_SEND 的 JSON / protobuf payload 归一化为 pipe 的
+// wire.MessagePayload JSON。snake_case 是文档契约；camelCase 仍作为旧客户端
+// 兼容别名接受（罪 3.2 的协议变更需单独评审，现有 e2e 测试依赖此兼容）。
+func msgSendPayload(payload []byte) []byte {
+	if isJSONPayload(payload) {
+		var raw struct {
+			ClientMsgID      string `json:"client_msg_id"`
+			ClientMsgIDCamel string `json:"clientMsgId"`
+			Text             string `json:"text"`
+			ReplyTo          uint64 `json:"reply_to"`
+			ReplyToCamel     uint64 `json:"replyTo"`
+			Media            []struct {
+				MediaID    string `json:"media_id"`
+				MediaIDCam string `json:"mediaId"`
+				MType      int32  `json:"mtype"`
+				Name       string `json:"name"`
+				Size       int64  `json:"size"`
+				Mime       string `json:"mime"`
+				Width      uint32 `json:"width"`
+				Height     uint32 `json:"height"`
+				DurationMs uint32 `json:"duration_ms"`
+				DurationMc uint32 `json:"durationMs"`
+			} `json:"media"`
+			Content *struct {
+				Media []struct {
+					MediaID    string `json:"media_id"`
+					MediaIDCam string `json:"mediaId"`
+					MType      int32  `json:"mtype"`
+					Name       string `json:"name"`
+					Size       int64  `json:"size"`
+					Mime       string `json:"mime"`
+					Width      uint32 `json:"width"`
+					Height     uint32 `json:"height"`
+					DurationMs uint32 `json:"duration_ms"`
+					DurationMc uint32 `json:"durationMs"`
+				} `json:"media"`
+			} `json:"content"`
+		}
+		if err := json.Unmarshal(payload, &raw); err != nil {
+			return payload
+		}
+		clientMsgID := raw.ClientMsgID
+		if clientMsgID == "" {
+			clientMsgID = raw.ClientMsgIDCamel
+		}
+		replyTo := raw.ReplyTo
+		if replyTo == 0 {
+			replyTo = raw.ReplyToCamel
+		}
+		media := make([]wire.Media, 0, len(raw.Media))
+		for _, m := range raw.Media {
+			id := m.MediaID
+			if id == "" {
+				id = m.MediaIDCam
 			}
-			if err := json.Unmarshal(payload, &raw); err == nil {
-				convID := raw.ConvID
-				if convID == 0 {
-					convID = raw.ConvIDSnk
+			dm := m.DurationMs
+			if dm == 0 {
+				dm = m.DurationMc
+			}
+			media = append(media, wire.Media{MediaID: id, MType: m.MType, Name: m.Name,
+				Size: m.Size, Mime: m.Mime, Width: m.Width, Height: m.Height, DurationMs: dm})
+		}
+		if len(media) == 0 && raw.Content != nil {
+			for _, m := range raw.Content.Media {
+				id := m.MediaID
+				if id == "" {
+					id = m.MediaIDCam
 				}
-				since := raw.SinceSeq
-				if since == 0 {
-					since = raw.SinceSnake
+				dm := m.DurationMs
+				if dm == 0 {
+					dm = m.DurationMc
 				}
-				if out, err := json.Marshal(wire.ReadHistory{ConvID: convID, SinceSeq: since, Limit: raw.Limit}); err == nil {
-					return out
-				}
+				media = append(media, wire.Media{MediaID: id, MType: m.MType, Name: m.Name,
+					Size: m.Size, Mime: m.Mime, Width: m.Width, Height: m.Height, DurationMs: dm})
 			}
 		}
-		var sr chatpb.SyncRequest
-		if err := sr.Unmarshal(payload); err == nil {
-			if out, err := json.Marshal(wire.ReadHistory{ConvID: sr.GetConvId(), SinceSeq: sr.GetSinceSeq(), Limit: sr.GetLimit()}); err == nil {
+		if out, err := json.Marshal(wire.MessagePayload{
+			ClientMsgID: clientMsgID,
+			Text:        raw.Text,
+			Media:       media,
+			ReplyTo:     replyTo,
+		}); err == nil {
+			return out
+		}
+		return payload
+	}
+	var m chatpb.MessagePayload
+	if err := m.Unmarshal(payload); err != nil {
+		return payload
+	}
+	pbMedia := m.GetMedia()
+	if len(pbMedia) == 0 && m.GetContent() != nil {
+		pbMedia = m.GetContent().GetMedia()
+	}
+	media := make([]wire.Media, 0, len(pbMedia))
+	for _, mm := range pbMedia {
+		media = append(media, wire.Media{
+			MediaID: mm.GetMediaId(), MType: mm.GetMtype(), Name: mm.GetName(),
+			Size: mm.GetSize(), Mime: mm.GetMime(), Width: mm.GetWidth(),
+			Height: mm.GetHeight(), DurationMs: mm.GetDurationMs(),
+		})
+	}
+	out, err := json.Marshal(wire.MessagePayload{
+		ClientMsgID: m.GetClientMsgId(),
+		Text:        m.GetText(),
+		Media:       media,
+		ReplyTo:     m.GetReplyTo(),
+	})
+	if err != nil {
+		return payload
+	}
+	return out
+}
+
+// syncRequestPayload 归一化 SYNC_REQUEST（8）。JSON 以 snake_case
+// （conv_id / since_seq / limit）为契约；camelCase 别名保留兼容（罪 3.2 SKIP）。
+func syncRequestPayload(payload []byte) []byte {
+	if isJSONPayload(payload) {
+		var raw struct {
+			ConvID     uint64 `json:"conv_id"`
+			ConvIDSnk  uint64 `json:"convId"`
+			SinceSeq   uint64 `json:"since_seq"`
+			SinceSnake uint64 `json:"sinceSeq"`
+			Limit      uint32 `json:"limit"`
+		}
+		if err := json.Unmarshal(payload, &raw); err == nil {
+			convID := raw.ConvID
+			if convID == 0 {
+				convID = raw.ConvIDSnk
+			}
+			since := raw.SinceSeq
+			if since == 0 {
+				since = raw.SinceSnake
+			}
+			if out, err := json.Marshal(wire.ReadHistory{ConvID: convID, SinceSeq: since, Limit: raw.Limit}); err == nil {
 				return out
 			}
 		}
-		return payload
-	case kinds.KindReadHistory:
-		var r chatpb.ReadHistory
-		if err := r.Unmarshal(payload); err != nil {
-			return payload
+	}
+	var sr chatpb.SyncRequest
+	if err := sr.Unmarshal(payload); err == nil {
+		if out, err := json.Marshal(wire.ReadHistory{ConvID: sr.GetConvId(), SinceSeq: sr.GetSinceSeq(), Limit: sr.GetLimit()}); err == nil {
+			return out
 		}
-		out, err := json.Marshal(wire.ReadHistory{
-			ConvID:    r.GetConvId(),
-			SinceSeq:  r.GetSinceSeq(),
-			Limit:     r.GetLimit(),
-			ColdMerge: r.GetColdMerge(),
-		})
-		if err != nil {
-			return payload
-		}
-		return out
 	}
 	return payload
+}
+
+// readHistoryPayload 归一化 READ_HISTORY（920）的 protobuf payload。
+func readHistoryPayload(payload []byte) []byte {
+	var r chatpb.ReadHistory
+	if err := r.Unmarshal(payload); err != nil {
+		return payload
+	}
+	out, err := json.Marshal(wire.ReadHistory{
+		ConvID:    r.GetConvId(),
+		SinceSeq:  r.GetSinceSeq(),
+		Limit:     r.GetLimit(),
+		ColdMerge: r.GetColdMerge(),
+	})
+	if err != nil {
+		return payload
+	}
+	return out
 }
 
 // convertChatPayload normalizes the uplink payload of 104/105/107/108/230/400
@@ -535,7 +541,17 @@ func wrapConvReq(op uint32, cid uint64, requestID string, body []byte) []byte {
 }
 
 func isJSONPayload(b []byte) bool {
-	return len(b) > 0 && b[0] == '{'
+	for _, c := range b {
+		switch c {
+		case ' ', '\t', '\r', '\n':
+			continue
+		case '{':
+			return true
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // installEmit installs the chatpb-backed outbound converter. SrcLayer is

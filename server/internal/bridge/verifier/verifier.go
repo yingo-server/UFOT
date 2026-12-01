@@ -7,6 +7,7 @@ package verifier
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/yingo-server/UFOT/server/internal/proto"
 )
@@ -17,26 +18,38 @@ const (
 	CodeNoCapability uint32 = 2 // kind 超出层能力集
 )
 
-// Verifier 校验级。能力表 map[layer]set(kinds) 由配置注入（启动时静态）。
+// caps holds an immutable snapshot of layer→kind sets behind an atomic
+// pointer. SetCaps hot-swaps it (SIGHUP); check always reads one consistent
+// snapshot, so a reload never tears a capability table mid-verification.
+type capsSnapshot map[string]map[uint32]bool
+
+// Verifier 校验级。能力表 map[layer]set(kinds) 由配置注入，可热更。
 type Verifier struct {
 	In      chan *proto.Frame
 	Out     chan *proto.Frame
 	Rejects chan *proto.Reject
 
-	caps map[string]map[uint32]bool // layer → kind 集合
+	caps atomic.Pointer[capsSnapshot]
 }
 
 // New 构造。caps 形如 {"user": []kinds.Kind{...}}，内部转 set。
 func New(in, out chan *proto.Frame, rejects chan *proto.Reject, caps map[string][]uint32) *Verifier {
-	v := &Verifier{In: in, Out: out, Rejects: rejects, caps: map[string]map[uint32]bool{}}
+	v := &Verifier{In: in, Out: out, Rejects: rejects}
+	v.SetCaps(caps)
+	return v
+}
+
+// SetCaps 原子替换能力表快照（SIGHUP 热更白名单）。nil/空 map 得到空表。
+func (v *Verifier) SetCaps(caps map[string][]uint32) {
+	snap := capsSnapshot{}
 	for layer, ks := range caps {
-		set := map[uint32]bool{}
+		set := make(map[uint32]bool, len(ks))
 		for _, k := range ks {
 			set[k] = true
 		}
-		v.caps[layer] = set
+		snap[layer] = set
 	}
-	return v
+	v.caps.Store(&snap)
 }
 
 // Run 消费 In，合法帧投 Out；非法帧投 Rejects 并丢弃。
@@ -76,7 +89,8 @@ func (v *Verifier) check(f *proto.Frame) (*proto.Reject, bool) {
 	if f.Meta != nil {
 		layer = f.Meta.SrcLayer
 	}
-	set, ok := v.caps[layer]
+	snap := *v.caps.Load()
+	set, ok := snap[layer]
 	if !ok {
 		return &proto.Reject{Kind: f.Kind, Code: CodeUnknownLayer, Reason: "source layer not registered: " + layer}, true
 	}

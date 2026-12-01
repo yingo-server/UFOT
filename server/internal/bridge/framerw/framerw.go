@@ -10,12 +10,9 @@ import (
 	"encoding/hex"
 	"time"
 
-	"github.com/yingo-server/UFOT/server/internal/pkg/log"
 	"github.com/yingo-server/UFOT/server/internal/proto"
 	"github.com/yingo-server/UFOT/server/internal/transport"
 )
-
-var lg = log.For("framerw")
 
 // FrameRW 持有一个 Peer 的读写循环。
 // 读侧：Frames() → 打 FrameMeta → Out；写侧：Write → Peer.Send。
@@ -105,5 +102,3 @@ func newTraceID() string {
 	}
 	return hex.EncodeToString(b[:])
 }
-
-var _ = lg.Info // 保留组件 logger 锚点

@@ -355,7 +355,7 @@ func newAssembly(cfg *config, lg *log.Logger) (*assembly, error) {
 		DevOTP:         cfg.DevOTP,
 		SecureCookies:  strings.HasPrefix(cfg.PublicOrigin, "https://"),
 		CookieSameSite: cookieSameSite,
-		Logger: log.For("authsvc"),
+		Logger:         log.For("authsvc"),
 		// The login-method switches live in policy.json ("auth.methods").
 		// The closure reads the LIVE snapshot, so a policy reload (SIGHUP)
 		// flips a login method without a restart.
@@ -789,6 +789,9 @@ func (a *assembly) close() {
 // reload implements SIGHUP (whitelist: policy + feature flags + rate limits).
 // Anything else (listen address, keys, DB paths) requires a restart.
 func (a *assembly) reload(ctx context.Context) {
+	if a.pipeline != nil {
+		a.refreshBridgeCaps()
+	}
 	if a.policy != nil {
 		changed, err := a.policy.Reload()
 		if err != nil {
@@ -853,6 +856,15 @@ func (a *assembly) reload(ctx context.Context) {
 	}
 	sent := a.user.Broadcast(body)
 	a.lg.Info("feature flags republished", "version", version, "conns", sent)
+}
+
+// refreshBridgeCaps 把 Verifier 能力表恢复到当前配置集（SIGHUP 白名单）。
+// 当前 policy.json 没有独立的 layer_caps 段，因此刷新为默认集；将来若加入
+// 配置段，只需在此处构造 map 传进去，Verifier 侧已是原子快照。
+func (a *assembly) refreshBridgeCaps() {
+	if a.pipeline != nil {
+		a.pipeline.SetLayerCaps(nil)
+	}
 }
 
 // callStats returns the in-process call table occupancy for the status dump

@@ -7,7 +7,6 @@ package frame
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +36,9 @@ var (
 )
 
 // envelopeFields 是 chatpb.Envelope 已定义字段号白名单（proto/chat.proto）。
+// reserved 8,9,12,13,14: defined by proto/chat.proto but intentionally
+// absent from the wire contract; they must be rejected like any other
+// unknown field.
 var envelopeFields = map[int]bool{
 	1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true,
 	10: true, 11: true, 15: true,
@@ -51,11 +53,11 @@ func Decode(b []byte) (*chatpb.Envelope, error) {
 	if len(b) > MaxFrameBytes {
 		return nil, fmt.Errorf("%w: %d > %d", ErrFrameTooLarge, len(b), MaxFrameBytes)
 	}
-	// Wire format is auto-detected: a leading '{' is the JSON form used by the
-	// browser client (browsers default to JSON so they need no protobuf
-	// runtime), everything else is protobuf. Both paths get identical limits
-	// and validation — the format is transport convenience, not a trust boundary.
-	if b[0] == '{' {
+	// Wire format is auto-detected: a leading '{' (after optional JSON
+	// whitespace) is the JSON form used by the browser client, everything
+	// else is protobuf. Both paths get identical limits and validation —
+	// the format is transport convenience, not a trust boundary.
+	if isJSONFrame(b) {
 		return decodeJSON(b)
 	}
 	if err := checkEnvelopeFields(b); err != nil {
@@ -69,6 +71,23 @@ func Decode(b []byte) (*chatpb.Envelope, error) {
 		return nil, fmt.Errorf("%w: kind=0", ErrBadFrame)
 	}
 	return env, nil
+}
+
+// isJSONFrame reports whether b starts with '{' after optional JSON
+// whitespace (space/tab/CR/LF). Without this, a JSON envelope with leading
+// whitespace is misparsed as protobuf and rejected.
+func isJSONFrame(b []byte) bool {
+	for _, c := range b {
+		switch c {
+		case ' ', '\t', '\r', '\n':
+			continue
+		case '{':
+			return true
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // jsonEnvelope is the JSON wire form of Envelope (snake_case field names, the
@@ -140,8 +159,6 @@ func EncodeJSON(env *chatpb.Envelope) ([]byte, error) {
 	}
 	return json.Marshal(je)
 }
-
-var _ = base64.StdEncoding // payload is []byte: encoding/json base64s it automatically
 
 // Encode 把 Envelope 编码为 WS 二进制消息。
 func Encode(env *chatpb.Envelope) ([]byte, error) {

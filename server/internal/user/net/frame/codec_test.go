@@ -90,3 +90,29 @@ func TestInternalFrameWrapUnwrap(t *testing.T) {
 		t.Fatalf("unwrap = %+v", got)
 	}
 }
+
+// TestLeadingWhitespaceJSON: 前导空白的 JSON 帧必须走 JSON 路径（罪 3.3）。
+func TestLeadingWhitespaceJSON(t *testing.T) {
+	env := &chatpb.Envelope{Kind: 101, RequestId: "ws-json", Payload: []byte("x")}
+	b, err := EncodeJSON(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Decode(append([]byte(" \t\r\n"), b...))
+	if err != nil {
+		t.Fatalf("leading-whitespace JSON rejected: %v", err)
+	}
+	if got.Kind != env.Kind || got.RequestId != env.RequestId {
+		t.Fatalf("roundtrip mismatch: %+v", got)
+	}
+}
+
+// TestReservedFieldRejected: proto 的 reserved 字段号不得被接受（罪 3.4）。
+func TestReservedFieldRejected(t *testing.T) {
+	env := &chatpb.Envelope{Kind: 101}
+	b, _ := env.Marshal()
+	b = append(b, 0x40, 0x01) // field 8, varint
+	if _, err := Decode(b); err == nil || !strings.Contains(err.Error(), "unknown") {
+		t.Fatalf("err = %v, want unknown field error", err)
+	}
+}
