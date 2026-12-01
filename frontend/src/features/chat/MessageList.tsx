@@ -2,24 +2,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '@/core/i18n/messages';
+import { fetchMediaBlob } from '@/core/domain/media';
+import type { MediaItem } from '@/core/domain/types';
 import { Icon } from '@/ui/primitives/Icon';
 import { IconButton } from '@/ui/primitives/controls';
 import { useReplyStore } from './replyStore';
+import { formatDay, formatTime } from './timeUtil';
 import type { ChatMessage } from '@/core/domain/types';
-
-function formatTime(ts: number): string {
-  const date = new Date(ts);
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-}
-
-function formatDay(ts: number): string {
-  const date = new Date(ts);
-  const today = new Date();
-  const yesterday = new Date(today.getTime() - 86_400_000);
-  if (date.toDateString() === today.toDateString()) return t('chat.today');
-  if (date.toDateString() === yesterday.toDateString()) return t('chat.yesterday');
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
 
 function statusIcon(status: ChatMessage['status']) {
   if (status === 'failed') return <Icon name="warning" size="sm" style={{ color: 'var(--red)' }} />;
@@ -28,6 +17,112 @@ function statusIcon(status: ChatMessage['status']) {
   if (status === 'read') return <Icon name="checkDouble" size="sm" />;
   return null;
 }
+
+/** 图片消息：fetch + blob URL（跨源部署必须带 Authorization），加载中骨架，失败降级文件名。 */
+function MediaPreview({ media }: { media: MediaItem }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const isImage = media.mtype === 1;
+
+  useEffect(() => {
+    if (!isImage) return;
+    let revoked = false;
+    let objectUrl: string | null = null;
+    setUrl(null);
+    setFailed(false);
+    fetchMediaBlob(media.mediaId)
+      .then((blob) => {
+        if (revoked) return;
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      })
+      .catch(() => {
+        if (!revoked) setFailed(true);
+      });
+    return () => {
+      revoked = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [media.mediaId, isImage]);
+
+  if (!isImage) {
+    return (
+      <div className="uf-media__item">
+        <Icon name={media.mtype === 2 ? 'mic' : 'file'} size="lg" />
+        <span className="uf-faint truncate">{media.name ?? media.mediaId}</span>
+      </div>
+    );
+  }
+  if (failed) {
+    return (
+      <div className="uf-media__item">
+        <Icon name="image" size="lg" />
+        <span className="uf-faint truncate">{media.name ?? media.mediaId}</span>
+      </div>
+    );
+  }
+  if (!url) {
+    return <div className="uf-media__item uf-media__item--loading" aria-label={t('common.imagePlaceholder')} />;
+  }
+  return (
+    <img
+      className="uf-media__image"
+      src={url}
+      alt={media.name ?? t('common.imagePlaceholder')}
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+/** 消息操作菜单：默认隐藏，hover / 长按 500ms 显示。 */
+function MessageActions({
+  onReply,
+  onEdit,
+  onForward,
+  onDelete,
+  onRecall,
+}: {
+  onReply: () => void;
+  onEdit: () => void;
+  onForward: () => void;
+  onDelete: () => void;
+  onRecall: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearTimer = () => {
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+  };
+  useEffect(() => clearTimer, []);
+
+  const startLongPress = () => {
+    clearTimer();
+    timer.current = setTimeout(() => setOpen(true), 500);
+  };
+
+  return (
+    <span
+      className={`uf-bubble__actions ${open ? 'uf-bubble__actions--open' : ''}`}
+      onPointerDown={startLongPress}
+      onPointerUp={clearTimer}
+      onPointerLeave={() => { clearTimer(); setOpen(false); }}
+      role="toolbar"
+      aria-label={t('msg.action.reply')}
+    >
+      <IconButton icon="reply" label={t('msg.action.reply')} size="sm" onClick={onReply} />
+      <IconButton icon="edit" label={t('msg.action.edit')} size="sm" onClick={onEdit} />
+      <IconButton icon="forward" label={t('msg.action.forward')} size="sm" onClick={onForward} />
+      <IconButton icon="trash" label={t('msg.action.delete')} size="sm" danger onClick={onDelete} />
+      <IconButton icon="warning" label={t('msg.action.recall')} size="sm" danger onClick={onRecall} />
+    </span>
+  );
+}
+
 export interface MessageListProps {
   messages: ChatMessage[];
   currentUserId: number;
@@ -100,9 +195,11 @@ export function MessageList({
         lastDay = day;
         const mine = message.senderId === currentUserId;
         const reply = messages.find((m) => m.msgId === message.replyTo);
+        // 稳定 key：乐观消息用 clientMsgId，ACK 后 msgId 变化也不会重建 DOM。
+        const key = message.clientMsgId || `m-${message.msgId}`;
 
         return (
-          <div key={`${message.msgId}`}>
+          <div key={key}>
             {showDay ? <div className="uf-daysep">{day}</div> : null}
             <div className={`uf-bubble-row ${mine ? 'uf-bubble-row--mine' : ''}`}>
               {!mine ? <span className="uf-bubble-row__spacer" /> : null}
@@ -116,13 +213,7 @@ export function MessageList({
                 {message.media?.length ? (
                   <div className="uf-media">
                     {message.media.map((media) => (
-                      <div key={media.mediaId} className="uf-media__item">
-                        <Icon
-                          name={media.mtype === 1 ? 'image' : media.mtype === 2 ? 'mic' : 'file'}
-                          size="lg"
-                        />
-                        <span className="uf-faint truncate">{media.name ?? media.mediaId}</span>
-                      </div>
+                      <MediaPreview key={media.mediaId} media={media} />
                     ))}
                   </div>
                 ) : null}
@@ -139,16 +230,16 @@ export function MessageList({
                 </span>
 
                 {mine && !message.tombstone ? (
-                  <span className="uf-bubble__actions">
-                    <IconButton icon="reply" label={t('msg.action.reply')} size="sm" onClick={() => setReplyTo(message)} />
-                    <IconButton icon="edit" label={t('msg.action.edit')} size="sm" onClick={() => onEdit(message.msgId, message.text)} />
-                    <IconButton icon="forward" label={t('msg.forward')} size="sm" onClick={() => onForward(message.msgId)} />
-                    <IconButton icon="trash" label={t('msg.action.delete')} size="sm" danger onClick={() => onDelete(message.msgId)} />
-                    <IconButton icon="warning" label={t('msg.action.recall')} size="sm" danger onClick={() => onRecall(message.msgId)} />
-                  </span>
+                  <MessageActions
+                    onReply={() => setReplyTo(message)}
+                    onEdit={() => onEdit(message.msgId, message.text)}
+                    onForward={() => onForward(message.msgId)}
+                    onDelete={() => onDelete(message.msgId)}
+                    onRecall={() => onRecall(message.msgId)}
+                  />
                 ) : null}
                 {mine && message.status === 'failed' ? (
-                  <button type="button" className="uf-retry" onClick={() => onRetry(message.msgId)}>{t("msg.retryHint")}</button>
+                  <button type="button" className="uf-retry" onClick={() => onRetry(message.msgId)}>{t('msg.retryHint')}</button>
                 ) : null}
               </div>
               {mine ? <span className="uf-bubble-row__spacer" /> : null}

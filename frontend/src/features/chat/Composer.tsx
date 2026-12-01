@@ -19,11 +19,26 @@ export function Composer({ convId }: { convId: number }) {
   const [uploading, setUploading] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pushToast = useUiStore((s) => s.pushToast);
   const replyTo = useReplyStore((s) => s.replyTo);
   const setReplyTo = useReplyStore((s) => s.setReplyTo);
   const conv = useConvStore((s) => s.conversations[convId]);
   const userId = useAuthStore((s) => s.session?.user_id ?? 0);
+
+  // 停止输入 3s 后发 typing=false，避免死分支（bridge.ts:165）。
+  const scheduleTypingStop = () => {
+    if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
+    typingStopTimer.current = setTimeout(() => {
+      sendTyping(convId, false);
+      typingStopTimer.current = null;
+    }, 3000);
+  };
+
+  useEffect(() => () => {
+    if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
+    sendTyping(convId, false);
+  }, [convId]);
 
   // 自适应高度
   useEffect(() => {
@@ -68,6 +83,9 @@ export function Composer({ convId }: { convId: number }) {
     setText('');
     setPendingMedia([]);
     setReplyTo(null);
+    if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
+    typingStopTimer.current = null;
+    sendTyping(convId, false);
   };
 
   const onPickFiles = async (files: FileList | null) => {
@@ -141,8 +159,10 @@ export function Composer({ convId }: { convId: number }) {
           onChange={(event) => {
             setText(event.target.value);
             sendTyping(convId, true);
+            scheduleTypingStop();
           }}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault();
               submit();

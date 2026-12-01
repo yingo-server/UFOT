@@ -1,9 +1,19 @@
 /* 功能页：卡片直角、无边框无阴影；层次靠 surface 色阶，气泡 3px。 */
 
+/* 登录：语义类，字体/颜色/圆角统一走 tokens.css，不依赖 Tailwind override */
+.uf-login { display: flex; min-height: 100dvh; align-items: center; justify-content: center; padding: var(--sp-7) var(--sp-5); }
+.uf-login__card { width: 100%; max-width: 448px; padding: var(--sp-6); border-radius: var(--r-l); background: var(--surface); }
+.uf-login__brand { margin-bottom: var(--sp-6); text-align: center; }
+.uf-login__logo { display: block; color: var(--text); font-size: var(--fs-2xl); font-weight: 600; letter-spacing: 0.42em; text-indent: 0.42em; }
+.uf-login__tagline { display: block; margin-top: var(--sp-3); color: var(--text-dim); font-size: var(--fs-xs); letter-spacing: 0.2em; text-transform: uppercase; }
+.uf-login__rule { display: block; width: 64px; height: 1px; margin: var(--sp-6) auto 0; background: var(--border); }
+.uf-login__form { display: flex; flex-direction: column; gap: var(--sp-5); }
+@media (orientation: landscape) and (max-height: 500px) { .uf-login { padding: var(--sp-3); } }
+
 /* 页面容器 */
 .uf-page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .uf-page__body { flex: 1; overflow-y: auto; padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
-.uf-card { padding: var(--sp-5); border-radius: 0; background: var(--surface); }
+.uf-card { padding: var(--sp-5); border-radius: var(--r-l); background: var(--surface); }
 .uf-card__title { margin: 0 0 var(--sp-3); font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
 .uf-pre { margin: 0; padding: var(--sp-3); background: var(--surface-2); border-radius: var(--r-s); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-xs); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow: auto; }
 .uf-boot { height: 100dvh; background: var(--bg); }
@@ -48,9 +58,33 @@
 .uf-bubble--mine .uf-bubble__meta { color: var(--own-bubble-fg); opacity: 0.72; }
 .uf-quote { padding: var(--sp-1) var(--sp-2); border-left: 3px solid var(--primary); border-radius: var(--r-s); background: var(--surface-2); font-size: var(--fs-sm); }
 .uf-media { display: flex; flex-direction: column; gap: var(--sp-1); }
-.uf-media__item { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-s); background: var(--surface-2); }
-.uf-bubble__actions { display: flex; align-self: flex-end; gap: 0; margin-top: 2px; }
-.uf-bubble__actions .uf-iconbtn { width: 44px; height: 44px; }
+.uf-media__item { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-s); background: var(--surface-2); font-size: var(--fs-xs); }
+.uf-media__item--loading { min-height: 96px; background: var(--surface-2); animation: uf-media-pulse 1.2s ease-in-out infinite; }
+@keyframes uf-media-pulse { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+.uf-media__image { display: block; max-width: 100%; max-height: 280px; border-radius: var(--r-s); object-fit: cover; cursor: zoom-in; }
+.uf-bubble__actions { display: flex; align-self: flex-end; gap: 0; margin-top: 2px; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+.uf-bubble:hover .uf-bubble__actions,
+.uf-bubble__actions--open,
+.uf-bubble__actions:focus-within { opacity: 1; pointer-events: auto; }
+.uf-bubble__actions .uf-iconbtn { width: 36px; height: 36px; }
+/* 窄屏无 hover：长按 500ms 显示，通过 --open 控制；点击空白处由 pointerleave 关闭。 */
+@media (hover: none) {
+  .uf-bubble:hover .uf-bubble__actions { opacity: 0; pointer-events: none; }
+  .uf-bubble__actions--open { opacity: 1; pointer-events: auto; }
+}
+/* 发送失败恢复入口：红色文字按钮 */
+.uf-retry {
+  align-self: flex-start; margin-top: var(--sp-1); padding: 0;
+  border: none; background: none; color: var(--accent-text);
+  font-size: var(--fs-xs); font-weight: 600; text-decoration: underline;
+  cursor: pointer;
+}
+.uf-retry:hover { color: var(--accent-dark); }
+/* 仅手机显示（≤1023px），桌面隐藏 */
+.uf-only-mobile { display: none; }
+@media (max-width: 1023px) { .uf-only-mobile { display: inline-flex; } }
+/* 引用正文 */
+.uf-quote__text { display: block; color: inherit; }
 .uf-jump {
   position: sticky; bottom: var(--sp-3); align-self: center; padding: var(--sp-2) var(--sp-4);
   border: none; border-radius: var(--r-s); background: var(--primary); color: #fff;

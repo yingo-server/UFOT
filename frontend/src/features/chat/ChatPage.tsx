@@ -8,6 +8,7 @@ import { Avatar, Button, EmptyState, IconButton, TextInput } from '@/ui/primitiv
 import { Dialog } from '@/ui/primitives/Dialog';
 import { MessageList } from './MessageList';
 import { Composer } from './Composer';
+import { conversationTitle } from './titleUtil';
 import { useConvStore } from '@/core/store/conv';
 import { useMsgStore } from '@/core/store/msg';
 import { useAuthStore } from '@/core/store/auth';
@@ -30,7 +31,6 @@ export function ChatPage() {
   const [infoOpen, setInfoOpen] = useState(false);
 
   const list = messages ?? [];
-  const lastMsgId = list.length ? list[list.length - 1]?.msgId ?? 0 : 0;
 
   // 首次进入：拉一次历史（sinceSeq=0，服务端按 seq 升序逐条回 102）。
   useEffect(() => {
@@ -40,30 +40,43 @@ export function ChatPage() {
     requestSync(convId, 0, 200);
   }, [convId]);
 
-  // 进入会话后把最新一条标记为已读（回执走 104）。
+  // 进入会话 + 收到新消息：对会话内全部消息批量发已读回执到当前最大 seq。
+  // 只回最后一条会让中间 200 条保持未读，已读水位在数学上就是错的。
   useEffect(() => {
-    if (!lastMsgId || !convId) return;
-    const last = list[list.length - 1];
-    if (!last || last.senderId === userId) return;
-    sendReceipt(convId, lastMsgId, 0);
-    useMsgStore.getState().markRead(convId, lastMsgId);
+    if (!convId || !list.length) return;
+    const maxSeq = Math.max(0, ...list.map((m) => m.seq ?? 0));
+    const maxMsgId = list.reduce((max, m) => Math.max(max, m.msgId), 0);
+    if (!maxMsgId) return;
+    const targets = list.filter((m) => m.senderId !== userId && m.msgId > 0);
+    if (!targets.length) return;
+    for (const m of targets) sendReceipt(convId, m.msgId, 0);
+    useMsgStore.getState().markRead(convId, maxMsgId);
+    void maxSeq; // seq 是当前水位上限，回执按 msgId 逐条发。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastMsgId, convId, userId]);
+  }, [list.length, convId, userId]);
 
-  const title = conv?.title || (convId ? `会话 ${convId}` : t('nav.chats'));
+  const title = conversationTitle(conv, convId);
 
-  const handleRecall = (msgId: number) => {
+  const handleRecall = async (msgId: number) => {
     if (!window.confirm(t('msg.recallConfirm'))) return;
-    sendMutation(convId, msgId, true);
-    useMsgStore.getState().applyTombstone(convId, msgId, true);
-    pushToast(t('msg.recalling'), 'info');
+    try {
+      await sendMutation(convId, msgId, true);
+      useMsgStore.getState().applyTombstone(convId, msgId, true);
+      pushToast(t('msg.recalling'), 'info');
+    } catch {
+      pushToast(t('error.requestFailed'), 'error');
+    }
   };
 
-  const handleDelete = (msgId: number) => {
+  const handleDelete = async (msgId: number) => {
     if (!window.confirm(t('msg.deleteConfirm'))) return;
-    sendMutation(convId, msgId, false);
-    useMsgStore.getState().applyTombstone(convId, msgId, true);
-    pushToast(t('msg.deleted'), 'info');
+    try {
+      await sendMutation(convId, msgId, false);
+      useMsgStore.getState().applyTombstone(convId, msgId, true);
+      pushToast(t('msg.deleted'), 'info');
+    } catch {
+      pushToast(t('error.requestFailed'), 'error');
+    }
   };
 
   const [editOpen, setEditOpen] = useState(false);
@@ -71,7 +84,7 @@ export function ChatPage() {
   const [editText, setEditText] = useState('');
   const [forwardOpen, setForwardOpen] = useState(false);
   const [forwardMsgId, setForwardMsgId] = useState(0);
-  const [forwardTarget, setForwardTarget] = useState(0);
+  const [forwardTarget, setForwardTarget] = useState<number | null>(null);
 
   const handleEdit = (msgId: number, text: string) => {
     setEditMsgId(msgId);
@@ -79,18 +92,25 @@ export function ChatPage() {
     setEditOpen(true);
   };
 
-  const submitEdit = () => {
+  const submitEdit = async () => {
     if (!editText.trim() || !editMsgId) return;
-    sendEdit(convId, editMsgId, editText.trim());
-    useMsgStore.getState().updateText(convId, editMsgId, editText.trim());
-    setEditOpen(false);
-    setEditMsgId(0);
+    const origText = useMsgStore.getState().listOf(convId).find((m) => m.msgId === editMsgId)?.text ?? '';
+    try {
+      await sendEdit(convId, editMsgId, editText.trim());
+      useMsgStore.getState().updateText(convId, editMsgId, editText.trim());
+      setEditOpen(false);
+      setEditMsgId(0);
+    } catch {
+      // 8s 超时/失败：回滚乐观文本，不假装编辑成功。
+      useMsgStore.getState().updateText(convId, editMsgId, origText);
+      pushToast(t('error.requestFailed'), 'error');
+    }
   };
 
   const handleForward = (msgId: number) => {
     setForwardMsgId(msgId);
+    setForwardTarget(null); // 必须用户主动点选，禁止隐式默认（罪③）。
     const others = Object.values(useConvStore.getState().conversations).filter((c) => c.convId !== convId);
-    setForwardTarget(others[0]?.convId ?? 0);
     if (!others.length) {
       pushToast(t('msg.forwardNoTarget'), 'warn');
       return;
@@ -98,12 +118,16 @@ export function ChatPage() {
     setForwardOpen(true);
   };
 
-  const submitForward = () => {
+  const submitForward = async () => {
     if (!forwardTarget || !forwardMsgId) return;
-    sendForward(convId, forwardTarget, forwardMsgId);
-    const target = useConvStore.getState().conversations[forwardTarget];
-    pushToast(t('msg.forwarded', { title: target?.title || String(forwardTarget) }), 'info');
-    setForwardOpen(false);
+    try {
+      await sendForward(convId, forwardTarget, forwardMsgId);
+      const target = useConvStore.getState().conversations[forwardTarget];
+      pushToast(t('msg.forwarded', { title: target ? conversationTitle(target, forwardTarget) : String(forwardTarget) }), 'info');
+      setForwardOpen(false);
+    } catch {
+      pushToast(t('error.requestFailed'), 'error');
+    }
   };
 
   const handleRetry = (msgId: number) => {
@@ -122,7 +146,7 @@ export function ChatPage() {
   };
 
   if (!convId) {
-    return <EmptyState icon="chat" title={t('chat.notFoundTitle')} description="请从会话列表中选择一个会话。" />;
+    return <EmptyState icon="chat" title={t('chat.notFoundTitle')} description={t('chat.notFoundDescription')} />;
   }
 
   return (
@@ -139,7 +163,7 @@ export function ChatPage() {
           <span className="uf-topbar__title truncate">{title}</span>
           <span className="uf-topbar__sub">
             {conv?.memberCount ? t('chat.memberCount', { n: conv.memberCount }) : ''}
-            {typing.length > 0 ? ' · 正在输入…' : ''}
+            {typing.length > 0 ? ` · ${t('chat.typing')}` : ''}
           </span>
         </div>
         <IconButton icon="info" label={t('chat.infoAria')} onClick={() => setInfoOpen(true)} />
@@ -170,7 +194,7 @@ export function ChatPage() {
             .map((c) => (
               <button key={c.convId} type="button" className="uf-conv" onClick={() => setForwardTarget(c.convId)}
                 style={{ background: forwardTarget === c.convId ? 'var(--surface-2)' : undefined }}>
-                <span className="uf-grow truncate">{c.title || `会话 ${c.convId}`}</span>
+                <span className="uf-grow truncate">{conversationTitle(c, c.convId)}</span>
                 {forwardTarget === c.convId ? <Icon name="check" size="sm" /> : null}
               </button>
             ))}
@@ -203,8 +227,8 @@ export function ConversationInfoDialog({
         <div className="uf-row">
           <Avatar name={conv?.title} size="lg" />
           <div className="uf-col">
-            <strong>{conv?.title || `会话 ${convId}`}</strong>
-            <span className="uf-faint">ID：{convId}</span>
+            <strong>{conversationTitle(conv, convId)}</strong>
+            <span className="uf-faint">{t('chat.infoId', { convId })}</span>
           </div>
         </div>
         <hr className="uf-divider" />
@@ -231,11 +255,11 @@ export function ConversationInfoDialog({
         {conv?.members?.length ? (
           <>
             <hr className="uf-divider" />
-            <strong className="uf-label">成员（{conv.members.length}）</strong>
+            <strong className="uf-label">{t('chat.membersLabel', { n: conv.members.length })}</strong>
             {conv.members.map((member) => (
               <div key={member.userId} className="uf-row">
                 <Avatar name={`U${member.userId}`} size="sm" />
-                <span className="uf-grow">成员 {member.userId}</span>
+                <span className="uf-grow">{t('chat.memberRow', { userId: member.userId })}</span>
                 <span className="uf-faint">{member.role === 1 ? t('chat.roleOwner') : t('chat.roleMember')}</span>
               </div>
             ))}

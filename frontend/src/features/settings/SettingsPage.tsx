@@ -113,13 +113,13 @@ export function SettingsPage() {
             </span>
             <span className="uf-faint">ID {auth.session?.user_id ?? '—'}</span>
           </div>
-          <div className="uf-faint">登录编号：{auth.session?.session_id ?? '—'}</div>
+          <div className="uf-faint">{t('settings.sessionId', { id: auth.session?.session_id ?? '—' })}</div>
           <div className="uf-faint">{auth.session?.guest ? t('auth.guestAccount') : t('auth.registeredAccount')}</div>
         </section>
 
         <section className="uf-card">
           <h3 className="uf-card__title">{t('settings.card.nickname')}</h3>
-          <Field label={t('settings.displayNameLabel')} hint="最多 32 个字符，保存后对方可见">
+          <Field label={t('settings.displayNameLabel')} hint={t('settings.displayNameHint')}>
             {(id) => (
               <TextInput
                 id={id}
@@ -134,7 +134,7 @@ export function SettingsPage() {
 
         <section className="uf-card">
           <h3 className="uf-card__title">{t('settings.card.security')}</h3>
-          <Field label={t('settings.newPasswordLabel')} hint="至少 10 个字符">
+          <Field label={t('settings.newPasswordLabel')} hint={t('settings.newPasswordHint')}>
             {(id) => (
               <TextInput
                 id={id}

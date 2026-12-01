@@ -39,6 +39,26 @@ export function nextLocalId(): number {
   return localIdSeed;
 }
 
+/** 接收端 typing 6s 超时计时器：对方停止输入/锁屏/杀进程后自动清除。 */
+const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * 服务端 seq 是消息顺序的真相；乐观消息 seq=0，用 sentAt 兜底。
+ * 客户端时钟可能漂移，因此只在 seq 缺失时回退 sentAt。
+ */
+function compareMessages(a: ChatMessage, b: ChatMessage): number {
+  const aSeq = a.seq ?? 0;
+  const bSeq = b.seq ?? 0;
+  if (aSeq > 0 && bSeq > 0) return aSeq - bSeq;
+  if (aSeq > 0) return 1;
+  if (bSeq > 0) return -1;
+  return a.sentAt - b.sentAt;
+}
+
+function sorted(messages: ChatMessage[]): ChatMessage[] {
+  return [...messages].sort(compareMessages);
+}
+
 function readContent(content: unknown): MessageContent {
   if (!content) return {};
   if (typeof content === 'string') {
@@ -82,7 +102,7 @@ export const useMsgStore = create<MsgState>((set, get) => ({
     set({
       messages: {
         ...get().messages,
-        [message.convId]: [...list, message].sort((a, b) => a.sentAt - b.sentAt),
+        [message.convId]: sorted([...list, message]),
       },
     });
   },
@@ -146,7 +166,7 @@ export const useMsgStore = create<MsgState>((set, get) => ({
         : undefined,
     };
     set({
-      messages: { ...get().messages, [convId]: [...list, message].sort((a, b) => a.sentAt - b.sentAt) },
+      messages: { ...get().messages, [convId]: sorted([...list, message]) },
       lastSeq: { ...get().lastSeq, [convId]: Math.max(get().lastSeq[convId] ?? 0, seq) },
     });
   },
@@ -196,9 +216,23 @@ export const useMsgStore = create<MsgState>((set, get) => ({
   },
 
   setTyping(convId, userId, typing) {
+    const key = `${convId}:${userId}`;
+    const existing = typingTimers.get(key);
+    if (existing) clearTimeout(existing);
     const current = new Set(get().typing[convId] ?? []);
-    if (typing) current.add(userId);
-    else current.delete(userId);
+    if (typing) {
+      current.add(userId);
+      // 6s 后自动清除，避免「正在输入…」永动机。
+      typingTimers.set(key, setTimeout(() => {
+        typingTimers.delete(key);
+        const now = new Set(get().typing[convId] ?? []);
+        now.delete(userId);
+        set({ typing: { ...get().typing, [convId]: [...now] } });
+      }, 6000));
+    } else {
+      current.delete(userId);
+      typingTimers.delete(key);
+    }
     set({ typing: { ...get().typing, [convId]: [...current] } });
   },
 

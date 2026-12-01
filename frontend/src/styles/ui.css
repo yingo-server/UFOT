@@ -59,8 +59,8 @@
 }
 .uf-iconbtn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .uf-iconbtn:disabled { opacity: 0.4; cursor: not-allowed; }
-.uf-iconbtn--active { color: var(--primary); }
-.uf-iconbtn--danger:hover:not(:disabled) { color: var(--accent); }
+.uf-iconbtn--active { color: var(--primary-text); }
+.uf-iconbtn--danger:hover:not(:disabled) { color: var(--accent-text); }
 @media (max-width: 767px) {
   .uf-iconbtn { width: var(--hit-min-mobile); height: var(--hit-min-mobile); }
 }
@@ -97,7 +97,7 @@
 .uf-input--invalid { background: var(--surface-2); }
 .uf-input--invalid:focus { outline-color: var(--accent); }
 .uf-hint { font-size: var(--fs-xs); color: var(--text-faint); }
-.uf-error { font-size: var(--fs-xs); color: var(--accent); }
+.uf-error { font-size: var(--fs-xs); color: var(--accent-text); }
 
 /* Tabs：胶囊分段控件（全站唯一的 999px 圆角） */
 .uf-tabs {
@@ -144,7 +144,7 @@
 .uf-avatar--sm { width: 32px; height: 32px; font-size: var(--fs-xs); }
 .uf-avatar--lg { width: 56px; height: 56px; font-size: var(--fs-lg); }
 
-.uf-spinner { color: var(--primary); animation: uf-spin 900ms linear infinite; }
+.uf-spinner { color: var(--primary-text); animation: uf-spin 900ms linear infinite; }
 @keyframes uf-spin { to { transform: rotate(360deg); } }
 
 /* 空态 */

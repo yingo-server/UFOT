@@ -23,12 +23,13 @@
   --fs-xl: 23px;
   --fs-2xl: 30px;
 
-  /* 圆角：卡片 3px，按钮/输入框/控件 6px，Tabs 分段胶囊唯一例外 */
+  /* 圆角：MD3 单调递增 6/6/12/16；卡片用 --r-l(12px)，控件用 --r-s(6px)。
+     --r-full 仅 .uf-tabs / .uf-tab 与 avatar 使用。 */
   --r-s: 6px;
   --r-m: 6px;
-  --r-l: 3px;
-  --r-xl: 3px;
-  --r-full: 999px; /* 仅 .uf-tabs 与 .uf-tab 使用 */
+  --r-l: 12px;
+  --r-xl: 16px;
+  --r-full: 999px;
 
   --icon-sm: 18px;
   --icon-md: 22px;
@@ -52,10 +53,15 @@
   --primary-soft: rgba(37, 99, 235, 0.12);
   --accent: #dc2626;
   --accent-dark: #b91c1c;
-  --warn: #d97706;
+  --warn: #b45309;  /* HIG：承载白字 5.02:1（原 #d97706 仅 3.19:1 不达标） */
   --blue: var(--primary);
   --red: var(--accent);
   --yellow: var(--warn);
+  /* HIG color.md / dark-mode.md：自定义语义色须提供暗色变体。
+     暗模式下文字色用较亮蓝/红/黄；按钮底色保持可承载白字（≥4.5:1）。 */
+  --primary-text: var(--primary-dark); /* 亮色文字态 #1d4ed8：on #ececec 5.81:1（--primary 仅 4.38） */
+  --accent-text: #c92c2c;  /* on #fff 5.41:1, on #ececec 4.58:1（--accent 原色仅 4.09 on surface-2） */
+  --warn-text: #9a3412;  /* on #ececec 5.53:1（--warn 作底色已用过） */
 
   /* 阴影：唯一一处留给 Dialog */
   --shadow-dialog: 0 20px 48px rgba(0, 0, 0, 0.28);
@@ -69,9 +75,9 @@
   --surface-2: #ececec;
   --appbar: var(--surface);
   --appbar-text: var(--text);
-  --text: #111111;          /* on #fff ≈ 18.9:1 */
-  --text-dim: #5c5c5c;      /* on #fff ≈ 7.0:1 */
-  --text-faint: #5c5c5c;    /* on #fff ≈ 7.0:1（≥ 4.5:1） */
+  --text: #111111;          /* on #fff 18.88:1, on #ececec 15.98:1 */
+  --text-dim: #5c5c5c;      /* on #fff 6.69:1, on #ececec 5.66:1 */
+  --text-faint: #5c5c5c;    /* on #fff 6.69:1（≥ 4.5:1） */
   --border: rgba(17, 17, 17, 0.12); /* 仅 Divider 使用的 hairline */
   --own-bubble: var(--primary);
   --own-bubble-fg: #ffffff;
@@ -86,9 +92,14 @@
   --surface-2: #1f1f1f;
   --appbar: var(--surface);
   --appbar-text: var(--text);
-  --text: #ededed;          /* on #0d0d0d ≈ 17.4:1 */
-  --text-dim: #bdbdbd;      /* on #0d0d0d ≈ 12.4:1 */
-  --text-faint: #9a9a9a;    /* on #0d0d0d ≈ 8.2:1（≥ 4.5:1） */
+  --text: #ededed;          /* on #0d0d0d 16.60:1, on #1f1f1f 14.08:1 */
+  --text-dim: #bdbdbd;      /* on #0d0d0d 10.34:1, on #1f1f1f 8.77:1 */
+  --text-faint: #b0b0b0;    /* on #1f1f1f 7.60:1 —— HIG dark-mode 目标 7:1 */
+  /* HIG dark-mode.md：语义色暗态变体，保证文字色 ≥4.5:1
+     #60a5fa on #1f1f1f 6.48:1 / #f87171 on #1f1f1f 5.96:1 / #fbbf24 on #1f1f1f 9.87:1（保留琥珀色语义） */
+  --primary-text: #60a5fa;
+  --accent-text: #f87171;
+  --warn-text: #fbbf24;
   --border: rgba(237, 237, 237, 0.12); /* 仅 Divider 使用的 hairline */
   --own-bubble: var(--primary);
   --own-bubble-fg: #ffffff;

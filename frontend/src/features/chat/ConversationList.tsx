@@ -9,17 +9,9 @@ import { conversationFromPayload } from '@/core/store/conv';
 import { useUiStore } from '@/core/store/ui';
 import { requestListMyConversations } from '@/core/store/bridge';
 import { t } from '@/core/i18n/messages';
+import { formatTime } from './timeUtil';
 
-function formatTime(ts?: number): string {
-  if (!ts) return '';
-  const date = new Date(ts);
-  const now = new Date();
-  if (date.toDateString() === now.toDateString()) {
-    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-  }
-  if (date.getFullYear() === now.getFullYear()) return `${date.getMonth() + 1}/${date.getDate()}`;
-  return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
-}
+import { conversationTitle } from './titleUtil';
 
 export function ConversationList() {
   const navigate = useNavigate();
@@ -28,13 +20,14 @@ export function ConversationList() {
   const replaceAll = useConvStore((s) => s.replaceAll);
   const loading = useConvStore((s) => s.loading);
   const pushToast = useUiStore((s) => s.pushToast);
-  // 不调用 store 方法生成新数组（zustand v5 的 useSyncExternalStore 陷阱）：
-  // 直接订阅稳定的原始引用，本地 useMemo 派生。
+  // 用 store 的 visible() 接通搜索（含 query 过滤 + 置顶/活跃度排序）。
+  // zustand v5：订阅稳定的原始引用，通过 useMemo 派生，避免 getState() 不触发渲染。
   const conversations = useConvStore((s) => s.conversations);
   const order = useConvStore((s) => s.order);
   const items = useMemo(
-    () => order.map((id) => conversations[id]).filter((c): c is NonNullable<typeof c> => Boolean(c)),
-    [order, conversations],
+    () => useConvStore.getState().visible(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [query, order, conversations],
   );
   const [manualId, setManualId] = useState('');
 
@@ -76,8 +69,8 @@ export function ConversationList() {
       <Avatar name={title || t('chat.fallbackTitlePlain')} />
       <span className="uf-conv__body">
         <span className="uf-conv__row">
-          <span className="uf-conv__title truncate">{title || `会话 ${convId}`}</span>
-          <span className="uf-faint">{formatTime(time)}</span>
+          <span className="uf-conv__title truncate">{title || t('chat.fallbackTitlePlain')}</span>
+          <span className="uf-faint">{time ? formatTime(time) : ''}</span>
         </span>
         <span className="uf-conv__row">
           <span className="uf-conv__preview truncate">{lastText || t('msg.empty')}</span>
@@ -104,14 +97,14 @@ export function ConversationList() {
 
       <div className="uf-list__scroll">
         {items.length === 0 ? (
-          <EmptyState icon="chat" title={t('chat.emptyTitle')} description="输入现有会话 ID 可进入聊天。" />
+          <EmptyState icon="chat" title={t('chat.emptyTitle')} description={t('chat.emptyDescription')} />
         ) : (
           <>
             {pinned.length > 0 ? (
               <>
                 <div className="uf-list__section">{t('chat.pin')}</div>
                 {pinned.map((conv) =>
-                  renderItem(conv.convId, conv.title, conv.lastMessage?.text ?? '', conv.lastActivity ?? conv.lastSeq ?? 0, conv.unread ?? 0, Boolean(conv.muted), true),
+                  renderItem(conv.convId, conversationTitle(conv, conv.convId), conv.lastMessage?.text ?? '', conv.lastActivity ?? conv.lastSeq ?? 0, conv.unread ?? 0, Boolean(conv.muted), true),
                 )}
               </>
             ) : null}
@@ -119,7 +112,7 @@ export function ConversationList() {
               <>
                 {pinned.length > 0 ? <div className="uf-list__section">{t('chat.other')}</div> : null}
                 {others.map((conv) =>
-                  renderItem(conv.convId, conv.title, conv.lastMessage?.text ?? '', conv.lastActivity ?? conv.lastSeq ?? 0, conv.unread ?? 0, Boolean(conv.muted), false),
+                  renderItem(conv.convId, conversationTitle(conv, conv.convId), conv.lastMessage?.text ?? '', conv.lastActivity ?? conv.lastSeq ?? 0, conv.unread ?? 0, Boolean(conv.muted), false),
                 )}
               </>
             ) : null}

@@ -27,7 +27,7 @@
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .uf-rail__item:hover { background: var(--surface-2); color: var(--text); }
-.uf-rail__item--active { color: var(--primary); background: var(--surface-2); }
+.uf-rail__item--active { color: var(--primary-text); background: var(--surface-2); }
 
 .uf-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
@@ -80,7 +80,7 @@
   min-height: var(--hit-min-mobile); border: none; background: transparent;
   color: var(--text-faint); font-size: 11px; text-decoration: none;
 }
-.uf-bottomtabs__item--active { color: var(--primary); }
+.uf-bottomtabs__item--active { color: var(--primary-text); }
 
 @media (max-width: 1023px) {
   .uf-chats { grid-template-columns: minmax(0, 1fr); }
@@ -92,4 +92,15 @@
   .uf-shell { grid-template-columns: minmax(0, 1fr); padding-bottom: calc(var(--hit-min-mobile) + env(safe-area-inset-bottom)); }
   .uf-rail { display: none; }
   .uf-bottomtabs { display: flex; }
+}
+
+/* HIG layout.md › Size classes / Adaptability：按「可用空间」而非设备/朝向决定布局。
+   横屏矮屏（compact height）时底部 Tab 隐藏（见 tailwind.css 的 ls 断点），
+   导航退回左侧 rail，避免功能不可达；同时收紧纵向留白以适配紧凑高度。 */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 768px) {
+  .uf-shell { grid-template-columns: var(--rail-w) minmax(0, 1fr); padding-bottom: 0; }
+  .uf-rail { display: flex; }
+  .uf-bottomtabs { display: none; }
+  .uf-topbar { min-height: 44px; }
+  .uf-page__body { padding-top: var(--sp-3); padding-bottom: var(--sp-3); }
 }

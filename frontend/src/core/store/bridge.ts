@@ -56,6 +56,43 @@ interface PendingCall {
 const pending = new Map<string, PendingCall>();
 let requestSeq = 0;
 
+/** 写操作（106/107/108/109）广播成功不带 request_id，按 (kind,convId,msgId) 配对。 */
+const pendingMutations = new Map<string, PendingCall[]>();
+
+/** 转发确认：MSG_NEW 携带 forward_from={msg_id,conv_id}，按源消息配对。 */
+const pendingForwards = new Map<string, PendingCall[]>();
+
+function forwardKey(fromConvId: number, msgId: number): string {
+  return `${fromConvId}:${msgId}`;
+}
+
+function mutationKey(kind: number, convId: number, msgId: number): string {
+  return `${kind}:${convId}:${msgId}`;
+}
+
+/** 登记一个等待广播确认的写操作。 */
+function trackMutation(kind: number, convId: number, msgId: number, call: PendingCall): void {
+  const key = mutationKey(kind, convId, msgId);
+  const list = pendingMutations.get(key) ?? [];
+  list.push(call);
+  pendingMutations.set(key, list);
+}
+
+/** 广播到达时结掉所有等待该确认的写操作。 */
+function settleMutations(kind: number, convId: number, msgId: number): void {
+  const key = mutationKey(kind, convId, msgId);
+  const list = pendingMutations.get(key);
+  if (!list) return;
+  pendingMutations.delete(key);
+  for (const call of list) {
+    clearTimeout(call.timer);
+    for (const [rid, p] of pending) {
+      if (p === call) pending.delete(rid);
+    }
+    call.resolve({ ok: true });
+  }
+}
+
 function newRequestId(kind: string): string {
   requestSeq += 1;
   return `${kind}-${Date.now().toString(36)}-${requestSeq}`;
@@ -99,6 +136,7 @@ function settlePending(requestId: string, ok: boolean, error: string | undefined
   if (!call) return false;
   clearTimeout(call.timer);
   pending.delete(requestId);
+  cleanupMutation(call);
   if (ok) call.resolve(body);
   if (!ok) {
     // 服务端原始 error 只进控制台/debug，不展示给用户。
@@ -106,6 +144,35 @@ function settlePending(requestId: string, ok: boolean, error: string | undefined
     call.reject(new Error(tx('error.requestFailed')));
   }
   return true;
+}
+
+/** 清掉某次请求在 pendingMutations 中的登记（成功/失败/超时共用）。 */
+function cleanupMutation(call: PendingCall): void {
+  for (const [key, list] of pendingMutations) {
+    const next = list.filter((c) => c !== call);
+    if (next.length) pendingMutations.set(key, next);
+    else pendingMutations.delete(key);
+  }
+  for (const [key, list] of pendingForwards) {
+    const next = list.filter((c) => c !== call);
+    if (next.length) pendingForwards.set(key, next);
+    else pendingForwards.delete(key);
+  }
+}
+
+/** 转发的 MSG_NEW 到达时，结掉所有等待该源消息的转发请求。 */
+function settleForwards(fromConvId: number, msgId: number): void {
+  const key = forwardKey(fromConvId, msgId);
+  const list = pendingForwards.get(key);
+  if (!list) return;
+  pendingForwards.delete(key);
+  for (const call of list) {
+    clearTimeout(call.timer);
+    for (const [rid, p] of pending) {
+      if (p === call) pending.delete(rid);
+    }
+    call.resolve({ ok: true });
+  }
 }
 
 function newClient(token: string | null): WsClient {
@@ -187,32 +254,97 @@ export function requestSync(convId: number, sinceSeq: number, limit = 200): void
   sendFrame(Kind.SYNC_REQUEST, { convId, sinceSeq, limit }, { convId });
 }
 
-/** 撤回 / 删除。 */
-export function sendMutation(convId: number, msgId: number, forEveryone: boolean): void {
-  sendFrame(
-    forEveryone ? Kind.MSG_RECALL : Kind.MSG_DELETE,
-    { msg_id: msgId, conv_id: convId, for_everyone: forEveryone },
-    { convId },
-  );
+function mutationRequest(
+  kind: number,
+  convId: number,
+  msgId: number,
+  payload: unknown,
+): Promise<{ ok: boolean; body?: unknown }> {
+  return new Promise((resolve, reject) => {
+    if (!client || client.state !== 'open') {
+      reject(new Error(tx('error.requestNotReady')));
+      return;
+    }
+    const requestId = newRequestId(`k${kind}`);
+    const timer = setTimeout(() => {
+      pending.delete(requestId);
+      const key = mutationKey(kind, convId, msgId);
+      const list = pendingMutations.get(key)?.filter((c) => c.timer !== timer);
+      if (list?.length) pendingMutations.set(key, list);
+      else pendingMutations.delete(key);
+      reject(new Error(tx('error.requestTimeout')));
+    }, 8000);
+    const call: PendingCall = {
+      resolve: (body) => resolve({ ok: true, body }),
+      reject,
+      timer,
+    };
+    pending.set(requestId, call);
+    // 广播确认兜底：服务端成功时只发广播（无 request_id），按 msgId 配对。
+    trackMutation(kind, convId, msgId, call);
+    const ok = client.send(kind, payload, { convId, requestId });
+    if (!ok) {
+      clearTimeout(timer);
+      pending.delete(requestId);
+      const key = mutationKey(kind, convId, msgId);
+      const list = pendingMutations.get(key)?.filter((c) => c.timer !== timer);
+      if (list?.length) pendingMutations.set(key, list);
+      else pendingMutations.delete(key);
+      reject(new Error(tx('error.sendFailed')));
+    }
+  });
+}
+
+/** 撤回 / 删除。确认后由调用方提交墓碑，超时/失败回滚。 */
+export function sendMutation(convId: number, msgId: number, forEveryone: boolean): Promise<{ ok: boolean; body?: unknown }> {
+  const kind = forEveryone ? Kind.MSG_RECALL : Kind.MSG_DELETE;
+  return mutationRequest(kind, convId, msgId, { msg_id: msgId, conv_id: convId, for_everyone: forEveryone });
 }
 
 /** 编辑消息。 */
-export function sendEdit(convId: number, msgId: number, text: string): void {
-  sendFrame(Kind.MSG_EDIT, { msg_id: msgId, conv_id: convId, text }, { convId });
+export function sendEdit(convId: number, msgId: number, text: string): Promise<{ ok: boolean; body?: unknown }> {
+  return mutationRequest(Kind.MSG_EDIT, convId, msgId, { msg_id: msgId, conv_id: convId, text });
 }
 
-/** 转发消息。 */
-export function sendForward(fromConvId: number, toConvId: number, msgId: number): void {
-  sendFrame(
-    Kind.MSG_FORWARD,
-    {
+/** 转发消息。转发成功是 MSG_NEW 广播（含 forward_from），按源消息配对确认。 */
+export function sendForward(fromConvId: number, toConvId: number, msgId: number): Promise<{ ok: boolean; body?: unknown }> {
+  return new Promise((resolve, reject) => {
+    if (!client || client.state !== 'open') {
+      reject(new Error(tx('error.requestNotReady')));
+      return;
+    }
+    const requestId = newRequestId(`fwd`);
+    const timer = setTimeout(() => {
+      pending.delete(requestId);
+      const key = forwardKey(fromConvId, msgId);
+      const list = pendingForwards.get(key)?.filter((c) => c.timer !== timer);
+      if (list?.length) pendingForwards.set(key, list);
+      else pendingForwards.delete(key);
+      reject(new Error(tx('error.requestTimeout')));
+    }, 8000);
+    const call: PendingCall = {
+      resolve: (body) => resolve({ ok: true, body }),
+      reject,
+      timer,
+    };
+    pending.set(requestId, call);
+    const key = forwardKey(fromConvId, msgId);
+    pendingForwards.set(key, [...(pendingForwards.get(key) ?? []), call]);
+    const ok = client.send(Kind.MSG_FORWARD, {
       msg_id: msgId,
       from_conv_id: fromConvId,
       to_conv_id: toConvId,
       forward_from: { msg_id: msgId, conv_id: fromConvId },
-    },
-    { convId: toConvId },
-  );
+    }, { convId: toConvId, requestId });
+    if (!ok) {
+      clearTimeout(timer);
+      pending.delete(requestId);
+      const list = pendingForwards.get(key)?.filter((c) => c.timer !== timer);
+      if (list?.length) pendingForwards.set(key, list);
+      else pendingForwards.delete(key);
+      reject(new Error(tx('error.sendFailed')));
+    }
+  });
 }
 
 /** 举报。 */
@@ -293,6 +425,7 @@ function handleFrame(frame: {
       }
       msg.applyNew(convId, payload);
       const applied = useMsgStore.getState().listOf(convId).slice(-1)[0];
+      if (applied?.forwardFrom) settleForwards(applied.forwardFrom.convId, applied.forwardFrom.msgId);
       if (applied) conv.touch(convId, applied as ChatMessage);
       break;
     }
@@ -318,11 +451,24 @@ function handleFrame(frame: {
       break;
     }
     case Kind.MSG_DELETE:
-    case Kind.MSG_RECALL: {
+    case Kind.MSG_RECALL:
+    case Kind.MSG_EDIT: {
       const payload = frame.payload ?? {};
       const convId = frame.convId || Number(payload.conv_id ?? 0);
       const msgId = Number(payload.msg_id ?? payload.msgId ?? 0);
-      if (convId && msgId) msg.applyTombstone(convId, msgId, true);
+      // 写操作确认：下行的 106/107/108 广播可能携带 request_id（幂等重放），
+      // 优先结掉等待中的 requestWithReply 调用。
+      if (frame.requestId) settlePending(frame.requestId, true, undefined, payload);
+      if (convId && msgId) {
+        settleMutations(frame.kind, convId, msgId);
+        // 服务端把 MSG_DELETE(107) 上行映射为 MSG_RECALL(108) 下行；
+        // 删除方等待的是 107，因此 108 到达时两种都要结掉。
+        if (frame.kind === Kind.MSG_RECALL) settleMutations(Kind.MSG_DELETE, convId, msgId);
+        msg.applyTombstone(convId, msgId, true);
+        if (frame.kind === Kind.MSG_EDIT && typeof payload.text === 'string') {
+          msg.updateText(convId, msgId, payload.text);
+        }
+      }
       break;
     }
     case Kind.CONV_PAYLOAD: {
@@ -410,6 +556,8 @@ function handleFrame(frame: {
       const code = Number(payload.code ?? 0);
       const reason = String(payload.reason ?? '');
       useConnStore.setState({ detail: `server error ${code}: ${reason}` });
+      // 请求-应答失败：先结掉等待中的 requestWithReply 调用，避免无限等到超时。
+      if (frame.requestId) settlePending(frame.requestId, false, reason, payload);
       // 发送被服务端拒绝：不能让乐观消息永远停在 clock。
       if (code === 403 || code === 404 || code >= 4000) {
         const convId = frame.convId || Number(payload.conv_id ?? 0);
