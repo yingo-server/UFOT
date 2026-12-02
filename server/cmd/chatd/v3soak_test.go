@@ -68,6 +68,11 @@ func TestV3Soak(t *testing.T) {
 
 	rounds := soakRounds(t)
 	for i := 0; i < rounds; i++ {
+		// IP 级升级预算（10/min）由同包所有测试共享；长程探针每 10 轮
+		// 清一次桶，只为了让探针自身可持续——不是在测升级限流本身。
+		if i > 0 && i%10 == 0 {
+			a.user.UpgradeLimiterForTest().ResetForTest()
+		}
 		// dial 429 → 1s 步进退避重试（升级限流按 IP 计数，同包重型测试
 		// 先跑会占满预算；这是环境约束而非被测系统缺陷）。
 		attemptDeadline := time.Now().Add(15 * time.Second)

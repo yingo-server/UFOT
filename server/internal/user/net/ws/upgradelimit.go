@@ -132,7 +132,18 @@ func tokenKey(rawToken string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// Allow reports whether an upgrade attempt from ip with rawToken may proceed.
+// ResetForTest clears all per-IP/token buckets and circuit state. It exists
+// for soak-style tests that dial many sequential connections against one
+// assembly: the IP-scoped budget (10/min) is shared by every test in the
+// package, so a long probe would otherwise trip the limiter it is not trying
+// to exercise. Production callers must not use this.
+func (u *UpgradeLimiter) ResetForTest() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.ips = make(map[string]*bucketState)
+	u.tokens = make(map[string]*bucketState)
+}
+
 // Dual verdict: both the IP bucket and the token bucket must have >= 1 token;
 // either exhausted → refused (the stricter wins). When refused, the buckets
 // that triggered the refusal have their timing windows restarted (last = now

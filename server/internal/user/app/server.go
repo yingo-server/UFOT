@@ -266,6 +266,11 @@ func (s *Server) Session() *session.Session { return s.sess }
 // Limiter 暴露限流器（指标采集用）。
 func (s *Server) Limiter() *limit.Limiter { return s.lim }
 
+// UpgradeLimiterForTest returns the acceptor's upgrade limiter. Exposed for
+// soak-style tests that must reset the IP-scoped budget between rounds; not
+// part of the production API surface.
+func (s *Server) UpgradeLimiterForTest() *ws.UpgradeLimiter { return s.acc.Limiter() }
+
 // Forwarder 暴露 forwarder（队列水位观测）。
 func (s *Server) Forwarder() *bridge.Forwarder { return s.fwd }
 

@@ -482,6 +482,10 @@ func (a *Acceptor) unregister(c *Conn) {
 }
 
 // Conns 返回当前连接快照。
+// Limiter exposes the upgrade limiter so tests can reset the IP-scoped
+// budget between sequential dial rounds (see UpgradeLimiter.ResetForTest).
+func (a *Acceptor) Limiter() *UpgradeLimiter { return a.limiter }
+
 func (a *Acceptor) Conns() []*Conn {
 	a.mu.Lock()
 	defer a.mu.Unlock()
