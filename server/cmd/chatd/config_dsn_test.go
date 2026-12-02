@@ -13,11 +13,11 @@ func TestValidateColdDSN(t *testing.T) {
 		{"host=127.0.0.1 port=5432 user=ufot dbname=ufot", true},
 		{"host=/var/run/postgresql dbname=ufot", true},
 		// broken shapes
-		{"postgres://:5432/ufot", false},                 // no host
-		{"postgres://%zz@h/db", false},                   // bad URL escape
-		{"port=5432 dbname=ufot", false},                 // no host
-		{"host= user=ufot", false},                       // empty host
-		{"nonsense string without pairs", false},         // not key=value
+		{"postgres://:5432/ufot", false},         // no host
+		{"postgres://%zz@h/db", false},           // bad URL escape
+		{"port=5432 dbname=ufot", false},         // no host
+		{"host= user=ufot", false},               // empty host
+		{"nonsense string without pairs", false}, // not key=value
 	}
 	for _, c := range cases {
 		err := validateColdDSN(c.dsn)

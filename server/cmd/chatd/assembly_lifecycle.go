@@ -74,13 +74,13 @@ func (a *assembly) run(ctx context.Context) error {
 
 // shutdown implements the cross-layer SIGTERM order (B-05/B-06 revised):
 //
-//	1. stop the admin ingress planes first (adminREST.Drain + admin.Drain) —
-// 	   an in-flight admin ban/broadcast must not be hard-cut AFTER the user
-// 	   and data layers already drained (audit half-records);
-//	2. usergw.Drain (stop accept, ERROR{SHUTDOWN}, flush forwarder, BYE)
-//	3. pipe.Drain (final group commit; acks flushed)
-//	4. pipeline.Drain (bridge peers/egress)
-//	5. bridge.Close (last)
+//  1. stop the admin ingress planes first (adminREST.Drain + admin.Drain) —
+//     an in-flight admin ban/broadcast must not be hard-cut AFTER the user
+//     and data layers already drained (audit half-records);
+//  2. usergw.Drain (stop accept, ERROR{SHUTDOWN}, flush forwarder, BYE)
+//  3. pipe.Drain (final group commit; acks flushed)
+//  4. pipeline.Drain (bridge peers/egress)
+//  5. bridge.Close (last)
 //
 // The drain deadline comes from a FRESH Background-derived ctx (B-06): the
 // caller cancels the run ctx BEFORE calling shutdown, so every Run() loop
