@@ -303,6 +303,7 @@ jobs:
         run: |
           set -eu
           missing=0
+          cd dist
           # 清单与 matrix 一致：windows 只有 amd64（arm64/arm 是 documented
           # unsupported），386/zip 无条目；linux 四架构全部必需。
           for target in linux-amd64 linux-386 linux-arm64 linux-arm windows-amd64; do

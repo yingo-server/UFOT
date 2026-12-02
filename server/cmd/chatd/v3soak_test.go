@@ -69,8 +69,8 @@ func TestV3Soak(t *testing.T) {
 	rounds := soakRounds(t)
 	for i := 0; i < rounds; i++ {
 		if i > 0 {
-			// upgrade limiter 是按连接计数的；连续 dial 会撞 429。
-			time.Sleep(50 * time.Millisecond)
+			// upgrade limiter 是按连接计数的；CI runner 上连续 dial 会撞 429。
+			time.Sleep(200 * time.Millisecond)
 		}
 		conn, status, err := dialWS(addr, alice.Token)
 		if err != nil || status != 101 {
