@@ -68,11 +68,14 @@ func TestV3Soak(t *testing.T) {
 
 	rounds := soakRounds(t)
 	for i := 0; i < rounds; i++ {
-		if i > 0 {
-			// upgrade limiter 是按连接计数的；CI runner 上连续 dial 会撞 429。
-			time.Sleep(200 * time.Millisecond)
-		}
+		// dial 429 → 1s 步进退避重试（升级限流按 IP 计数，同包重型测试
+		// 先跑会占满预算；这是环境约束而非被测系统缺陷）。
+		attemptDeadline := time.Now().Add(15 * time.Second)
 		conn, status, err := dialWS(addr, alice.Token)
+		for status == 429 && time.Now().Before(attemptDeadline) {
+			time.Sleep(time.Second)
+			conn, status, err = dialWS(addr, alice.Token)
+		}
 		if err != nil || status != 101 {
 			t.Fatalf("round %d: dial failed status=%d err=%v", i, status, err)
 		}
