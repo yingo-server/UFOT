@@ -40,9 +40,9 @@
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
-  /* 焦点可见：延续主色柔和描边。 */
+  /* 焦点可见：延续文字级主色柔和描边。 */
   :focus-visible {
-    outline: 2px solid var(--primary, #3b6ef6);
+    outline: 2px solid var(--primary-text, #60a5fa);
     outline-offset: 2px;
   }
 }
@@ -65,15 +65,5 @@
     }
   }
 
-  /* reduced-motion：保留对动画/过渡的全局降级。 */
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      animation-duration: 0.001ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.001ms !important;
-      scroll-behavior: auto !important;
-    }
-  }
+  /* reduced-motion：统一收敛到 base.css（单处维护）。 */
 }

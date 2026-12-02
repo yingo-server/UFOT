@@ -61,7 +61,11 @@ func hotp(secret []byte, counter uint64, digits int) string {
 }
 
 // Validate checks a user-supplied code against secretBase32 at time t with
-// the default ±1 step window. Comparison is constant-time.
+// the default ±1 step window. Token comparison is constant-time; malformed
+// input is rejected BEFORE the comparison loop (shape check), so a bad shape
+// returns in a different timing class. This is safe because the shape of a
+// user-supplied code carries no secret-dependent information — it is either
+// Digits long and all decimal digits, or it is not.
 func Validate(secretBase32, code string, t time.Time) bool {
 	return ValidateWindow(secretBase32, code, t, DefaultWindow)
 }
@@ -77,8 +81,10 @@ func ValidateWindow(secretBase32, code string, t time.Time, window int) bool {
 	if len(code) != Digits {
 		return false
 	}
-	// Reject non-digits early; still perform a full comparison loop below so
-	// malformed input doesn't short-circuit into a different timing class.
+	// Shape check: a non-digit code is rejected before the comparison loop.
+	// This is intentionally not constant-time — the shape of a user-supplied
+	// code is public (no secret dependency); only valid-shape codes reach the
+	// constant-time comparison below.
 	validShape := true
 	for i := 0; i < len(code); i++ {
 		if code[i] < '0' || code[i] > '9' {

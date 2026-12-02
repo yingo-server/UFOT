@@ -6,6 +6,8 @@
  *   WS_URL   = env.WS_URL || scheme(API_BASE) + '://' + host(API_BASE) + '/ws'
  */
 
+import { t } from '@/core/i18n/messages';
+
 export interface AppEnv {
   /** HTTP API 根，例如 http://chat.example.com */
   apiBase: string;
@@ -52,10 +54,10 @@ export function wsSchemeWarning(env: AppEnv, pageProtocol: string): string | nul
   const pageIsHttps = pageProtocol === 'https:';
   const wsIsSecure = env.wsUrl.startsWith('wss:');
   if (pageIsHttps && !wsIsSecure) {
-    return '当前页面是 HTTPS，但 VITE_WS_URL 是明文 ws://，浏览器会拦截 WebSocket。请把 VITE_WS_URL 改为 wss://。';
+    return t('ws.httpsPlainWarning');
   }
   if (!pageIsHttps && wsIsSecure) {
-    return '当前页面是 HTTP，但 VITE_WS_URL 是 wss://，多数浏览器会拒绝。请把 VITE_WS_URL 改为 ws://。';
+    return t('ws.httpSecureWarning');
   }
   return null;
 }

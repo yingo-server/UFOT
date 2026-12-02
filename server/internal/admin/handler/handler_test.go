@@ -139,6 +139,17 @@ func (f *fakeSessions) DeleteSession(_ context.Context, sid string) error {
 	return nil
 }
 
+func (f *fakeSessions) TouchSession(_ context.Context, sid string, expiresAt int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s, ok := f.rows[sid]
+	if !ok {
+		return store.ErrNotFound
+	}
+	s.ExpiresAt = expiresAt
+	return nil
+}
+
 func hashToken(tok string) string {
 	sum := sha256.Sum256([]byte(tok))
 	return hex.EncodeToString(sum[:])

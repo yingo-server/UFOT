@@ -12,7 +12,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yingo-server/UFOT/server/internal/pkg/featureflags"
@@ -82,52 +81,20 @@ func New(sess Session, lim *limit.Limiter, pol *policy.Policy, fwd *bridge.Forwa
 	// 生产排查耗时数小时）。任何 Drop/Throttle 都必须留痕；OnDrop 仍可被
 	// 装配层覆盖为计数器/指标。
 	//
-	// 日志采样（罪 7.18）：限流风暴下逐帧 WARN 是日志风暴（journald 配额
-	// 200MB 会被淹没）。同类 (kind, verdict) 前三条全记，之后指数退避采样
-	// （每翻倍再记一条），风暴结束后计数衰减复位——无计数器依赖，纯函数。
+	// 日志采样（5.19 / 罪 7.18）：限流风暴下逐帧 WARN 是日志风暴（journald
+	// 配额 200MB 会被淹没）。复用 log.Sampler：同类 (kind, verdict) 前三条
+	// 全记，之后指数退避采样（每翻倍再记一条），30s 衰减复位。
 	if logger != nil {
-		var dropMu sync.Mutex
-		dropCounts := map[string]int{}
+		dropSampler := log.NewSampler(30 * time.Second)
 		r.OnDrop = func(kind uint32, v limit.Verdict) {
 			key := kinds.KindName(kind) + "/" + v.String()
-			dropMu.Lock()
-			n := dropCounts[key] + 1
-			dropCounts[key] = n
-			dropMu.Unlock()
-			// n=1,2,3 全记；4..7 记第 4；8..15 记第 8；……衰减由
-			// idle 衰减循环负责（idle 衰减），保证长期速率受限。
-			if !sampleLog(n) {
+			if !dropSampler.ShouldLog(key) {
 				return
 			}
-			logger.Warn("router: frame dropped by limiter (sampled)", "kind", kinds.KindName(kind), "verdict", v.String(), "count", n)
+			logger.Warn("router: frame dropped by limiter (sampled)", "kind", kinds.KindName(kind), "verdict", v.String(), "count", dropSampler.Count(key))
 		}
-		// 每 30s 把所有计数折半，风暴结束后恢复全量记录。
-		go func() {
-			t := time.NewTicker(30 * time.Second)
-			defer t.Stop()
-			for range t.C {
-				dropMu.Lock()
-				for k, n := range dropCounts {
-					if n /= 2; n <= 0 {
-						delete(dropCounts, k)
-					} else {
-						dropCounts[k] = n
-					}
-				}
-				dropMu.Unlock()
-			}
-		}()
 	}
 	return r
-}
-
-// sampleLog 报告第 n 次同型事件是否应记录：前 3 次全记，之后 2^k 次记一次
-// （4, 8, 16, ...）。n==0 不会出现（调用方先 +1）。
-func sampleLog(n int) bool {
-	if n <= 3 {
-		return true
-	}
-	return n&(n-1) == 0 // 2 的幂：4,8,16…
 }
 
 // UpEvent 是 router 的上行事件视图（acceptor 的 ws.FrameEvent 适配而来，

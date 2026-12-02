@@ -64,12 +64,12 @@ type Config struct {
 // DefaultConfig returns safe defaults for a Caddy-fronted loopback listener.
 func DefaultConfig() Config {
 	return Config{
-		ListenAddr:       "127.0.0.1:7781",
-		CookieName:       "oc_admin_session",
-		CSRFCookieName:   "oc_admin_csrf",
-		CSRFHeaderName:   "X-CSRF-Token",
-		SecureCookies:    true,
-		TrustProxy:       false, // opt-in；直连部署不该被 XFF 头欺骗
+		ListenAddr:     "127.0.0.1:7781",
+		CookieName:     "oc_admin_session",
+		CSRFCookieName: "oc_admin_csrf",
+		CSRFHeaderName: "X-CSRF-Token",
+		SecureCookies:  true,
+		TrustProxy:     false, // opt-in；直连部署不该被 XFF 头欺骗
 		TrustedProxyCIDRs: func() []*net.IPNet {
 			// 默认仅 loopback（Caddy 与 chatd 同机部署形态）。
 			_, loopback, _ := net.ParseCIDR("127.0.0.0/8")
@@ -224,10 +224,10 @@ func New(cfg Config, deps Deps) (*Server, error) {
 
 	rbac := middleware.NewRBAC(deps.AuditJournal, log.For("admin.rbac"))
 	api := handler.New(handler.Config{
-		CookieName:     cfg.CookieName,
-		CSRFCookieName: cfg.CSRFCookieName,
-		CSRFHeaderName: cfg.CSRFHeaderName,
-		SecureCookies:  cfg.SecureCookies,
+		CookieName:        cfg.CookieName,
+		CSRFCookieName:    cfg.CSRFCookieName,
+		CSRFHeaderName:    cfg.CSRFHeaderName,
+		SecureCookies:     cfg.SecureCookies,
 		TrustProxy:        cfg.TrustProxy,
 		TrustedProxyCIDRs: cfg.TrustedProxyCIDRs,
 	}, handler.Deps{
@@ -438,6 +438,11 @@ func (r *adminSessionRepo) GetSession(ctx context.Context, sid string) (*service
 
 func (r *adminSessionRepo) DeleteSession(ctx context.Context, sid string) error {
 	return r.db.DeleteSession(ctx, sid)
+}
+
+// TouchSession implements the sliding-renewal port (5.17).
+func (r *adminSessionRepo) TouchSession(ctx context.Context, sid string, expiresAt int64) error {
+	return r.db.TouchSession(ctx, sid, expiresAt)
 }
 
 // DeleteExpired implements service.SessionSweeper (B-10: periodic GC of

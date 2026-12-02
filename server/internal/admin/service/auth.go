@@ -47,6 +47,11 @@ type SessionRepository interface {
 	CreateSession(ctx context.Context, s *AdminSession) error
 	GetSession(ctx context.Context, sid string) (*AdminSession, error)
 	DeleteSession(ctx context.Context, sid string) error
+	// TouchSession extends a session's expiry in place (5.17 sliding renewal).
+	// Implementations that cannot persist the new expiry may return an error;
+	// callers treat that as a non-fatal degradation (session still valid until
+	// its original expiry).
+	TouchSession(ctx context.Context, sid string, expiresAt int64) error
 	// DeleteExpired removes sessions past their expiry. It is optional:
 	// an in-memory/test store may not implement it (B-10 GC is opportunistic).
 	SessionSweeper
@@ -210,6 +215,12 @@ func (s *AuthService) Resolve(ctx context.Context, token string) (*identity.Admi
 		_ = s.sessions.DeleteSession(ctx, sid)
 		return nil, ErrUnauthorized
 	}
+	// 5.17 滑动续期：每次成功解析都把 session 有效期延至 now+SessionTTL。
+	// 续期失败不阻断本次请求（session 在原到期前仍有效），只影响下一次
+	// 解析——最坏情况退回原硬超时语义，不会放大安全面。
+	newExpiry := s.cfg.Now().Add(s.cfg.SessionTTL).Unix()
+	_ = s.sessions.TouchSession(ctx, sid, newExpiry)
+	sess.ExpiresAt = newExpiry
 	acc, err := s.admins.GetAdmin(ctx, sess.AdminID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {

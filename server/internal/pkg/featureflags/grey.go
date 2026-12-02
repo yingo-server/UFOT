@@ -8,7 +8,9 @@
 // 该文件是纯函数（机制），无状态；读 flag 的策略在 P2 bus 层调用点完成。
 package featureflags
 
-import "hash/fnv"
+import (
+	"github.com/yingo-server/UFOT/server/internal/pkg/hashx"
+)
 
 // InV3Bucket 判定 uid 是否落在 v3 灰度桶内。
 // flags 传 Snapshot() 副本即可；enabled=false 或 percent<=0 时恒为 false。
@@ -24,13 +26,9 @@ func InV3Bucket(flags map[string]any, uid uint64) bool {
 	if percent >= 100 {
 		return true
 	}
-	h := fnv.New32a()
-	var buf [8]byte
-	for i := 0; i < 8; i++ {
-		buf[i] = byte(uid >> (8 * (7 - i)))
-	}
-	_, _ = h.Write(buf[:])
-	return int(h.Sum32()%100) < percent
+	// 字节序：大端（历史实现，hashx 迁移后逐位一致，见 TestBucketHashValueLock）。
+	h := hashx.Fnv32a(hashx.BigEndian, uid)
+	return int(h%100) < percent
 }
 
 // BoolMap 从 flag map 读 bool（快照副本上的便捷读取，与 Flags.Bool 同语义）。

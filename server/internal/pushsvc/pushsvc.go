@@ -7,22 +7,38 @@
 //	POST /api/push/subscribe
 //	  Cookie: access_token=...          (same auth contract as authsvc/media)
 //	  body:   {"subscription": PushSubscriptionJSON}
-//	  → 204  subscription registered
+//	  → 204  subscription registered (persisted)
 //	  → 401/400/500  fail-closed on the client (it only logs, never retries)
 //
+//	POST /api/push/unsubscribe
+//	  Cookie: access_token=...
+//	  body:   {"subscription": PushSubscriptionJSON}
+//	  → 204  subscription removed (persisted)
+//
+//	GET /api/push/status
+//	  Cookie: access_token=...
+//	  → 200  {"vapid_configured":bool,"subscribed":bool}
+//
 // The service keeps registered subscriptions in memory (map[uid][]Subscription
-// behind a mutex) — no DB, no schema change: push state is best-effort and
-// losing it on restart only means the browser re-subscribes.
+// behind a mutex) AND persists them into the hot DB (table
+// sys_push_subscriptions, see store.go + the hot/sys migration tree).
+// Persistence exists because an in-memory-only registry silently loses every
+// subscription on restart: the browser believes it is subscribed (the
+// subscribe endpoint answered 204) while the server forgot every endpoint —
+// and nothing ever re-subscribes it.
 //
 // Fail-closed rules (server side):
 //   - every handler is total: no panic escapes, malformed input is a 400;
 //   - a push delivery failure never breaks the caller's flow: it is logged
 //     and the dead subscription is dropped;
 //   - without VAPID_PRIVATE_KEY / VAPID_SUBJECT the Sender degrades to a
-//     no-op (subscriptions are still registered).
+//     no-op (subscriptions are still registered). GET /api/push/status
+//     reports vapid_configured=false so the client can tell "push is on"
+//     from "push is a no-op".
 package pushsvc
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -70,6 +86,10 @@ type Deps struct {
 	Logger *log.Logger
 	// Now is overridable in tests.
 	Now func() time.Time
+	// Store persists subscriptions into the hot DB. Nil means "in-memory
+	// only" (degraded: subscriptions are lost on restart). The assembly
+	// always injects the real store.
+	Store SubscriptionStore
 }
 
 // Service is the push HTTP handler + subscription store.
@@ -78,6 +98,9 @@ type Service struct {
 
 	mu   sync.Mutex
 	subs map[int64][]Subscription
+
+	// store 是落库门面（nil = 仅内存，降级模式）。
+	store SubscriptionStore
 
 	// 异步通知队列（worker pool）：消息投递热路径上不能被慢 push 服务
 	// 阻塞——Notify 逐个订阅串行发 HTTP，慢服务会拖住整条投递链路。
@@ -114,6 +137,7 @@ func New(d Deps) (*Service, error) {
 	return &Service{
 		deps:     d,
 		subs:     map[int64][]Subscription{},
+		store:    d.Store,
 		notifyCh: make(chan notifyTask, notifyQueueCap),
 	}, nil
 }
@@ -122,7 +146,9 @@ func New(d Deps) (*Service, error) {
 func (s *Service) Routes() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("POST /api/push/subscribe", s.handleSubscribe)
+	m.HandleFunc("POST /api/push/unsubscribe", s.handleUnsubscribe)
 	m.HandleFunc("POST /api/push/test", s.handleTest)
+	m.HandleFunc("GET /api/push/status", s.handleStatus)
 	return m
 }
 
@@ -173,13 +199,68 @@ func (s *Service) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "code": "BAD_REQUEST"})
 		return
 	}
-	if err := s.Add(id.UserID, sub); err != nil {
+	if err := s.Add(r.Context(), id.UserID, sub); err != nil {
 		s.deps.Logger.Error("push subscribe store failed", "err", err.Error())
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal error", "code": "INTERNAL"})
 		return
 	}
 	s.deps.Logger.Info("push subscription registered", "uid", id.UserID)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleUnsubscribe removes one subscription of the caller. The browser
+// fires this when the user revokes the push permission (or the SW's
+// `pushsubscriptionchange` event fires) — without it the server would keep
+// delivering to an endpoint the browser no longer owns.
+//
+// @authz: checked — the subscription is bound to the cookie uid.
+func (s *Service) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
+	defer recoverHandler(w, s.deps.Logger)
+	id, ok := s.authenticate(r)
+	if !ok {
+		s.unauthorized(w)
+		return
+	}
+	var body subscribeBody
+	dec := json.NewDecoder(io.LimitReader(r.Body, maxSubscribeBody))
+	if err := dec.Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid body", "code": "BAD_REQUEST"})
+		return
+	}
+	endpoint := strings.TrimSpace(body.Subscription.Endpoint)
+	if endpoint == "" || len(endpoint) > 2048 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "missing endpoint", "code": "BAD_REQUEST"})
+		return
+	}
+	if err := s.Unsubscribe(r.Context(), id.UserID, endpoint); err != nil {
+		s.deps.Logger.Error("push unsubscribe store failed", "err", err.Error())
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal error", "code": "INTERNAL"})
+		return
+	}
+	s.deps.Logger.Info("push subscription removed", "uid", id.UserID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleStatus reports whether push can actually deliver plus whether the
+// caller has a live subscription.
+//
+// Why it exists (review B-15): SenderFromEnv degrades to a no-op when VAPID
+// is not configured, but the subscribe endpoint still answered 204 — the
+// user was told "push enabled" while nothing could ever be delivered. This
+// endpoint lets the client (and the operator) tell the two apart.
+//
+// @authz: checked — `subscribed` is the caller's own state.
+func (s *Service) handleStatus(w http.ResponseWriter, r *http.Request) {
+	defer recoverHandler(w, s.deps.Logger)
+	id, ok := s.authenticate(r)
+	if !ok {
+		s.unauthorized(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"vapid_configured": s.VAPIDConfigured(),
+		"subscribed":       len(s.Subscriptions(id.UserID)) > 0,
+	})
 }
 
 // handleTest is the manual trigger entry point: it sends a test payload to
@@ -201,9 +282,21 @@ func (s *Service) handleTest(w http.ResponseWriter, r *http.Request) {
 // Add registers (or refreshes) one subscription for a user. It is
 // idempotent: re-subscribing with the same endpoint replaces the stored entry
 // instead of duplicating it.
-func (s *Service) Add(uid int64, sub Subscription) error {
+//
+// The subscription is persisted FIRST: an in-memory-only registration would
+// silently vanish on the next restart (review B-14), which is exactly the
+// failure this store exists to remove. A store failure is returned to the
+// caller (the handler turns it into a 500) — the client then knows the
+// subscription did NOT stick, instead of believing in a 204 that the server
+// will forget.
+func (s *Service) Add(ctx context.Context, uid int64, sub Subscription) error {
 	if uid <= 0 {
 		return errors.New("pushsvc: invalid uid")
+	}
+	if s.store != nil {
+		if err := s.store.Upsert(ctx, uid, sub); err != nil {
+			return err
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -219,11 +312,91 @@ func (s *Service) Add(uid int64, sub Subscription) error {
 	return nil
 }
 
-// Clear drops every subscription of a user (logout / device revoke).
+// Unsubscribe removes one subscription of a user (browser revoked the
+// permission). It is idempotent: removing an unknown endpoint succeeds.
+//
+// The DB row is removed too — otherwise a revoked endpoint would come back
+// from the DB on the next restart.
+func (s *Service) Unsubscribe(ctx context.Context, uid int64, endpoint string) error {
+	if uid <= 0 {
+		return errors.New("pushsvc: invalid uid")
+	}
+	if s.store != nil {
+		if err := s.store.Delete(ctx, uid, endpoint); err != nil {
+			return err
+		}
+	}
+	s.remove(uid, endpoint)
+	return nil
+}
+
+// Clear drops every subscription of a user (logout / device revoke) and
+// removes the persisted rows as well.
 func (s *Service) Clear(uid int64) {
+	if s.store != nil {
+		if err := s.store.DeleteAll(context.Background(), uid); err != nil {
+			// A failed cleanup must not wedge the caller (logout path): the
+			// in-memory state is still cleared, and the stale row is
+			// overwritten by the next subscribe of the same endpoint.
+			s.deps.Logger.Warn("push subscription cleanup failed", "uid", uid, "err", err.Error())
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.subs, uid)
+}
+
+// Restore reloads every persisted subscription into the in-memory index.
+//
+// Called once at startup: without it a restart silently drops every push
+// subscription while the browser still believes it is subscribed (B-14).
+//
+// A store failure is logged and NOT fatal: the server keeps running with an
+// empty subscription set (push is best-effort and must never block startup).
+func (s *Service) Restore(ctx context.Context) error {
+	if s.store == nil {
+		return nil
+	}
+	stored, err := s.store.List(ctx)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, row := range stored {
+		if row.UID <= 0 || row.Endpoint == "" {
+			continue
+		}
+		sub := Subscription{Endpoint: row.Endpoint, P256DH: row.P256DH, Auth: row.Auth}
+		list := s.subs[row.UID]
+		dup := false
+		for i := range list {
+			if list[i].Endpoint == sub.Endpoint {
+				list[i] = sub
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			list = append(list, sub)
+		}
+		s.subs[row.UID] = list
+	}
+	return nil
+}
+
+// VAPIDConfigured reports whether the sender can really deliver.
+//
+// It is false when VAPID_PRIVATE_KEY / VAPID_SUBJECT are missing or invalid
+// (the Sender degraded to the no-op sender) — the operator and the client
+// need that distinction (review B-15). Senders that do not implement the
+// capability are treated as configured (an injected sender delivers).
+func (s *Service) VAPIDConfigured() bool {
+	type configurable interface{ VAPIDConfigured() bool }
+	if c, ok := s.deps.Sender.(configurable); ok {
+		return c.VAPIDConfigured()
+	}
+	return true
 }
 
 // Subscriptions returns a copy of a user's registered subscriptions.
@@ -291,7 +464,16 @@ func (s *Service) notifyWorker() {
 }
 
 // remove drops one endpoint of a user.
+//
+// A dead subscription (the push service answered 404/410) must also leave
+// the DB: otherwise it would come back from the store on the next restart
+// and be tried again forever.
 func (s *Service) remove(uid int64, endpoint string) {
+	if s.store != nil {
+		if err := s.store.Delete(context.Background(), uid, endpoint); err != nil {
+			s.deps.Logger.Warn("push dead subscription cleanup failed", "uid", uid, "err", err.Error())
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list := s.subs[uid]

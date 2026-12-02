@@ -14,10 +14,10 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
-	"hash/fnv"
 	"sync"
 
 	"github.com/yingo-server/UFOT/server/internal/pkg/featureflags"
+	"github.com/yingo-server/UFOT/server/internal/pkg/hashx"
 )
 
 // Envelope 是 hub 收到的下行帧的抽象形态。hub 层不解释 proto——只需要
@@ -30,18 +30,10 @@ type Envelope struct {
 }
 
 // DedupKey 计算 delivery_key（FNV-1a 64，与 featureflags 灰度分桶同族散列）。
+// 字节序：小端（历史实现，hashx 迁移后逐位一致，见 TestDedupKeyValueLock）。
 func (e Envelope) DedupKey(uid int64) uint64 {
-	h := fnv.New64a()
-	var buf [8]byte
-	binary.LittleEndian.PutUint64(buf[:], uint64(uid))
-	_, _ = h.Write(buf[:])
-	binary.LittleEndian.PutUint32(buf[:4], uint32(e.Kind))
-	_, _ = h.Write(buf[:4])
-	binary.LittleEndian.PutUint64(buf[:], uint64(e.MsgID))
-	_, _ = h.Write(buf[:])
-	binary.LittleEndian.PutUint64(buf[:], uint64(e.Seq))
-	_, _ = h.Write(buf[:])
-	return h.Sum64()
+	return hashx.Fnv64a(hashx.LittleEndian,
+		uint64(uid), uint32(e.Kind), uint64(e.MsgID), uint64(e.Seq))
 }
 
 // dedupLRU 是真正的 LRU 去重集合（容量 4096/uid，§2.2）。O(1) 命中/淘汰，

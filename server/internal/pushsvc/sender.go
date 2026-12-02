@@ -61,6 +61,11 @@ func NewNoopSender(lg *log.Logger) *NoopSender {
 	return &NoopSender{lg: lg}
 }
 
+// VAPIDConfigured reports false: this sender never delivers anything.
+// GET /api/push/status surfaces it so the client can tell "push enabled"
+// from "push is a no-op" (review B-15).
+func (s *NoopSender) VAPIDConfigured() bool { return false }
+
 // Send discards the payload.
 func (s *NoopSender) Send(sub Subscription, payload []byte) error {
 	return nil
@@ -202,6 +207,10 @@ func resolveAndDial(ctx context.Context, network, addr string) (net.Conn, error)
 	}
 	return nil, lastErr
 }
+
+// VAPIDConfigured reports true: this sender has working VAPID material and
+// really delivers (GET /api/push/status surfaces it).
+func (s *WebPushSender) VAPIDConfigured() bool { return true }
 
 // Send delivers one payload to one subscription.
 func (s *WebPushSender) Send(sub Subscription, payload []byte) error {

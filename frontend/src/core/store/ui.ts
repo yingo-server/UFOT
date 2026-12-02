@@ -55,12 +55,14 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
 }));
 
-/** 启动时应用主题并监听系统主题变化。 */
-export function initTheme(): void {
+/** 启动时应用主题并监听系统主题变化；返回清理函数（StrictMode/HMR 下防泄漏）。 */
+export function initTheme(): () => void {
   applyTheme(useUiStore.getState().theme);
-  if (typeof matchMedia === 'function') {
-    matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
-      if (useUiStore.getState().theme === 'system') applyTheme('system');
-    });
-  }
+  if (typeof matchMedia !== 'function') return () => undefined;
+  const mq = matchMedia('(prefers-color-scheme: light)');
+  const onChange = () => {
+    if (useUiStore.getState().theme === 'system') applyTheme('system');
+  };
+  mq.addEventListener('change', onChange);
+  return () => mq.removeEventListener('change', onChange);
 }

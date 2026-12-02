@@ -3,7 +3,34 @@
  * 技术代码、服务端原始 reason、HTTP status 等只允许写入 debug/log，
  * 不得通过 t() 展示给用户。
  */
+import { useSyncExternalStore } from 'react';
+
 export type Lang = 'zh' | 'en';
+
+/** 语言变化订阅（供 useLang 触发重渲染，避免整页 reload）。 */
+const langListeners = new Set<() => void>();
+
+export function setLang(lang: Lang): void {
+  if (currentLang === lang) return;
+  currentLang = lang;
+  try {
+    localStorage.setItem('ufot.lang', lang);
+  } catch {
+    // localStorage 被禁用时静默降级，不影响功能。
+  }
+  langListeners.forEach((fn) => fn());
+}
+
+/** 订阅当前语言；语言切换时组件自动重渲染，无需 location.reload。 */
+export function useLang(): Lang {
+  return useSyncExternalStore(
+    (onStoreChange) => {
+      langListeners.add(onStoreChange);
+      return () => langListeners.delete(onStoreChange);
+    },
+    () => currentLang,
+  );
+}
 
 export const MESSAGES = {
   'app.skipToMain': { zh: '跳到主要内容', en: 'Skip to main content' },
@@ -115,6 +142,7 @@ export const MESSAGES = {
   'msg.action.recall': { zh: '撤回', en: 'Recall' },
   'msg.retryHint': { zh: '发送失败，点此重试', en: 'Failed to send. Tap to retry.' },
   'msg.cancelReply': { zh: '取消回复', en: 'Cancel reply' },
+  'msg.newIncoming': { zh: '新消息：{text}', en: 'New message: {text}' },
 
   'composer.inputPlaceholder': { zh: '输入消息', en: 'Type a message' },
   'composer.inputAria': { zh: '消息输入框', en: 'Message input' },
@@ -169,6 +197,17 @@ export const MESSAGES = {
   'error.429': { zh: '操作过于频繁，请稍后再试。', en: 'Too many requests. Please try again later.' },
   'error.4290': { zh: '发送过于频繁，请稍后再试。', en: 'You are sending too quickly. Please try again shortly.' },
   'error.500': { zh: '服务暂时不可用，请稍后再试。', en: 'The service is temporarily unavailable. Please try again later.' },
+  'error.boundaryTitle': { zh: '页面出错了', en: 'Something went wrong' },
+  'error.boundaryHint': { zh: '页面渲染时发生意外错误，可尝试重新加载。', en: 'An unexpected error occurred while rendering. You can try reloading.' },
+  'error.boundaryRetry': { zh: '重试', en: 'Retry' },
+  'nav.bottom': { zh: '底部导航', en: 'Bottom navigation' },
+  'msg.actions': { zh: '消息操作', en: 'Message actions' },
+  'ws.httpsPlainWarning': { zh: '当前页面是 HTTPS，但 VITE_WS_URL 是明文 ws://，浏览器会拦截 WebSocket。请把 VITE_WS_URL 改为 wss://。', en: 'This page is HTTPS but VITE_WS_URL is plain ws://; the browser will block the WebSocket. Change VITE_WS_URL to wss://.' },
+  'ws.httpSecureWarning': { zh: '当前页面是 HTTP，但 VITE_WS_URL 是 wss://，多数浏览器会拒绝。请把 VITE_WS_URL 改为 ws://。', en: 'This page is HTTP but VITE_WS_URL is wss://; most browsers will reject it. Change VITE_WS_URL to ws://.' },
+  'ws.rateLimitCooldown': { zh: '服务端限流冷却中', en: 'Server rate-limit cooldown' },
+  'ws.constructFailed': { zh: 'WebSocket 构造失败', en: 'Failed to construct WebSocket' },
+  'ws.frameTooLarge': { zh: '帧超过 64KB 上限，已拦截', en: 'Frame exceeds the 64KB limit and was dropped' },
+  'http.networkFailed': { zh: '网络请求失败', en: 'Network request failed' },
   'error.NETWORK_ERROR': { zh: '网络连接失败，请检查网络后重试。', en: 'Network connection failed. Please check your connection and try again.' },
   'error.REQUEST_TIMEOUT': { zh: '请求超时，请稍后重试。', en: 'The request timed out. Please try again later.' },
   'error.UNKNOWN_ERROR': { zh: '发生未知错误，请稍后重试。', en: 'An unknown error occurred. Please try again later.' },
@@ -178,15 +217,6 @@ export const MESSAGES = {
 export type MessageKey = keyof typeof MESSAGES;
 
 let currentLang: Lang = 'zh';
-
-export function setLang(lang: Lang): void {
-  currentLang = lang;
-  try {
-    localStorage.setItem('ufot.lang', lang);
-  } catch {
-    // localStorage 被禁用时静默降级，不影响功能。
-  }
-}
 
 export function getLang(): Lang {
   return currentLang;

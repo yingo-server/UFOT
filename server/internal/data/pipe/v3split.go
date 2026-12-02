@@ -22,6 +22,7 @@ import (
 	"hash/fnv"
 	"sync/atomic"
 
+	"github.com/yingo-server/UFOT/server/internal/pkg/log"
 	"github.com/yingo-server/UFOT/server/internal/proto/gen/chatpb"
 	"github.com/yingo-server/UFOT/server/internal/proto/kinds"
 )
@@ -48,15 +49,21 @@ type V3Frame struct {
 // 实现必须每次读最新 flag 快照（SIGHUP/911 热改即刻生效）。
 type V3Offer func(ctx context.Context, f V3Frame) (bool, error)
 
+// v3FailureAlertEvery 连续失败多少次记一次 ERROR 告警（5.20）。取 16：
+// 偶发抖动不吵，持续失败（16  consecutive）立即可见；成功后清零。
+const v3FailureAlertEvery uint64 = 16
+
 // v3Split 是 pipe / fanoutPlane / flusher 共享的旁路状态（指针共享，
 // 三个产出点共用一组计数器）。零值（nil offer）= 纯 no-op。
 type v3Split struct {
 	offer V3Offer
+	lg    *log.Logger // nil = 不告警（单测夹具保持静默）
 
 	stOffered   atomic.Uint64 // 真正尝试写 hub 的帧数（含去重命中）
 	stBypassed  atomic.Uint64 // 不在灰度桶 / 总开关关闭
 	stFailed    atomic.Uint64 // Offer 返回 error（只观测，绝不影响旧路径）
 	stBroadcast atomic.Uint64 // 展开出的 per-uid 帧数（观测双写比例）
+	consecFail  atomic.Uint64 // 连续失败计数（成功清零，达阈值告警）
 }
 
 // V3SplitStats 是 P3d-1 的可观测快照（§5.2 指标的接线点；P3d-2 再补
@@ -119,21 +126,36 @@ func (v *v3Split) offerTo(ctx context.Context, kind uint32, cid uint64, uids []u
 		env.SetUserId(uid) // 与 installEmit 的逐成员寻址形态一致
 		b, err := env.Marshal()
 		if err != nil {
-			v.stFailed.Add(1)
+			v.recordFailure("marshal", err)
 			continue
 		}
 		f.Blob = b
 		in, err := v.offer(ctx, f)
 		if err != nil {
-			v.stFailed.Add(1)
+			v.recordFailure("offer", err)
 			continue
 		}
+		// 成功即清零连续失败（一次成功说明旁路恢复）。
+		v.consecFail.Store(0)
 		if in {
 			v.stOffered.Add(1)
 		} else {
 			v.stBypassed.Add(1)
 		}
 	}
+}
+
+// recordFailure 累加失败计数；连续失败达到阈值时记一条 ERROR 告警（5.20）。
+// 失败仍只观测，绝不返回到旧投递路径（§9 中间态铁律）。
+func (v *v3Split) recordFailure(stage string, err error) {
+	v.stFailed.Add(1)
+	n := v.consecFail.Add(1)
+	if v.lg == nil || n%v3FailureAlertEvery != 0 {
+		return
+	}
+	v.lg.Error("v3split: consecutive offer failures (dual-write degraded)",
+		"stage", stage, "consecutive", n, "total_failed", v.stFailed.Load(),
+		"err", err.Error())
 }
 
 // v3PayloadIdentity 从下行 payload 提取 msg_id / seq / latestSeq 作为去重键；

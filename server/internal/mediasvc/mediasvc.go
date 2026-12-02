@@ -647,6 +647,13 @@ func safeJoin(base, rel string) (string, error) {
 	if filepath.IsAbs(rel) {
 		return "", fmt.Errorf("mediasvc: absolute path not allowed: %q", rel)
 	}
+	// 5.11: reject Windows-style separators explicitly. On Unix, `\` is a
+	// legal filename byte, but a DB row or legacy config authored on Windows
+	// can carry `..\..\secret` — filepath.Separator is `/` here so the `..`
+	// split below would not see it. Fail closed rather than rely on platform.
+	if strings.ContainsRune(rel, '\\') {
+		return "", fmt.Errorf("mediasvc: backslash in relative path not allowed: %q", rel)
+	}
 	for _, part := range strings.Split(rel, string(filepath.Separator)) {
 		if part == ".." {
 			return "", fmt.Errorf("mediasvc: path escapes base (..): %q", rel)
@@ -782,6 +789,7 @@ func (s *Service) storeFile(sha string, body []byte) error {
 	}
 	return nil
 }
+
 // the DB key non-derivable from the object path (spec §4.3), and the result
 // is 32 chars of URL-safe alphabet.
 func newMediaID(shaHex string) (string, error) {

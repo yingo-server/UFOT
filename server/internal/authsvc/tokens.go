@@ -309,9 +309,11 @@ func (s *Service) handleRefresh(w http.ResponseWriter, r *http.Request) *apiErro
 }
 
 // replayDetected revokes the whole family (all devices' chain sharing this
-// family id) and answers 401. Family revocation is the documented response to
-// refresh reuse (security-spec §2.2); kicking live WS connections is the
-// gateway's job and is not wired to this path yet (see report: TODO-KICK).
+// family id) and answers 401. That is the documented response to refresh
+// reuse (security-spec §2.2). Live WS connections are a separate concern:
+// the usergw owns them and has no revoke-family hook here, so an already-open
+// socket survives until its access token expires (security-spec §2.7's
+// documented residual window). No report-TODO is implied by this boundary.
 func (s *Service) replayDetected(ctx context.Context, row *refreshRow) *apiError {
 	if err := s.st.revokeFamily(ctx, row.FamilyID, "refresh_replay", s.cfg.Now().Unix()); err != nil {
 		s.lg.Error("revoke family failed", "err", err.Error())

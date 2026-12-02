@@ -46,9 +46,9 @@ a {
 }
 a:hover { text-decoration: underline; }
 
-/* 焦点：2px 主色描边，圆角跟随控件 */
+/* 焦点：2px 文字级主色描边（暗色自适应变亮），圆角跟随控件 */
 :focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--primary-text);
   outline-offset: 2px;
   border-radius: var(--r-s);
 }
@@ -104,9 +104,14 @@ a:hover { text-decoration: underline; }
   opacity: 0.72;
 }
 
+/* reduced-motion：单处统一定义（含 scroll-behavior），其他文件不得重复。 */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
   }
 }

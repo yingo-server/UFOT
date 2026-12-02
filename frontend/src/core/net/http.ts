@@ -179,7 +179,7 @@ export async function request<T = unknown>(
     });
     throw new ApiError({
       code: 'NETWORK_ERROR',
-      message: cause instanceof Error ? cause.message : '网络请求失败',
+      message: cause instanceof Error ? cause.message : t('http.networkFailed'),
       status: 0,
     });
   }

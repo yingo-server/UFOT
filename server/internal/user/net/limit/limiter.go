@@ -160,6 +160,9 @@ func DefaultConfig() Config {
 			kinds.KindMediaPresignRequest: {Rate: 1.0 / 30.0, Burst: 2, Capacity: 4, MaxPayload: 512, PayloadCap: 512},
 			// CALL 信令 350-354：spec §1.2.2 未单列，但通话建连时 SDP+ICE 会突发；
 			// 10/s 默认会把建连打断。给 40/s、burst 60、16KB payload（SDP 数 KB）。
+			// 5.22 交叉注释：这些帧走 WS，不经过 authsvc 的 HTTP body 闸门
+			// （DefaultMaxBodyBytes=8KB）。若 CALL 将来暴露为 HTTP 端点，
+			// 两处上限必须同步，否则会静默截断 SDP。
 			kinds.KindCallOffer:     {Rate: 40, Burst: 60, Capacity: 120, PayloadCap: 16 << 10},
 			kinds.KindCallAnswer:    {Rate: 40, Burst: 60, Capacity: 120, PayloadCap: 16 << 10},
 			kinds.KindCallCandidate: {Rate: 40, Burst: 60, Capacity: 120, PayloadCap: 16 << 10},

@@ -56,7 +56,7 @@ export function AppShell() {
 
       <main id="main" className="uf-main"><Outlet /></main>
 
-      <nav className="uf-bottomtabs" aria-label="底部导航">
+      <nav className="uf-bottomtabs" aria-label={t('nav.bottom')}>
         <NavLink to="/chats" className={({ isActive }) => `uf-bottomtabs__item${isActive ? ' uf-bottomtabs__item--active' : ''}`}>
           <Icon name="chat" />
           <span>{t('nav.chats')}</span>

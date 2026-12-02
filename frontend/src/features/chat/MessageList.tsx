@@ -111,8 +111,14 @@ function MessageActions({
       onPointerDown={startLongPress}
       onPointerUp={clearTimer}
       onPointerLeave={() => { clearTimer(); setOpen(false); }}
+      onFocus={() => setOpen(true)}
+      onBlur={(event) => {
+        // 焦点离开整个操作组时收起（键盘可达：Tab 进入即展开，全部离开即收起）。
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+      }}
       role="toolbar"
-      aria-label={t('msg.action.reply')}
+      aria-label={t('msg.actions')}
+      aria-expanded={open}
     >
       <IconButton icon="reply" label={t('msg.action.reply')} size="sm" onClick={onReply} />
       <IconButton icon="edit" label={t('msg.action.edit')} size="sm" onClick={onEdit} />
@@ -144,13 +150,16 @@ export function MessageList({
 }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [atBottom, setAtBottom] = useState(true);
+  const reduceMotion =
+    typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // 初次加载与新消息：贴底。
+  // 初次加载与新消息：贴底（reduce-motion 下不自动滚动，避免前庭不适）。
   useLayoutEffect(() => {
     const node = scrollRef.current;
     if (!node || !atBottom) return;
+    if (reduceMotion) return;
     node.scrollTop = node.scrollHeight;
-  }, [messages, atBottom]);
+  }, [messages, atBottom, reduceMotion]);
 
   useEffect(() => {
     const node = scrollRef.current;
@@ -164,10 +173,21 @@ export function MessageList({
   }, []);
 
   const setReplyTo = useReplyStore((s) => s.setReplyTo);
+  // msgId 索引：替代 map 内 O(n²) find。
+  const byId = new Map(messages.map((m) => [m.msgId, m]));
   let lastDay = '';
 
+  // 新消息哨兵：只播报"最新一条非本人消息"，避免 200 条历史一次性灌给读屏。
+  const latestIncoming = [...messages].reverse().find((m) => m.senderId !== currentUserId);
+  const liveAnnouncement = latestIncoming
+    ? t('msg.newIncoming', { text: latestIncoming.tombstone ? t('msg.tombstone') : latestIncoming.text })
+    : '';
+
   return (
-    <div className="uf-msglist" ref={scrollRef} role="log" aria-live="polite" aria-relevant="additions">
+    <div className="uf-msglist" ref={scrollRef} role="log">
+      <div className="sr-only" role="status" aria-live="polite">
+        {liveAnnouncement}
+      </div>
       {!atBottom ? (
         <button
           type="button"
@@ -194,7 +214,7 @@ export function MessageList({
         const showDay = day !== lastDay;
         lastDay = day;
         const mine = message.senderId === currentUserId;
-        const reply = messages.find((m) => m.msgId === message.replyTo);
+        const reply = message.replyTo !== undefined ? byId.get(message.replyTo) : undefined;
         // 稳定 key：乐观消息用 clientMsgId，ACK 后 msgId 变化也不会重建 DOM。
         const key = message.clientMsgId || `m-${message.msgId}`;
 

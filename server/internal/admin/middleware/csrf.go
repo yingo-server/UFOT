@@ -15,12 +15,11 @@ import (
 //
 // Default mode is strict: EVERY unsafe admin request must carry the
 // double-submit pair, including Bearer-authenticated CLI calls (adminctl
-// obtains csrf_token at login). ExemptBearer exists only as an explicit
-// deployment escape hatch; production should leave it false.
+// obtains csrf_token at login). There is no exemption — fail-closed for all
+// unsafe methods (5.18: the ExemptBearer escape hatch was removed).
 type CSRF struct {
-	CookieName   string
-	HeaderName   string
-	ExemptBearer bool
+	CookieName string
+	HeaderName string
 }
 
 // NewCSRF builds the middleware with sane defaults.
@@ -31,7 +30,7 @@ func NewCSRF(cookieName, headerName string) *CSRF {
 	if headerName == "" {
 		headerName = "X-CSRF-Token"
 	}
-	return &CSRF{CookieName: cookieName, HeaderName: headerName, ExemptBearer: false}
+	return &CSRF{CookieName: cookieName, HeaderName: headerName}
 }
 
 // Equal compares two tokens in constant time (hashing first so length
@@ -50,10 +49,6 @@ func (c *CSRF) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace:
-			next.ServeHTTP(w, r)
-			return
-		}
-		if c.ExemptBearer && HasBearer(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

@@ -1,7 +1,14 @@
 /* Web Push 接收端：只显示通用文案（服务端推送体不含消息正文）。 */
 
-self.addEventListener('install', (event) => {
-  self.skipWaiting();
+/* install 不自动 skipWaiting：等待页面通过 postMessage 版本协商后接管，避免旧页面/旧订阅被打断。 */
+self.addEventListener('install', () => {
+  /* 等待 SKIP_WAITING 消息 */
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -11,11 +18,13 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('push', (event) => {
   let title = 'UFOT';
   let body = '你有新消息';
+  let convId = '';
   try {
     const data = event.data ? event.data.json() : {};
     if (data && typeof data === 'object') {
       if (typeof data.title === 'string') title = data.title;
       if (typeof data.body === 'string') body = data.body;
+      if (typeof data.convId === 'string' || typeof data.convId === 'number') convId = String(data.convId);
     }
   } catch (err) {
     /* 载荷不可解析时用默认文案 */
@@ -25,18 +34,53 @@ self.addEventListener('push', (event) => {
       body,
       icon: '/favicon.svg',
       badge: '/favicon.svg',
-      tag: 'ufot-notification',
+      /* 按会话区分 tag，避免多会话通知互相覆盖 */
+      tag: convId ? `ufot-${convId}` : 'ufot-notification',
+      data: { convId },
     }),
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const convId = event.notification.data && event.notification.data.convId;
+  const url = convId ? `/#/chats/${convId}` : '/#/chats';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      const target = clients.find((client) => 'focus' in client);
-      if (target) return target.focus();
-      return self.clients.openWindow('/');
+      for (const client of clients) {
+        if ('focus' in client) {
+          /* 聚焦已有窗口并导航到对应会话，而不是只聚焦当前页面 */
+          client.navigate(url);
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow(url);
     }),
+  );
+});
+
+/* 订阅过期 / VAPID 密钥轮换时自动重订阅并上报，避免推送静默失效。 */
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    self.registration.pushManager
+      .subscribe({
+        userVisibleOnly: true,
+        /* applicationServerKey 由服务端在 /api/push/subscribe 内协商；无 VAPID 上下文时交由服务端拒绝 */
+        applicationServerKey: (event.oldSubscription && event.oldSubscription.options.applicationServerKey) || undefined,
+      })
+      .then((subscription) =>
+        fetch('/api/push/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            subscription: subscription.toJSON(),
+            previous: event.oldSubscription ? event.oldSubscription.endpoint : undefined,
+          }),
+        }),
+      )
+      .catch((err) => {
+        console.error('[sw] resubscribe failed', err);
+      }),
   );
 });

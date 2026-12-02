@@ -10,9 +10,10 @@ export function Boot({ children }: { children: React.ReactNode }) {
   const token = useAuthStore((s) => s.session?.access_token ?? null);
 
   useEffect(() => {
-    initTheme();
+    const cleanupTheme = initTheme();
     void useAuthStore.getState().restore();
     void useAuthStore.getState().loadMethods();
+    return cleanupTheme;
   }, []);
 
   useEffect(() => {

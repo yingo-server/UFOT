@@ -40,6 +40,8 @@ func TestSafeJoin(t *testing.T) {
 		"",
 		"   ",
 		"foo/../../../etc/shadow",
+		`..\..\etc\passwd`, // 5.11: Windows-style traversal must be rejected on all platforms
+		`a\b`,              // any backslash is refused (fail-closed)
 	}
 	for _, rel := range bad {
 		if got, err := safeJoin(base, rel); err == nil {

@@ -60,17 +60,21 @@ const (
 
 // Defaults from docs/security-spec.md §2.1 / §2.2 / §2.5 and §1.5.2.
 const (
-	DefaultAccessTTL       = 15 * time.Minute
-	DefaultRefreshTTL      = 30 * 24 * time.Hour
-	DefaultOTPTTL          = 5 * time.Minute
-	DefaultOTPMaxAttempts  = 5
-	DefaultResendInterval  = 60 * time.Second
-	DefaultPhoneDailyCap   = 10
-	DefaultPhoneHourlyCap  = 5
-	DefaultIPHourlyCap     = 5
-	DefaultFreezeDistinct  = 3
-	DefaultVerifyLock      = 15 * time.Minute
-	DefaultLockThreshold   = 5
+	DefaultAccessTTL      = 15 * time.Minute
+	DefaultRefreshTTL     = 30 * 24 * time.Hour
+	DefaultOTPTTL         = 5 * time.Minute
+	DefaultOTPMaxAttempts = 5
+	DefaultResendInterval = 60 * time.Second
+	DefaultPhoneDailyCap  = 10
+	DefaultPhoneHourlyCap = 5
+	DefaultIPHourlyCap    = 5
+	DefaultFreezeDistinct = 3
+	DefaultVerifyLock     = 15 * time.Minute
+	DefaultLockThreshold  = 5
+	// 5.22 交叉注释：CALL 信令的 SDP/ICE payload 上限是 16KB
+	// （internal/user/net/limit/limiter.go: KindCallOffer/Answer/... PayloadCap），
+	// 但那些帧走 WS，不经过本 HTTP body 闸门。若未来把 CALL 暴露为 HTTP 端点，
+	// 必须同步把 DefaultMaxBodyBytes 提到 >=16KB，否则两端口径不一致。
 	DefaultMaxBodyBytes    = 8 << 10
 	devOTPCode             = "123456" // only ever used when APP_ENV=dev + Config.DevOTP
 	magicLinkTokenBytes    = 32

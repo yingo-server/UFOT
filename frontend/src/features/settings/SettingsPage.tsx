@@ -9,7 +9,7 @@ import { useConnStore } from '@/core/store/bridge';
 import { env } from '@/core/config/env';
 import { request } from '@/core/net/http';
 import { requestUpdateProfile } from '@/core/store/bridge';
-import { getLang, setLang, t } from '@/core/i18n/messages';
+import { getLang, setLang, t, useLang } from '@/core/i18n/messages';
 
 function base64UrlToUint8Array(base64: string): Uint8Array {
   const padding = '='.repeat((4 - (base64.length % 4)) % 4);
@@ -21,6 +21,7 @@ function base64UrlToUint8Array(base64: string): Uint8Array {
 }
 
 export function SettingsPage() {
+  useLang(); // 语言切换时重渲染本页，无需 location.reload
   const auth = useAuthStore();
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
@@ -153,11 +154,11 @@ export function SettingsPage() {
           <div className="uf-row">
             <Button
               variant={getLang() === 'zh' ? 'primary' : 'default'}
-              onClick={() => { setLang('zh'); location.reload(); }}
+              onClick={() => setLang('zh')}
             >中文</Button>
             <Button
               variant={getLang() === 'en' ? 'primary' : 'default'}
-              onClick={() => { setLang('en'); location.reload(); }}
+              onClick={() => setLang('en')}
             >
               English
             </Button>

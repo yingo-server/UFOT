@@ -403,13 +403,25 @@ func newAssembly(cfg *config, lg *log.Logger) (*assembly, error) {
 	// 9.5 push service (Web Push 服务端): the VAPID sender comes from the
 	// environment and degrades to a no-op when VAPID is not configured
 	// (fail-closed: subscriptions are still registered, nothing is delivered).
+	//
+	// Subscriptions are persisted into the hot DB (sys_push_subscriptions)
+	// and restored at startup: an in-memory-only registry silently lost
+	// every subscription on restart while the browser still believed it was
+	// subscribed (review B-14).
 	pushSvc, err := pushsvc.New(pushsvc.Deps{
 		Verifier: verifier,
 		Sender:   pushsvc.SenderFromEnv(log.For("push")),
 		Logger:   log.For("push"),
+		Store:    pushsvc.NewStore(hot.DB),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("chatd: push service: %w", err)
+	}
+	// Restore is best-effort: a store failure must not block startup (push
+	// is best-effort), but it must be loud — a silent loss would look
+	// exactly like the B-14 bug this store fixes.
+	if err := pushSvc.Restore(ctx); err != nil {
+		lg.Error("push subscription restore failed; push delivery starts empty", "err", err.Error())
 	}
 	a.push = pushSvc
 	// v1.5: wire the push notification hook into the data-plane flusher so

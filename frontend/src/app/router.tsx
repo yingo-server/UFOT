@@ -1,17 +1,37 @@
 /** 路由表：只保留可用的登录、聊天、设置三块。 */
 
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { t } from '@/core/i18n/messages';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/ui/layout/AppShell';
-import { LoginPage } from '@/features/auth/LoginPage';
-import { ChatLayout } from '@/features/chat/ChatLayout';
-import { ChatPage } from '@/features/chat/ChatPage';
-import { SettingsPage } from '@/features/settings/SettingsPage';
-import { DebugPage } from '@/features/debug/DebugPage';
 import { EmptyState } from '@/ui/primitives/controls';
 import { useAuthStore } from '@/core/store/auth';
 import type { ReactElement } from 'react';
+
+/* 路由级代码分割：Login/Chat/Settings/Debug 按需加载。 */
+const LoginPage = lazy(() =>
+  import('@/features/auth/LoginPage').then((m) => ({ default: m.LoginPage })),
+);
+const ChatLayout = lazy(() =>
+  import('@/features/chat/ChatLayout').then((m) => ({ default: m.ChatLayout })),
+);
+const ChatPage = lazy(() =>
+  import('@/features/chat/ChatPage').then((m) => ({ default: m.ChatPage })),
+);
+const SettingsPage = lazy(() =>
+  import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+const DebugPage = lazy(() =>
+  import('@/features/debug/DebugPage').then((m) => ({ default: m.DebugPage })),
+);
+
+function RouteFallback() {
+  return <div className="uf-boot" aria-busy="true" />;
+}
+
+function lazyEl(node: ReactElement) {
+  return <Suspense fallback={<RouteFallback />}>{node}</Suspense>;
+}
 
 function RouteEffects() {
   const { pathname } = useLocation();
@@ -48,7 +68,7 @@ function RequireAuth({ children }: { children: ReactElement }) {
 
 function ChatPlaceholder() {
   return (
-    <EmptyState icon="chat" title={t('app.emptyConversations')} description="输入现有会话 ID 或从会话列表进入聊天。" />
+    <EmptyState icon="chat" title={t('app.emptyConversations')} description={t('app.emptyConversationsHint')} />
   );
 }
 
@@ -58,7 +78,7 @@ export function AppRoutes() {
       <RouteEffects />
       <a className="uf-skip" href="#main">{t('app.skipToMain')}</a>
       <Routes>
-        <Route path="/login" element={<LoginPage />} />
+        <Route path="/login" element={lazyEl(<LoginPage />)} />
         <Route
           element={
             <RequireAuth>
@@ -67,12 +87,12 @@ export function AppRoutes() {
           }
         >
           <Route path="/" element={<Navigate to="/chats" replace />} />
-          <Route path="/chats" element={<ChatLayout />}>
+          <Route path="/chats" element={lazyEl(<ChatLayout />)}>
             <Route index element={<ChatPlaceholder />} />
-            <Route path=":convId" element={<ChatPage />} />
+            <Route path=":convId" element={lazyEl(<ChatPage />)} />
           </Route>
-          <Route path="/me" element={<SettingsPage />} />
-          <Route path="/debug" element={<DebugPage />} />
+          <Route path="/me" element={lazyEl(<SettingsPage />)} />
+          <Route path="/debug" element={lazyEl(<DebugPage />)} />
           <Route path="*" element={<Navigate to="/chats" replace />} />
         </Route>
       </Routes>

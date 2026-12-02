@@ -253,7 +253,7 @@ func (p *Pipe) SetFeatureFlags(flags *featureflags.Flags) {
 //
 // V3SplitStats exposes the split counters for diagnostics/tests.
 func (p *Pipe) SetV3Offer(offer V3Offer) {
-	v := &v3Split{offer: offer}
+	v := &v3Split{offer: offer, lg: p.lg}
 	p.v3 = v
 	if p.fl != nil {
 		p.fl.v3 = v

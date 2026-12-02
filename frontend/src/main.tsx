@@ -5,6 +5,11 @@ import { AppRoutes } from '@/app/router';
 import { Boot } from '@/app/boot';
 import { ToastStack, useToastAutoDismiss } from '@/ui/primitives/Toast';
 import { useUiStore } from '@/core/store/ui';
+import { ErrorBoundary } from '@/app/ErrorBoundary';
+import { initLang } from '@/core/i18n/messages';
+
+// 语言初始化必须先于任何 t() 调用（含下方 throw 的错误文案）。
+initLang();
 
 import '@/styles/tailwind.css';
 import '@/styles/tokens.css';
@@ -21,17 +26,17 @@ function Toasts() {
 }
 
 const container = document.getElementById('root');
-if (!container) throw new Error(t('app.rootMissing'));
+if (!container) throw new Error('Missing #root container');
 
-import { initLang, t } from '@/core/i18n/messages';
-initLang();
 createRoot(container).render(
   <StrictMode>
     <HashRouter>
-      <Boot>
-        <AppRoutes />
-      </Boot>
-      <Toasts />
+      <ErrorBoundary>
+        <Boot>
+          <AppRoutes />
+        </Boot>
+        <Toasts />
+      </ErrorBoundary>
     </HashRouter>
   </StrictMode>,
 );

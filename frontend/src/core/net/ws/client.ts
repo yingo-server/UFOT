@@ -12,6 +12,8 @@ import { Kind } from './kinds';
 import type { DecodedFrame } from './codec';
 import { appendDebug } from '@/core/debug/db';
 
+import { t } from '@/core/i18n/messages';
+
 export type ConnectionState = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed' | 'failed';
 
 export interface WsClientOptions {
@@ -84,7 +86,7 @@ export class WsClient {
     this.manuallyClosed = false;
     if (this.socket && this.socket.readyState <= WebSocket.OPEN) return;
     if (Date.now() < this.cooldownUntil) {
-      this.options.onState?.('reconnecting', '服务端限流冷却中');
+      this.options.onState?.('reconnecting', t('ws.rateLimitCooldown'));
       this.scheduleReconnect();
       return;
     }
@@ -100,7 +102,7 @@ export class WsClient {
     try {
       socket = new WebSocket(this.options.url);
     } catch (error) {
-      this.options.onState?.('failed', error instanceof Error ? error.message : 'WebSocket 构造失败');
+      this.options.onState?.('failed', error instanceof Error ? error.message : t('ws.constructFailed'));
       this.scheduleReconnect();
       return;
     }
@@ -178,7 +180,7 @@ export class WsClient {
       ackId: options.ackId,
     });
     if (frameByteLength(text) > WS_MAX_FRAME_BYTES) {
-      this.options.onState?.('failed', '帧超过 64KB 上限，已拦截');
+      this.options.onState?.('failed', t('ws.frameTooLarge'));
       return false;
     }
     socket.send(text);
