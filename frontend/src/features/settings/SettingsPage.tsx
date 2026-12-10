@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Icon } from '@/ui/primitives/Icon';
-import { Button, Field, TextInput } from '@/ui/primitives/controls';
+import { Button, Field, IconButton, TextInput } from '@/ui/primitives/controls';
 import { useConfirm } from '@/ui/primitives/confirm';
 import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
@@ -32,6 +32,7 @@ export function SettingsPage() {
 
   const [displayName, setDisplayName] = useState(auth.session?.profile?.display_name ?? '');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const saveProfile = async () => {
@@ -139,13 +140,25 @@ export function SettingsPage() {
           <h3 className="uf-card__title">{t('settings.card.security')}</h3>
           <Field label={t('settings.newPasswordLabel')} hint={t('settings.newPasswordHint')}>
             {(id) => (
-              <TextInput
-                id={id}
-                type="password"
-                value={password}
-                autoComplete="new-password"
-                onChange={(event) => setPassword(event.target.value)}
-              />
+              <div className="uf-affix">
+                <TextInput
+                  id={id}
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  autoComplete="new-password"
+                  enterKeyHint="done"
+                  className="uf-affix__input"
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+                <IconButton
+                  icon={showPassword ? 'eyeOff' : 'eye'}
+                  label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+                  size="sm"
+                  className="uf-affix__btn"
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((v) => !v)}
+                />
+              </div>
             )}
           </Field>
           <Button onClick={() => void changePassword()} loading={busy} style={{ marginTop: 'var(--sp-3)' }}>{t("settings.changePassword")}</Button>

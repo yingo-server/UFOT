@@ -75,12 +75,17 @@
   background: var(--surface);
 }
 .uf-bottomtabs__item {
+  position: relative;
   flex: 1; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 2px;
   min-height: var(--hit-min-mobile); border: none; background: transparent;
   color: var(--text-faint); font-size: 11px; text-decoration: none;
 }
 .uf-bottomtabs__item--active { color: var(--primary-text); }
+.uf-bottomtabs__item--active::before {
+  content: ''; position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  width: 24px; height: 2px; border-radius: var(--r-full); background: var(--primary);
+}
 
 @media (max-width: 1023px) {
   .uf-chats { grid-template-columns: minmax(0, 1fr); }
