@@ -104,6 +104,8 @@ export const MESSAGES = {
   'chat.listTitle': { zh: '会话', en: 'Chats' },
   'chat.refreshAria': { zh: '刷新会话', en: 'Refresh conversations' },
   'chat.searchPlaceholder': { zh: '搜索会话', en: 'Search conversations' },
+  'chat.clearSearch': { zh: '清除搜索', en: 'Clear search' },
+  'chat.searchEmpty': { zh: '没有匹配「{query}」的会话', en: 'No conversations match "{query}"' },
   'chat.emptyTitle': { zh: '还没有会话', en: 'No conversations yet' },
   'chat.emptyDescription': { zh: '输入现有会话 ID 可进入聊天。', en: 'Enter an existing conversation ID to join a chat.' },
   'chat.manualIdPlaceholder': { zh: '现有会话 ID', en: 'Existing conversation ID' },
@@ -191,6 +193,7 @@ export const MESSAGES = {
   'debug.summary': { zh: '共 {n} 条。所有 HTTP / WS 请求详情均已写入 IndexedDB（令牌已脱敏）。', en: '{n} entries. All HTTP/WS request details are stored in IndexedDB (tokens redacted).' },
   'debug.loading': { zh: '读取中…', en: 'Loading…' },
   'debug.empty': { zh: '（暂无日志）', en: '(No log entries)' },
+  'debug.clearConfirm': { zh: '将删除全部 HTTP/WS 调试日志，不可恢复。确定清空吗？', en: 'All HTTP/WS debug logs will be deleted permanently. Clear them?' },
 
   'error.requestNotReady': { zh: '连接未就绪', en: 'Connection not ready' },
   'error.requestTimeout': { zh: '请求超时', en: 'Request timed out' },

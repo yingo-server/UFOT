@@ -75,7 +75,7 @@ a:hover { text-decoration: underline; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .break-anywhere { overflow-wrap: anywhere; word-break: break-word; }
 .uf-skip {
-  position: fixed; left: var(--sp-2); top: -100px; z-index: 100;
+  position: fixed; left: var(--sp-2); top: -100px; z-index: var(--z-skip);
   padding: var(--sp-2) var(--sp-3); border-radius: var(--r-s);
   background: var(--primary); color: #fff; text-decoration: none;
 }

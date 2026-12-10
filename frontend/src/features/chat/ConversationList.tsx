@@ -95,17 +95,34 @@ export function ConversationList() {
       <div className="uf-list__top">
         <span className="uf-grow uf-topbar__title">{t('nav.chats')}</span>
         <IconButton icon="refresh" label={t('chat.refreshAria')} onClick={() => void refresh()} />
+      </div>
+      <div className="uf-list__search uf-affix">
         <TextInput
           value={query}
+          type="search"
           placeholder={t('chat.searchPlaceholder')}
           onChange={(event) => setQuery(event.target.value)}
           aria-label={t('chat.searchPlaceholder')}
+          className="uf-affix__input"
         />
+        {query ? (
+          <IconButton
+            icon="close"
+            label={t('chat.clearSearch')}
+            size="sm"
+            className="uf-affix__btn"
+            onClick={() => setQuery('')}
+          />
+        ) : null}
       </div>
 
       <div className="uf-list__scroll">
         {items.length === 0 ? (
-          <EmptyState icon="chat" title={t('chat.emptyTitle')} description={t('chat.emptyDescription')} />
+          query.trim() ? (
+            <EmptyState icon="search" title={t('chat.searchEmpty', { query: query.trim() })} />
+          ) : (
+            <EmptyState icon="chat" title={t('chat.emptyTitle')} description={t('chat.emptyDescription')} />
+          )
         ) : (
           <>
             {pinned.length > 0 ? (

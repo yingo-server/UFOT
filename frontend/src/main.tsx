@@ -18,6 +18,7 @@ import '@/styles/base.css';
 import '@/styles/ui.css';
 import '@/styles/layout.css';
 import '@/styles/features.css';
+import '@/styles/touch.css';
 
 function Toasts() {
   const toasts = useUiStore((s) => s.toasts);

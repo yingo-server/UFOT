@@ -36,7 +36,7 @@
   display: flex; align-items: center; gap: var(--sp-2);
   min-height: var(--topbar-h); padding: 0 var(--sp-5);
   background: transparent; color: var(--appbar-text);
-  position: relative; z-index: 3;
+  position: relative; z-index: var(--z-topbar);
 }
 .uf-topbar__title { font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; }
 .uf-topbar__sub { font-size: var(--fs-xs); color: var(--text-faint); }
@@ -69,7 +69,7 @@
 
 /* 底部 Tab 栏（手机）：纯色表面，无毛玻璃、无 hairline */
 .uf-bottomtabs {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-bottomtabs);
   display: none; align-items: stretch;
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--surface);

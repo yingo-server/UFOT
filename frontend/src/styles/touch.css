@@ -1,0 +1,37 @@
+/* 触屏粘滞修复补丁（追加式，覆盖前面的裸 :hover 规则）：
+   真实指针设备才有 hover 反馈；触屏设备点击后背景不会粘住。
+   规则集与 base/ui/layout/features 中的 :hover 一一对应。 */
+
+@media (hover: none) {
+  .uf-rail__item:hover,
+  .uf-topbar .uf-iconbtn:hover,
+  .uf-conv:hover,
+  .uf-retry:hover,
+  .uf-composer__input:hover,
+  .uf-chip--btn:hover,
+  .uf-sheet__item:hover,
+  .uf-lightbox__close:hover,
+  .uf-btn:hover:not(:disabled),
+  .uf-fab:hover:not(:disabled),
+  .uf-iconbtn:hover:not(:disabled),
+  .uf-iconbtn--danger:hover:not(:disabled),
+  .uf-input:hover,
+  .uf-textarea:hover,
+  .uf-select:hover,
+  .uf-tab:hover,
+  a:hover {
+    /* 触屏上撤掉所有 hover 变色/变形，保留 :active 按压反馈 */
+    background-color: inherit;
+    color: inherit;
+    text-decoration: none;
+    transform: none;
+  }
+  /* 输入类控件本来就有 surface-2 底色，inherit 会清掉，逐个还原 */
+  .uf-composer__input:hover,
+  .uf-input:hover,
+  .uf-textarea:hover,
+  .uf-select:hover { background-color: var(--surface-2); }
+  /* 滚动条 hover 显形同样撤掉，触屏上无意义 */
+  *:hover { scrollbar-color: transparent transparent; }
+  *:hover::-webkit-scrollbar-thumb { background: transparent; }
+}

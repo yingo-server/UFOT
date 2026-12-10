@@ -67,6 +67,9 @@
   border: 2px solid var(--surface); background: var(--primary); color: #fff;
 }
 .uf-bubble__text { white-space: pre-wrap; }
+/* 气泡内链接：主色淡下划线，不抢正文；自己的蓝底气泡内用白字 */
+.uf-bubble__text a { color: var(--primary-text); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.uf-bubble--mine .uf-bubble__text a { color: inherit; }
 .uf-bubble__meta { align-self: flex-end; display: inline-flex; align-items: center; gap: 3px; color: var(--text-faint); font-size: var(--fs-xs); }
 .uf-bubble--mine .uf-bubble__meta { color: var(--own-bubble-fg); opacity: 0.72; }
 .uf-quote { padding: var(--sp-1) var(--sp-2); border-left: 3px solid var(--primary); border-radius: var(--r-s); background: var(--surface-2); font-size: var(--fs-sm); }
@@ -190,6 +193,9 @@
   color: #fff; background: rgba(0, 0, 0, 0.4);
 }
 .uf-lightbox__close:hover { background: rgba(255, 255, 255, 0.18); color: #fff; }
+
+/* 搜索输入的清除按钮：type=search 自带 WebKit 内建清除钮，禁掉避免双按钮 */
+.uf-list__search input[type='search']::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 
 /* 字数提示：接近上限才出现，右对齐 */
 .uf-composer__meta { display: flex; justify-content: flex-end; padding: 0 var(--sp-1) var(--sp-1); }

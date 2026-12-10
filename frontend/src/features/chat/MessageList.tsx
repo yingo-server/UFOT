@@ -24,6 +24,32 @@ function statusIcon(status: ChatMessage['status']) {
   return null;
 }
 
+/** URL 识别（http/https；行内渲染为可点链接，外链新开标签，rel 防止 reverse tabnabbing）。 */
+const URL_RE = /https?:\/\/[^\s<>"']+/g;
+
+function renderTextWithLinks(text: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  let last = 0;
+  for (const match of text.matchAll(URL_RE)) {
+    const index = match.index ?? 0;
+    if (index > last) nodes.push(text.slice(last, index));
+    nodes.push(
+      <a
+        key={`${index}-${match[0]}`}
+        href={match[0]}
+        target="_blank"
+        rel="noopener noreferrer nofollow"
+        onClick={(event) => event.stopPropagation()}
+      >
+        {match[0]}
+      </a>,
+    );
+    last = index + match[0].length;
+  }
+  if (last < text.length) nodes.push(text.slice(last));
+  return nodes;
+}
+
 /** 图片消息：fetch + blob URL（跨源部署必须带 Authorization），加载中骨架，失败降级文件名。 */
 function MediaPreview({ media }: { media: MediaItem }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -244,7 +270,9 @@ function MessageRow({
             </div>
           ) : null}
 
-          {message.text ? <span className="uf-bubble__text break-anywhere">{message.text}</span> : null}
+          {message.text ? (
+            <span className="uf-bubble__text break-anywhere">{renderTextWithLinks(message.text)}</span>
+          ) : null}
 
           {message.tombstone ? <span className="uf-faint">{t('msg.tombstone')}</span> : null}
 
