@@ -236,6 +236,7 @@ export function Composer({ convId }: { convId: number }) {
           maxLength={MAX_TEXT}
           placeholder={t('composer.inputPlaceholder')}
           aria-label={t('composer.inputAria')}
+          enterKeyHint="send"
           onChange={(event) => {
             setText(event.target.value);
             reportTyping();

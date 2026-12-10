@@ -51,18 +51,20 @@ export function ChatPage() {
     requestSync(convId, 0, 200);
   }, [convId]);
 
-  // 进入会话 + 收到新消息：对会话内全部消息批量发已读回执到当前最大 seq。
-  // 只回最后一条会让中间 200 条保持未读，已读水位在数学上就是错的。
+  // 进入会话 + 收到新消息：只对「本次新增」的他人消息补发已读回执。
+  // 用 msgId 水位避免每来一条新消息就把整屏历史回执重发一遍。
+  const readWatermark = useRef<Record<number, number>>({});
   useEffect(() => {
     if (!convId || !list.length) return;
-    const maxSeq = Math.max(0, ...list.map((m) => m.seq ?? 0));
     const maxMsgId = list.reduce((max, m) => Math.max(max, m.msgId), 0);
     if (!maxMsgId) return;
-    const targets = list.filter((m) => m.senderId !== userId && m.msgId > 0);
+    const since = readWatermark.current[convId] ?? 0;
+    const targets = list.filter((m) => m.senderId !== userId && m.msgId > since);
     if (!targets.length) return;
     for (const m of targets) sendReceipt(convId, m.msgId, 0);
+    readWatermark.current[convId] = Math.max(since, maxMsgId);
     useMsgStore.getState().markRead(convId, maxMsgId);
-    void maxSeq; // seq 是当前水位上限，回执按 msgId 逐条发。
+    useConvStore.getState().clearUnread(convId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list.length, convId, userId]);
 

@@ -79,6 +79,7 @@ interface ConvState {
   setQuery: (query: string) => void;
   togglePinned: (convId: number) => void;
   toggleMuted: (convId: number) => void;
+  clearUnread: (convId: number) => void;
   visible: () => Conversation[];
 }
 
@@ -190,6 +191,17 @@ export const useConvStore = create<ConvState>((set, get) => {
           },
         });
       }
+    },
+
+    clearUnread(convId) {
+      const current = get().conversations[convId];
+      if (!current || !current.unread) return;
+      set({
+        conversations: {
+          ...get().conversations,
+          [convId]: { ...current, unread: 0 },
+        },
+      });
     },
 
     visible() {

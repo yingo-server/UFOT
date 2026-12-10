@@ -75,6 +75,7 @@ export function LoginPage() {
                 autoCorrect="off"
                 spellCheck={false}
                 inputMode="email"
+                enterKeyHint="next"
                 placeholder={t('auth.emailPlaceholder')}
                 invalid={localError?.field === 'email'}
                 onChange={(event) => setEmail(event.target.value)}
@@ -90,6 +91,7 @@ export function LoginPage() {
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
+                enterKeyHint="next"
                 placeholder={t('auth.usernamePlaceholder')}
                 invalid={localError?.field === 'username'}
                 onChange={(event) => setUsername(event.target.value)}
@@ -103,7 +105,8 @@ export function LoginPage() {
                   id={id}
                   type={showPassword ? 'text' : 'password'}
                   value={password}
-                  autoComplete="new-password"
+                  autoComplete="current-password"
+                  enterKeyHint="done"
                   className="uf-affix__input"
                   invalid={localError?.field === 'password'}
                   onChange={(event) => setPassword(event.target.value)}
