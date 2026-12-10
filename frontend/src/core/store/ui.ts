@@ -22,6 +22,9 @@ function applyTheme(mode: ThemeMode): void {
     typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches;
   const resolved = mode === 'system' ? (prefersLight ? 'light' : 'dark') : mode;
   document.documentElement.dataset.theme = resolved;
+  // 同步移动端浏览器地址栏/状态栏配色。
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', resolved === 'light' ? '#f5f5f5' : '#0d0d0d');
 }
 
 interface UiState {

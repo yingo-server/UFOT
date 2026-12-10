@@ -1,6 +1,6 @@
 /** 登录页：唯一表单 = email + username + password；无游客/手机 tab。 */
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { Button, Field, IconButton, TextInput } from '@/ui/primitives/controls';
@@ -18,12 +18,6 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState<{ field: 'email' | 'username' | 'password'; message: string } | null>(null);
-
-  // methods 探测保留为兼容性（UI 不再展示 tab）。
-  useEffect(() => {
-    void auth.loadMethods();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   if (auth.status === 'authenticated') {
     const target = (location.state as { from?: string } | null)?.from ?? '/chats';
