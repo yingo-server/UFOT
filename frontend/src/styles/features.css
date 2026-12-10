@@ -73,6 +73,11 @@
 .uf-bubble__meta { align-self: flex-end; display: inline-flex; align-items: center; gap: 3px; color: var(--text-faint); font-size: var(--fs-xs); }
 .uf-bubble--mine .uf-bubble__meta { color: var(--own-bubble-fg); opacity: 0.72; }
 .uf-quote { padding: var(--sp-1) var(--sp-2); border-left: 3px solid var(--primary); border-radius: var(--r-s); background: var(--surface-2); font-size: var(--fs-sm); }
+/* 自己的蓝底气泡内：引用块改半透明白底（on 蓝 ≈ 12% 白），文字保持白、边条同步 */
+.uf-bubble--mine .uf-quote { border-left-color: var(--own-bubble-fg); background: rgba(255, 255, 255, 0.16); }
+/* 蓝底气泡内的媒体条目/骨架同底同字修正 */
+.uf-bubble--mine .uf-media__item { background: rgba(255, 255, 255, 0.16); color: var(--own-bubble-fg); }
+.uf-bubble--mine .uf-media__item .uf-faint { color: var(--own-bubble-fg); opacity: 0.85; }
 .uf-media { display: flex; flex-direction: column; gap: var(--sp-1); }
 .uf-media__item { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-s); background: var(--surface-2); font-size: var(--fs-xs); }
 .uf-media__item--loading { min-height: 96px; background: var(--surface-2); animation: uf-media-pulse 1.2s ease-in-out infinite; }
