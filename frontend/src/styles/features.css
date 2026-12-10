@@ -27,7 +27,8 @@
   transition: background var(--dur-fast) var(--ease);
 }
 .uf-conv:hover { background: var(--surface-2); }
-.uf-conv[aria-current='true'], .uf-conv--active { background: var(--surface-2); }
+.uf-conv[aria-current='true'], .uf-conv--active { background: var(--primary-soft); }
+.uf-conv--active .uf-conv__title { font-weight: 600; color: var(--primary-text); }
 .uf-conv__body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .uf-conv__row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .uf-conv__title { flex: 1; min-width: 0; font-size: var(--fs-md); font-weight: 500; }
@@ -42,6 +43,8 @@
   align-self: center; margin: var(--sp-3) 0; padding: var(--sp-1) var(--sp-3);
   border-radius: var(--r-s); background: var(--surface-2); color: var(--text-faint); font-size: var(--fs-xs);
 }
+/* 连续同发送者消息：抵消列表 4px 间隙的一半，让分组更紧凑 */
+.uf-msg-tight { margin-top: -2px; }
 .uf-bubble-row { display: flex; align-items: flex-end; gap: var(--sp-2); max-width: 100%; padding: 2px var(--sp-2); }
 .uf-bubble-row--mine { justify-content: flex-end; }
 .uf-bubble-row__spacer { width: 40px; flex: none; }
@@ -52,7 +55,8 @@
   border-radius: var(--r-l); background: var(--other-bubble); color: var(--text);
   font-size: var(--fs-md); overflow-wrap: anywhere;
 }
-.uf-bubble--mine { background: var(--own-bubble); color: var(--own-bubble-fg); }
+.uf-bubble--mine { background: var(--own-bubble); color: var(--own-bubble-fg); border-bottom-right-radius: var(--r-s); }
+.uf-bubble-row:not(.uf-bubble-row--mine) .uf-bubble { border-bottom-left-radius: var(--r-s); }
 .uf-bubble--tomb { opacity: 0.65; font-style: italic; }
 .uf-bubble--selected { outline: 2px solid var(--primary); outline-offset: 2px; }
 .uf-bubble--mine.uf-bubble--selected { outline-color: var(--own-bubble-fg); }
@@ -74,15 +78,15 @@
 .uf-media__button { display: block; max-width: 100%; padding: 0; border: none; background: none; cursor: zoom-in; }
 .uf-media__button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .uf-bubble--mine .uf-media__button:focus-visible { outline-color: var(--own-bubble-fg); }
-.uf-bubble__actions { display: flex; align-self: flex-end; gap: 0; margin-top: 2px; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+.uf-bubble__actions { display: flex; align-self: flex-end; gap: 0; margin-top: 2px; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
 .uf-bubble:hover .uf-bubble__actions,
 .uf-bubble__actions--open,
-.uf-bubble__actions:focus-within { opacity: 1; pointer-events: auto; }
+.uf-bubble__actions:focus-within { opacity: 1; visibility: visible; pointer-events: auto; }
 .uf-bubble__actions .uf-iconbtn { width: 36px; height: 36px; }
 /* 窄屏无 hover：长按 500ms 显示，通过 --open 控制；点击空白处由 pointerleave 关闭。 */
 @media (hover: none) {
-  .uf-bubble:hover .uf-bubble__actions { opacity: 0; pointer-events: none; }
-  .uf-bubble__actions--open { opacity: 1; pointer-events: auto; }
+  .uf-bubble:hover .uf-bubble__actions { opacity: 0; visibility: hidden; pointer-events: none; }
+  .uf-bubble__actions--open { opacity: 1; visibility: visible; pointer-events: auto; }
 }
 /* 发送失败恢复入口：红色文字按钮 */
 .uf-retry {
@@ -105,6 +109,8 @@
 
 /* 输入区：填充灰面，无边框无阴影；聚焦靠主色光圈 */
 .uf-composer { padding: var(--sp-2) var(--sp-4) calc(var(--sp-3) + env(safe-area-inset-bottom)); background: transparent; }
+/* 拖拽文件悬停：虚线主色提示投放区域 */
+.uf-composer--drop { background: var(--surface-2); outline: 2px dashed var(--primary); outline-offset: -6px; border-radius: var(--r-l); }
 .uf-composer__reply { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); border-left: 3px solid var(--primary); border-radius: var(--r-s); background: var(--surface-2); font-size: var(--fs-sm); }
 .uf-composer__attachments { display: flex; gap: var(--sp-2); overflow-x: auto; padding-bottom: var(--sp-2); }
 .uf-composer__row { display: flex; align-items: flex-end; gap: var(--sp-2); }

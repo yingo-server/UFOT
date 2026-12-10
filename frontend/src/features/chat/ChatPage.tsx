@@ -6,6 +6,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Icon } from '@/ui/primitives/Icon';
 import { Avatar, Button, EmptyState, IconButton, TextInput } from '@/ui/primitives/controls';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { useConfirm } from '@/ui/primitives/confirm';
 import { MessageList, messageKey } from './MessageList';
 import { MessageActionSheet } from './MessageActionSheet';
 import { Composer } from './Composer';
@@ -27,11 +28,13 @@ export function ChatPage() {
   const convId = Number(rawConvId ?? 0);
   const navigate = useNavigate();
   const conv = useConvStore((s) => s.conversations[convId]);
+  const allConversations = useConvStore((s) => s.conversations);
   const messages = useMsgStore((s) => s.messages[convId]);
   const typingRaw = useMsgStore((s) => s.typing[convId]);
   const typing = typingRaw ?? NO_TYPING;
   const userId = useAuthStore((s) => s.session?.user_id ?? 0);
   const pushToast = useUiStore((s) => s.pushToast);
+  const confirm = useConfirm();
   const historyLoaded = useRef<Set<number>>(new Set());
   const [infoOpen, setInfoOpen] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
@@ -71,7 +74,8 @@ export function ChatPage() {
   const title = conversationTitle(conv, convId);
 
   const handleRecall = async (msgId: number) => {
-    if (!window.confirm(t('msg.recallConfirm'))) return;
+    const ok = await confirm({ message: t('msg.recallConfirm'), confirmText: t('msg.action.recall'), danger: true });
+    if (!ok) return;
     try {
       await sendMutation(convId, msgId, true);
       useMsgStore.getState().applyTombstone(convId, msgId, true);
@@ -82,7 +86,8 @@ export function ChatPage() {
   };
 
   const handleDelete = async (msgId: number) => {
-    if (!window.confirm(t('msg.deleteConfirm'))) return;
+    const ok = await confirm({ message: t('msg.deleteConfirm'), confirmText: t('common.delete'), danger: true });
+    if (!ok) return;
     try {
       await sendMutation(convId, msgId, false);
       useMsgStore.getState().applyTombstone(convId, msgId, true);
@@ -230,6 +235,12 @@ export function ChatPage() {
     [list, selected],
   );
 
+  // 转发目标：订阅式派生，会话列表后续加载也能即时出现（不再用 getState()）。
+  const forwardTargets = useMemo(
+    () => Object.values(allConversations).filter((c) => c.convId !== convId),
+    [allConversations, convId],
+  );
+
   if (!convId) {
     return <EmptyState icon="chat" title={t('chat.notFoundTitle')} description={t('chat.notFoundDescription')} />;
   }
@@ -257,6 +268,7 @@ export function ChatPage() {
       <ConversationInfoDialog convId={convId} open={infoOpen} onClose={() => setInfoOpen(false)} />
 
       <MessageList
+        key={convId}
         messages={list}
         currentUserId={userId}
         selectedKeys={selected}
@@ -302,9 +314,10 @@ export function ChatPage() {
       <Dialog open={forwardOpen} onClose={() => setForwardOpen(false)} title={t('msg.forwardTitle')}
         actions={<><Button onClick={() => setForwardOpen(false)}>{t("common.cancel")}</Button><Button variant="primary" disabled={!forwardTarget} onClick={submitForward}>{t("msg.forward")}</Button></>}>
         <div className="uf-col" style={{ gap: 'var(--sp-2)' }}>
-          {Object.values(useConvStore.getState().conversations)
-            .filter((c) => c.convId !== convId)
-            .map((c) => (
+          {forwardTargets.length === 0 ? (
+            <p className="uf-faint">{t('msg.forwardNoTarget')}</p>
+          ) : null}
+          {forwardTargets.map((c) => (
               <button key={c.convId} type="button" className="uf-conv" onClick={() => setForwardTarget(c.convId)}
                 style={{ background: forwardTarget === c.convId ? 'var(--surface-2)' : undefined }}>
                 <span className="uf-grow truncate">{conversationTitle(c, c.convId)}</span>

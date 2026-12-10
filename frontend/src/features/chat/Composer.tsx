@@ -22,9 +22,11 @@ export function Composer({ convId }: { convId: number }) {
   const [text, setText] = useState(() => loadDraft(convId));
   const [pendingMedia, setPendingMedia] = useState<MediaItem[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTypingAt = useRef(0);
   const pushToast = useUiStore((s) => s.pushToast);
   const replyTo = useReplyStore((s) => s.replyTo);
   const setReplyTo = useReplyStore((s) => s.setReplyTo);
@@ -38,6 +40,16 @@ export function Composer({ convId }: { convId: number }) {
       sendTyping(convId, false);
       typingStopTimer.current = null;
     }, 3000);
+  };
+
+  // 打字状态节流：最多每 2.5s 上报一次 typing=true，避免逐字发包。
+  const reportTyping = () => {
+    const now = Date.now();
+    if (now - lastTypingAt.current > 2500) {
+      lastTypingAt.current = now;
+      sendTyping(convId, true);
+    }
+    scheduleTypingStop();
   };
 
   useEffect(() => () => {
@@ -75,6 +87,12 @@ export function Composer({ convId }: { convId: number }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // 桌面宽屏进入会话时自动聚焦输入框（移动端不抢焦点，避免弹键盘）。
+  useEffect(() => {
+    if (typeof matchMedia !== 'function' || !matchMedia('(pointer: fine)').matches) return;
+    if (window.innerWidth >= 1024) textareaRef.current?.focus();
   }, []);
 
   const submit = () => {
@@ -115,24 +133,29 @@ export function Composer({ convId }: { convId: number }) {
     setReplyTo(null);
     if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
     typingStopTimer.current = null;
+    lastTypingAt.current = 0;
     sendTyping(convId, false);
   };
 
   const onPickFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const file = files[0];
-    if (!file) return;
-    const problem = precheckFile(file);
-    if (problem) {
-      pushToast(problem, 'warn');
-      return;
-    }
+    const picked = Array.from(files).slice(0, 9);
     setUploading(true);
+    const added: MediaItem[] = [];
     try {
-      const media = await uploadMedia(file);
-      setPendingMedia((prev) => [...prev, media]);
-    } catch (error) {
-      pushToast(error instanceof Error ? error.message : t('composer.uploadFailed'), 'error');
+      for (const file of picked) {
+        const problem = precheckFile(file);
+        if (problem) {
+          pushToast(problem, 'warn');
+          continue;
+        }
+        try {
+          added.push(await uploadMedia(file));
+        } catch (error) {
+          pushToast(error instanceof Error ? error.message : t('composer.uploadFailed'), 'error');
+        }
+      }
+      if (added.length) setPendingMedia((prev) => [...prev, ...added]);
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -147,7 +170,21 @@ export function Composer({ convId }: { convId: number }) {
   const showCounter = text.length >= COUNTER_THRESHOLD;
 
   return (
-    <div className="uf-composer">
+    <div
+      className={`uf-composer${dragging ? ' uf-composer--drop' : ''}`}
+      onDragOver={(event) => {
+        if (event.dataTransfer?.types.includes('Files')) {
+          event.preventDefault();
+          setDragging(true);
+        }
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        setDragging(false);
+        void onPickFiles(event.dataTransfer?.files ?? null);
+      }}
+    >
       {replyTo ? (
         <div className="uf-composer__reply">
           <Icon name="reply" size="sm" />
@@ -181,6 +218,7 @@ export function Composer({ convId }: { convId: number }) {
           type="file"
           accept="image/jpeg,image/png,image/webp,image/gif,audio/ogg,audio/mpeg"
           hidden
+          multiple
           onChange={(event) => void onPickFiles(event.target.files)}
         />
         <IconButton
@@ -199,8 +237,14 @@ export function Composer({ convId }: { convId: number }) {
           aria-label={t('composer.inputAria')}
           onChange={(event) => {
             setText(event.target.value);
-            sendTyping(convId, true);
-            scheduleTypingStop();
+            reportTyping();
+          }}
+          onPaste={(event) => {
+            const files = event.clipboardData?.files;
+            if (files && files.length > 0) {
+              event.preventDefault();
+              void onPickFiles(files);
+            }
           }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;

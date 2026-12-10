@@ -4,6 +4,7 @@ import { HashRouter } from 'react-router-dom';
 import { AppRoutes } from '@/app/router';
 import { Boot } from '@/app/boot';
 import { ToastStack, useToastAutoDismiss } from '@/ui/primitives/Toast';
+import { ConfirmHost } from '@/ui/primitives/confirm';
 import { useUiStore } from '@/core/store/ui';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
 import { initLang } from '@/core/i18n/messages';
@@ -36,6 +37,7 @@ createRoot(container).render(
           <AppRoutes />
         </Boot>
         <Toasts />
+        <ConfirmHost />
       </ErrorBoundary>
     </HashRouter>
   </StrictMode>,

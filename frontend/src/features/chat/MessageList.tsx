@@ -1,6 +1,6 @@
 /** 消息流：按天分组、气泡、媒体预览、状态标记、消息操作、多选与长按面板。 */
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t } from '@/core/i18n/messages';
 import { fetchMediaBlob } from '@/core/domain/media';
 import type { MediaItem } from '@/core/domain/types';
@@ -335,12 +335,18 @@ export function MessageList({
   }, []);
 
   const setReplyTo = useReplyStore((s) => s.setReplyTo);
-  // msgId 索引：替代 map 内 O(n²) find。
-  const byId = new Map(messages.map((m) => [m.msgId, m]));
+  // msgId 索引：替代 map 内 O(n²) find；随 messages 引用变化才重建。
+  const byId = useMemo(() => new Map(messages.map((m) => [m.msgId, m])), [messages]);
   let lastDay = '';
 
-  // 新消息哨兵：只播报"最新一条非本人消息"，避免 200 条历史一次性灌给读屏。
-  const latestIncoming = [...messages].reverse().find((m) => m.senderId !== currentUserId);
+  // 新消息哨兵：只播报"最新一条非本人消息"，倒序查找不复制数组。
+  const latestIncoming = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      if (m && m.senderId !== currentUserId) return m;
+    }
+    return undefined;
+  }, [messages, currentUserId]);
   const liveAnnouncement = latestIncoming
     ? t('msg.newIncoming', { text: latestIncoming.tombstone ? t('msg.tombstone') : latestIncoming.text })
     : '';
@@ -366,16 +372,23 @@ export function MessageList({
         </div>
       ) : null}
 
-      {messages.map((message) => {
+      {messages.map((message, index) => {
         const day = formatDay(message.sentAt);
         const showDay = day !== lastDay;
         lastDay = day;
         const mine = message.senderId === currentUserId;
         const reply = message.replyTo !== undefined ? byId.get(message.replyTo) : undefined;
         const key = messageKey(message);
+        // 同一发送者、同一天、间隔 5 分钟内的连续消息收紧间距，降低视觉噪声。
+        const prev = messages[index - 1];
+        const groupStart =
+          !prev ||
+          showDay ||
+          prev.senderId !== message.senderId ||
+          message.sentAt - prev.sentAt > 5 * 60 * 1000;
 
         return (
-          <div key={key}>
+          <div key={key} className={groupStart ? undefined : 'uf-msg-tight'}>
             {showDay ? <div className="uf-daysep">{day}</div> : null}
             <MessageRow
               message={message}

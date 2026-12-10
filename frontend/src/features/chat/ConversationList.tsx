@@ -1,7 +1,7 @@
 /** 会话列表：搜索、置顶、静音、未读、最后一条预览；底部保留“现有会话 ID”入口。 */
 
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from '@/ui/primitives/Icon';
 import { Avatar, Badge, Button, EmptyState, IconButton, TextInput } from '@/ui/primitives/controls';
 import { useConvStore } from '@/core/store/conv';
@@ -15,6 +15,8 @@ import { conversationTitle } from './titleUtil';
 
 export function ConversationList() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const activeConv = /^\/chats\/([^/]+)/.exec(pathname)?.[1] ?? '';
   const query = useConvStore((s) => s.query);
   const setQuery = useConvStore((s) => s.setQuery);
   const replaceAll = useConvStore((s) => s.replaceAll);
@@ -65,7 +67,13 @@ export function ConversationList() {
     muted: boolean,
     isPinned: boolean,
   ) => (
-    <button key={convId} type="button" className="uf-conv" onClick={() => navigate(`/chats/${convId}`)}>
+    <button
+      key={convId}
+      type="button"
+      className={`uf-conv${String(convId) === activeConv ? ' uf-conv--active' : ''}`}
+      aria-current={String(convId) === activeConv ? 'true' : undefined}
+      onClick={() => navigate(`/chats/${convId}`)}
+    >
       <Avatar name={title || t('chat.fallbackTitlePlain')} />
       <span className="uf-conv__body">
         <span className="uf-conv__row">

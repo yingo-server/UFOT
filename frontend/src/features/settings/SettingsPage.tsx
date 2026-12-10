@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Icon } from '@/ui/primitives/Icon';
 import { Button, Field, TextInput } from '@/ui/primitives/controls';
+import { useConfirm } from '@/ui/primitives/confirm';
 import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
 import { useConnStore } from '@/core/store/bridge';
@@ -26,6 +27,7 @@ export function SettingsPage() {
   const theme = useUiStore((s) => s.theme);
   const setTheme = useUiStore((s) => s.setTheme);
   const pushToast = useUiStore((s) => s.pushToast);
+  const confirm = useConfirm();
   const conn = useConnStore();
 
   const [displayName, setDisplayName] = useState(auth.session?.profile?.display_name ?? '');
@@ -197,13 +199,17 @@ export function SettingsPage() {
           <div className="uf-row">
             <Icon name="online" />
             <span className="uf-grow">{t('conn.statusTitle')}</span>
-            <span className="uf-faint">{connLabel}{conn.latencyMs ? conn.latencyMs ? t('conn.latencyMs', { n: conn.latencyMs }) : '' : ''}</span>
+            <span className="uf-faint">
+              {connLabel}
+              {conn.state === 'open' && conn.latencyMs ? ` · ${t('conn.latencyMs', { n: conn.latencyMs })}` : ''}
+            </span>
           </div>
         </section>
 
         <section className="uf-card">
-          <Button variant="danger" icon="logout" onClick={() => {
-            if (window.confirm(t('settings.logoutConfirm'))) void auth.logout();
+          <Button variant="danger" icon="logout" onClick={async () => {
+            const ok = await confirm({ message: t('settings.logoutConfirm'), confirmText: t('settings.logout'), danger: true });
+            if (ok) void auth.logout();
           }}>{t("settings.logout")}</Button>
         </section>
       </div>

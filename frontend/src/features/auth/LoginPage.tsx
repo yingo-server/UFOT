@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { Button, Field, TextInput } from '@/ui/primitives/controls';
+import { Button, Field, IconButton, TextInput } from '@/ui/primitives/controls';
 import { useAuthStore } from '@/core/store/auth';
 import { t } from '@/core/i18n/messages';
 
@@ -16,6 +16,7 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState<{ field: 'email' | 'username' | 'password'; message: string } | null>(null);
 
   // methods 探测保留为兼容性（UI 不再展示 tab）。
@@ -70,6 +71,10 @@ export function LoginPage() {
                 type="email"
                 value={email}
                 autoComplete="email"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                inputMode="email"
                 placeholder={t('auth.emailPlaceholder')}
                 invalid={localError?.field === 'email'}
                 onChange={(event) => setEmail(event.target.value)}
@@ -82,22 +87,36 @@ export function LoginPage() {
                 id={id}
                 value={username}
                 autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 placeholder={t('auth.usernamePlaceholder')}
                 invalid={localError?.field === 'username'}
                 onChange={(event) => setUsername(event.target.value)}
               />
             )}
           </Field>
-          <Field label={t('auth.passwordLabel')} error={localError?.field === 'password' ? localError.message : null}>
+          <Field label={t('auth.passwordLabel')} hint={t('auth.passwordHint')} error={localError?.field === 'password' ? localError.message : null}>
             {(id) => (
-              <TextInput
-                id={id}
-                type="password"
-                value={password}
-                autoComplete="new-password"
-                invalid={localError?.field === 'password'}
-                onChange={(event) => setPassword(event.target.value)}
-              />
+              <div className="uf-affix">
+                <TextInput
+                  id={id}
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  autoComplete="new-password"
+                  className="uf-affix__input"
+                  invalid={localError?.field === 'password'}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+                <IconButton
+                  icon={showPassword ? 'eyeOff' : 'eye'}
+                  label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+                  size="sm"
+                  className="uf-affix__btn"
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((v) => !v)}
+                />
+              </div>
             )}
           </Field>
 
