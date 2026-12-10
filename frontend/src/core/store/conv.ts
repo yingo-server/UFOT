@@ -147,6 +147,9 @@ export const useConvStore = create<ConvState>((set, get) => {
         });
         return;
       }
+      const prev = current.lastActivity ?? 0;
+      // 补拉的历史消息（更早）不得把会话预览倒退到旧消息。
+      if (message.sentAt < prev) return;
       set({
         conversations: {
           ...get().conversations,

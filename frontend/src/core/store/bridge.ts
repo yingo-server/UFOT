@@ -424,14 +424,18 @@ function handleFrame(frame: {
         requestSync(convId, lastSeq);
       }
       msg.applyNew(convId, payload);
-      const applied = useMsgStore.getState().listOf(convId).slice(-1)[0];
+      const newMsgId = Number(payload.msgId ?? payload.msg_id ?? 0);
+      const appliedList = useMsgStore.getState().listOf(convId);
+      const applied = newMsgId
+        ? appliedList.find((m) => m.msgId === newMsgId)
+        : appliedList[appliedList.length - 1];
       if (applied?.forwardFrom) settleForwards(applied.forwardFrom.convId, applied.forwardFrom.msgId);
       if (applied) conv.touch(convId, applied as ChatMessage);
       break;
     }
     case Kind.MSG_ACK: {
       msg.applyAck(frame.convId, frame.payload ?? {});
-      const clientMsgId = String(frame.payload?.clientMsgId ?? '');
+      const clientMsgId = String(frame.payload?.clientMsgId ?? frame.payload?.client_msg_id ?? '');
       const convId = frame.convId;
       if (convId && clientMsgId) {
         const found = msg.listOf(convId).find((m) => m.clientMsgId === clientMsgId);
