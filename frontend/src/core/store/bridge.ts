@@ -561,7 +561,9 @@ function handleFrame(frame: {
       const reason = String(payload.reason ?? '');
       useConnStore.setState({ detail: `server error ${code}: ${reason}` });
       // 请求-应答失败：先结掉等待中的 requestWithReply 调用，避免无限等到超时。
-      if (frame.requestId) settlePending(frame.requestId, false, reason, payload);
+      const settled = frame.requestId
+        ? settlePending(frame.requestId, false, reason, payload)
+        : false;
       // 发送被服务端拒绝：不能让乐观消息永远停在 clock。
       if (code === 403 || code === 404 || code >= 4000) {
         const convId = frame.convId || Number(payload.conv_id ?? 0);
@@ -571,7 +573,10 @@ function handleFrame(frame: {
           if (lastPending) useMsgStore.getState().setStatus(convId, lastPending.msgId, 'failed');
         }
       }
-      ui.pushToast(tx(code === 403 ? 'error.sendForbidden403' : userErrorKey(code)), 'error');
+      // 已由请求调用方处理错误时不再重复弹通用提示。
+      if (!settled) {
+        ui.pushToast(tx(code === 403 ? 'error.sendForbidden403' : userErrorKey(code)), 'error');
+      }
       break;
     }
     default:
