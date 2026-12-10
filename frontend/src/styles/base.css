@@ -115,3 +115,11 @@ a:hover { text-decoration: underline; }
     scroll-behavior: auto !important;
   }
 }
+
+/* 高对比偏好：加深分隔线与焦点环，不改变布局与品牌色。 */
+@media (prefers-contrast: more) {
+  :root { --border: rgba(17, 17, 17, 0.38); }
+  [data-theme='dark'] { --border: rgba(237, 237, 237, 0.42); }
+  :focus-visible { outline-width: 3px; }
+  .uf-divider { background: var(--border); }
+}

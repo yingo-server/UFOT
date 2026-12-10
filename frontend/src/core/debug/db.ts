@@ -39,6 +39,37 @@ function openDB(): Promise<IDBDatabase> {
 const pending: DebugEntry[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** 保留最近 N 条，超出部分按主键（插入顺序）从最旧开始裁剪。 */
+const MAX_ENTRIES = 5000;
+let insertedSincePrune = 0;
+
+async function prune(db: IDBDatabase): Promise<void> {
+  const total = await new Promise<number>((resolve) => {
+    const tx = db.transaction(STORE, 'readonly');
+    const req = tx.objectStore(STORE).count();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(0);
+  });
+  if (total <= MAX_ENTRIES) return;
+  const excess = total - MAX_ENTRIES;
+  await new Promise<void>((resolve) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    const cursorReq = tx.objectStore(STORE).openCursor();
+    let removed = 0;
+    cursorReq.onsuccess = () => {
+      const cursor = cursorReq.result;
+      if (cursor && removed < excess) {
+        cursor.delete();
+        removed += 1;
+        cursor.continue();
+      } else {
+        resolve();
+      }
+    };
+    cursorReq.onerror = () => resolve();
+  });
+}
+
 export async function appendDebug(entry: DebugEntry): Promise<void> {
   const e = { ...entry, at: entry.at ?? Date.now() };
   pending.push(e);
@@ -52,6 +83,11 @@ export async function appendDebug(entry: DebugEntry): Promise<void> {
       const store = tx.objectStore(STORE);
       for (const item of batch) store.add(item);
       await new Promise<void>((resolve) => { tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); });
+      insertedSincePrune += batch.length;
+      if (insertedSincePrune >= 1000) {
+        insertedSincePrune = 0;
+        await prune(db);
+      }
       db.close();
     } catch {
       // debug log must never break the app

@@ -1,0 +1,78 @@
+/** 转发弹窗：订阅式读取会话列表，用户必须显式点选目标（禁止隐式默认）。 */
+
+import { useEffect, useMemo, useState } from 'react';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { Button } from '@/ui/primitives/controls';
+import { Icon } from '@/ui/primitives/Icon';
+import { useConvStore } from '@/core/store/conv';
+import { t } from '@/core/i18n/messages';
+import { conversationTitle } from './titleUtil';
+
+export interface ForwardDialogProps {
+  open: boolean;
+  /** 当前会话：不出现在候选里。 */
+  convId: number;
+  onClose: () => void;
+  /** 确认转发到目标会话；由调用方负责发送与结果提示。 */
+  onForward: (targetConvId: number) => Promise<void> | void;
+}
+
+export function ForwardDialog({ open, convId, onClose, onForward }: ForwardDialogProps) {
+  const conversations = useConvStore((s) => s.conversations);
+  const targets = useMemo(
+    () => Object.values(conversations).filter((c) => c.convId !== convId),
+    [conversations, convId],
+  );
+  const [target, setTarget] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // 每次打开重置选择，避免残留上一次的目标。
+  useEffect(() => {
+    if (open) setTarget(null);
+  }, [open]);
+
+  const submit = async () => {
+    if (!target || busy) return;
+    setBusy(true);
+    try {
+      await onForward(target);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={t('msg.forwardTitle')}
+      actions={
+        <>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="primary" disabled={!target} loading={busy} onClick={() => void submit()}>
+            {t('msg.forward')}
+          </Button>
+        </>
+      }
+    >
+      <div className="uf-col" style={{ gap: 'var(--sp-2)' }}>
+        {targets.length === 0 ? <p className="uf-faint">{t('msg.forwardNoTarget')}</p> : null}
+        {targets.map((c) => {
+          const active = target === c.convId;
+          return (
+            <button
+              key={c.convId}
+              type="button"
+              className={`uf-conv${active ? ' uf-conv--active' : ''}`}
+              aria-pressed={active}
+              onClick={() => setTarget(c.convId)}
+            >
+              <span className="uf-grow truncate">{conversationTitle(c, c.convId)}</span>
+              {active ? <Icon name="check" size="sm" /> : null}
+            </button>
+          );
+        })}
+      </div>
+    </Dialog>
+  );
+}

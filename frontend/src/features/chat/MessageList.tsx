@@ -133,7 +133,7 @@ export interface MessageListProps {
   onRecall: (msgId: number) => void;
   onDelete: (msgId: number) => void;
   onForward: (msgId: number) => void;
-  onEdit: (msgId: number, text: string) => void;
+  onEdit: (msgId: number) => void;
   onRetry: (msgId: number) => void;
 }
 
@@ -398,7 +398,7 @@ export function MessageList({
               onToggleSelect={onToggleSelect}
               onOpenActions={onOpenActions}
               onReply={() => setReplyTo(message)}
-              onEdit={() => onEdit(message.msgId, message.text)}
+              onEdit={() => onEdit(message.msgId)}
               onForward={() => onForward(message.msgId)}
               onDelete={() => onDelete(message.msgId)}
               onRecall={() => onRecall(message.msgId)}

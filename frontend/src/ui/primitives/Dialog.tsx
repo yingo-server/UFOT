@@ -27,7 +27,11 @@ export function Dialog({ open, title, onClose, children, actions, dismissable = 
     if (!open) return;
     previousFocus.current = document.activeElement as HTMLElement | null;
     const dialog = dialogRef.current;
-    const first = dialog?.querySelector<HTMLElement>(FOCUSABLE);
+    // 优先聚焦输入控件（编辑/表单对话框），其次第一个可聚焦元素。
+    const input = dialog?.querySelector<HTMLElement>(
+      'input:not([disabled]), textarea:not([disabled]), select:not([disabled])',
+    );
+    const first = input ?? dialog?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? dialog)?.focus();
 
     const onKey = (event: KeyboardEvent) => {

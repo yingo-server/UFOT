@@ -93,6 +93,8 @@ export const MESSAGES = {
   'auth.signIn': { zh: '登录', en: 'Sign in' },
   'auth.methodsFailed': { zh: '无法获取登录方式', en: 'Unable to load sign-in methods' },
   'auth.loginFailed': { zh: '登录失败，请检查输入后重试。', en: 'Sign-in failed. Please check your input and try again.' },
+  'auth.emailTaken': { zh: '该邮箱已被注册，请直接登录或更换邮箱。', en: 'This email is already registered. Sign in or use another email.' },
+  'auth.usernameTaken': { zh: '该用户名已被占用，请更换。', en: 'This username is taken. Please choose another.' },
   'auth.passwordUpdated': { zh: '密码已更新。', en: 'Password updated.' },
   'auth.passwordChangeFailed': { zh: '修改密码失败', en: 'Failed to update password' },
 

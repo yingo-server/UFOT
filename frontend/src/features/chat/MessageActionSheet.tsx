@@ -44,6 +44,7 @@ export function MessageActionSheet({
   onRecall,
 }: MessageActionSheetProps) {
   const firstRef = useRef<HTMLButtonElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
   const pushToast = useUiStore((s) => s.pushToast);
 
   useEffect(() => {
@@ -53,6 +54,22 @@ export function MessageActionSheet({
       if (event.key === 'Escape') {
         event.stopPropagation();
         onClose();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const root = sheetRef.current;
+      if (!root) return;
+      const nodes = Array.from(root.querySelectorAll<HTMLElement>('button:not([disabled])'));
+      if (!nodes.length) return;
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener('keydown', onKey, true);
@@ -94,7 +111,7 @@ export function MessageActionSheet({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="uf-sheet" role="dialog" aria-modal="true" aria-label={t('msg.actions')}>
+      <div className="uf-sheet" ref={sheetRef} role="dialog" aria-modal="true" aria-label={t('msg.actions')}>
         <div className="uf-sheet__handle" aria-hidden="true" />
         <div className="uf-sheet__preview break-anywhere">
           {message.tombstone ? t('msg.tombstone') : message.text || t('msg.mediaPlaceholder')}

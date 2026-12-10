@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '@/core/i18n/messages';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Icon } from '@/ui/primitives/Icon';
-import { Avatar, Button, EmptyState, IconButton, TextInput } from '@/ui/primitives/controls';
+import { Avatar, Button, EmptyState, IconButton } from '@/ui/primitives/controls';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useConfirm } from '@/ui/primitives/confirm';
 import { MessageList, messageKey } from './MessageList';
 import { MessageActionSheet } from './MessageActionSheet';
+import { EditDialog } from './EditDialog';
+import { ForwardDialog } from './ForwardDialog';
 import { Composer } from './Composer';
 import { copyText } from './clipboard';
 import { useReplyStore } from './replyStore';
@@ -99,23 +100,25 @@ export function ChatPage() {
 
   const [editOpen, setEditOpen] = useState(false);
   const [editMsgId, setEditMsgId] = useState(0);
-  const [editText, setEditText] = useState('');
   const [forwardOpen, setForwardOpen] = useState(false);
   const [forwardMsgId, setForwardMsgId] = useState(0);
-  const [forwardTarget, setForwardTarget] = useState<number | null>(null);
 
-  const handleEdit = (msgId: number, text: string) => {
+  const editInitial = useMemo(
+    () => list.find((m) => m.msgId === editMsgId)?.text ?? '',
+    [list, editMsgId],
+  );
+
+  const handleEdit = (msgId: number) => {
     setEditMsgId(msgId);
-    setEditText(text);
     setEditOpen(true);
   };
 
-  const submitEdit = async () => {
-    if (!editText.trim() || !editMsgId) return;
+  const submitEdit = async (text: string) => {
+    if (!editMsgId) return;
     const origText = useMsgStore.getState().listOf(convId).find((m) => m.msgId === editMsgId)?.text ?? '';
     try {
-      await sendEdit(convId, editMsgId, editText.trim());
-      useMsgStore.getState().updateText(convId, editMsgId, editText.trim());
+      await sendEdit(convId, editMsgId, text);
+      useMsgStore.getState().updateText(convId, editMsgId, text);
       setEditOpen(false);
       setEditMsgId(0);
     } catch {
@@ -127,21 +130,20 @@ export function ChatPage() {
 
   const handleForward = (msgId: number) => {
     setForwardMsgId(msgId);
-    setForwardTarget(null); // 必须用户主动点选，禁止隐式默认（罪③）。
-    const others = Object.values(useConvStore.getState().conversations).filter((c) => c.convId !== convId);
-    if (!others.length) {
-      pushToast(t('msg.forwardNoTarget'), 'warn');
-      return;
-    }
     setForwardOpen(true);
   };
 
-  const submitForward = async () => {
-    if (!forwardTarget || !forwardMsgId) return;
+  const submitForward = async (targetConvId: number) => {
+    if (!forwardMsgId) return;
     try {
-      await sendForward(convId, forwardTarget, forwardMsgId);
-      const target = useConvStore.getState().conversations[forwardTarget];
-      pushToast(t('msg.forwarded', { title: target ? conversationTitle(target, forwardTarget) : String(forwardTarget) }), 'info');
+      await sendForward(convId, targetConvId, forwardMsgId);
+      const target = allConversations[targetConvId];
+      pushToast(
+        t('msg.forwarded', {
+          title: target ? conversationTitle(target, targetConvId) : String(targetConvId),
+        }),
+        'info',
+      );
       setForwardOpen(false);
     } catch {
       pushToast(t('error.requestFailed'), 'error');
@@ -235,11 +237,7 @@ export function ChatPage() {
     [list, selected],
   );
 
-  // 转发目标：订阅式派生，会话列表后续加载也能即时出现（不再用 getState()）。
-  const forwardTargets = useMemo(
-    () => Object.values(allConversations).filter((c) => c.convId !== convId),
-    [allConversations, convId],
-  );
+  // 转发目标在 ForwardDialog 内部订阅派生，这里无需缓存。
 
   if (!convId) {
     return <EmptyState icon="chat" title={t('chat.notFoundTitle')} description={t('chat.notFoundDescription')} />;
@@ -299,33 +297,26 @@ export function ChatPage() {
           onReply={() => {
             useReplyStore.getState().setReplyTo(sheetMsg);
           }}
-          onEdit={() => handleEdit(sheetMsg.msgId, sheetMsg.text)}
+          onEdit={() => handleEdit(sheetMsg.msgId)}
           onForward={() => handleForward(sheetMsg.msgId)}
           onDelete={() => void handleDelete(sheetMsg.msgId)}
           onRecall={() => void handleRecall(sheetMsg.msgId)}
         />
       ) : null}
 
-      <Dialog open={editOpen} onClose={() => setEditOpen(false)} title={t('msg.editTitle')}
-        actions={<><Button onClick={() => setEditOpen(false)}>{t("common.cancel")}</Button><Button variant="primary" onClick={submitEdit}>{t("common.save")}</Button></>}>
-        <TextInput value={editText} onChange={(e) => setEditText(e.target.value)} maxLength={2000} aria-label={t("msg.contentAria")} />
-      </Dialog>
+      <EditDialog
+        open={editOpen}
+        initialText={editInitial}
+        onClose={() => setEditOpen(false)}
+        onSave={submitEdit}
+      />
 
-      <Dialog open={forwardOpen} onClose={() => setForwardOpen(false)} title={t('msg.forwardTitle')}
-        actions={<><Button onClick={() => setForwardOpen(false)}>{t("common.cancel")}</Button><Button variant="primary" disabled={!forwardTarget} onClick={submitForward}>{t("msg.forward")}</Button></>}>
-        <div className="uf-col" style={{ gap: 'var(--sp-2)' }}>
-          {forwardTargets.length === 0 ? (
-            <p className="uf-faint">{t('msg.forwardNoTarget')}</p>
-          ) : null}
-          {forwardTargets.map((c) => (
-              <button key={c.convId} type="button" className="uf-conv" onClick={() => setForwardTarget(c.convId)}
-                style={{ background: forwardTarget === c.convId ? 'var(--surface-2)' : undefined }}>
-                <span className="uf-grow truncate">{conversationTitle(c, c.convId)}</span>
-                {forwardTarget === c.convId ? <Icon name="check" size="sm" /> : null}
-              </button>
-            ))}
-        </div>
-      </Dialog>
+      <ForwardDialog
+        open={forwardOpen}
+        convId={convId}
+        onClose={() => setForwardOpen(false)}
+        onForward={submitForward}
+      />
 
       <Composer key={convId} convId={convId} />
     </>

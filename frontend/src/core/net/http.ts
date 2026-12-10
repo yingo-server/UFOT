@@ -1,4 +1,5 @@
 import { t, userErrorKey } from '@/core/i18n/messages';
+import type { MessageKey } from '@/core/i18n/messages';
 
 /**
  * HTTP 客户端：统一错误归一 + 鉴权传递。
@@ -45,6 +46,30 @@ export class ApiError extends Error implements ApiErrorShape {
   }
 }
 
+/**
+ * 将任意错误收敛为用户可读文案：业务错误码优先，其次按 HTTP 状态码映射，
+ * 最后回退到调用方给的兜底 key。永不把服务端原始 message/reason 直接上屏。
+ */
+export function userMessage(error: unknown, fallbackKey: MessageKey = 'error.operationFailed'): string {
+  const special: Record<string, MessageKey> = {
+    EMAIL_TAKEN: 'auth.emailTaken',
+    USERNAME_TAKEN: 'auth.usernameTaken',
+    PASSWORD_TOO_SHORT: 'settings.passwordTooShort',
+    INVALID_CREDENTIALS: 'auth.loginFailed',
+    WRONG_PASSWORD: 'auth.loginFailed',
+    INVALID_PASSWORD: 'auth.loginFailed',
+  };
+  if (error instanceof ApiError) {
+    const mapped = special[error.code];
+    if (mapped) return t(mapped);
+    if (error.status >= 400) return t(userErrorKey(error.status));
+    if (error.code === 'NETWORK_ERROR' || error.code === 'REQUEST_TIMEOUT') {
+      return t(userErrorKey(error.code));
+    }
+  }
+  return t(fallbackKey);
+}
+
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   body?: unknown;
@@ -57,6 +82,8 @@ export interface RequestOptions {
   /** 是否带 Cookie（默认 true；跨源部署可关） */
   withCredentials?: boolean;
   signal?: AbortSignal;
+  /** 请求超时（毫秒），默认 20000；传 0 表示不超时。 */
+  timeoutMs?: number;
   /** 期望的响应类型 */
   expect?: 'json' | 'text' | 'blob' | 'none';
 }
@@ -140,6 +167,7 @@ export async function request<T = unknown>(
     withCredentials = true,
     signal,
     expect = 'json',
+    timeoutMs = 20_000,
   } = options;
 
   const finalHeaders: Record<string, string> = { Accept: 'application/json', ...headers };
@@ -157,42 +185,62 @@ export async function request<T = unknown>(
   }
 
   const url = buildUrl(base, path);
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method,
-      headers: finalHeaders,
-      body: payload,
-      credentials: withCredentials ? 'include' : 'omit',
-      signal,
-    });
-    void appendDebug({
-      kind: 'http', direction: 'out', method, url, status: response.status,
-      headers: redactHeaders(finalHeaders), body: summarizeBody(body), durationMs: Date.now() - started,
-    });
-  } catch (cause) {
-    void appendDebug({
-      kind: 'error', direction: 'out', method, url,
-      headers: redactHeaders(finalHeaders), body: summarizeBody(body),
-      durationMs: Date.now() - started,
-      error: cause instanceof Error ? cause.message : String(cause),
-    });
-    throw new ApiError({
-      code: 'NETWORK_ERROR',
-      message: cause instanceof Error ? cause.message : t('http.networkFailed'),
-      status: 0,
-    });
-  }
 
-  const parsed = await parseBody(response, expect);
-  void appendDebug({
-    kind: 'http', direction: 'in', method, url, status: response.status,
-    body: summarizeBody(parsed), durationMs: Date.now() - started, ok: response.ok,
-  });
-  if (!response.ok) {
-    throw new ApiError(normalizeErrorBody(parsed, response.status));
+  // 统一超时：默认 20s。调用方 signal 与内部超时合并到同一 controller。
+  const controller = new AbortController();
+  let timedOut = false;
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', onAbort, { once: true });
   }
-  return parsed as T;
+  const timer = timeoutMs > 0
+    ? setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs)
+    : null;
+
+  try {
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method,
+        headers: finalHeaders,
+        body: payload,
+        credentials: withCredentials ? 'include' : 'omit',
+        signal: controller.signal,
+      });
+      void appendDebug({
+        kind: 'http', direction: 'out', method, url, status: response.status,
+        headers: redactHeaders(finalHeaders), body: summarizeBody(body), durationMs: Date.now() - started,
+      });
+    } catch (cause) {
+      void appendDebug({
+        kind: 'error', direction: 'out', method, url,
+        headers: redactHeaders(finalHeaders), body: summarizeBody(body),
+        durationMs: Date.now() - started,
+        error: cause instanceof Error ? cause.message : String(cause),
+      });
+      throw new ApiError({
+        code: timedOut ? 'REQUEST_TIMEOUT' : 'NETWORK_ERROR',
+        message: timedOut
+          ? t(userErrorKey('REQUEST_TIMEOUT'))
+          : cause instanceof Error ? cause.message : t('http.networkFailed'),
+        status: 0,
+      });
+    }
+
+    const parsed = await parseBody(response, expect);
+    void appendDebug({
+      kind: 'http', direction: 'in', method, url, status: response.status,
+      body: summarizeBody(parsed), durationMs: Date.now() - started, ok: response.ok,
+    });
+    if (!response.ok) {
+      throw new ApiError(normalizeErrorBody(parsed, response.status));
+    }
+    return parsed as T;
+  } finally {
+    if (timer) clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
 }
 
 /** 拼接查询参数（跳过 undefined / null / 空串）。 */

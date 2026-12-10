@@ -4,7 +4,7 @@
  */
 
 import { create } from 'zustand';
-import { ApiError, setAuthTokenProvider } from '@/core/net/http';
+import { ApiError, setAuthTokenProvider, userMessage } from '@/core/net/http';
 import * as authApi from '@/core/domain/auth';
 import type { AuthMethods, Session } from '@/core/domain/types';
 import { t } from '@/core/i18n/messages';
@@ -63,6 +63,43 @@ function persist(session: Session | null): void {
 /** 令牌轮换单飞：并发 refresh 会触发后端重放检测并吊销整族令牌。 */
 let refreshInFlight: Promise<Session | null> | null = null;
 
+/** 到期前自动续期的定时器（提前 60s）。 */
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearRefreshTimer(): void {
+  if (refreshTimer) {
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+  }
+}
+
+/** 依据会话到期时间排一次续期；失败按网络错误退避重排，鉴权错误回登录态。 */
+function armRefresh(session: Session | null): void {
+  clearRefreshTimer();
+  if (!session) return;
+  const lead = 60_000;
+  const delay = Math.max(5_000, session.expires_at - Date.now() - lead);
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    const current = useAuthStore.getState().session;
+    if (!current || current.refresh_token !== session.refresh_token) return;
+    refreshOnce(current)
+      .then((next) => {
+        if (next) {
+          useAuthStore.setState({ session: next, status: 'authenticated' });
+          armRefresh(next);
+        } else {
+          persist(null);
+          useAuthStore.setState({ status: 'anonymous', session: null });
+        }
+      })
+      .catch(() => {
+        // 网络抖动：保留会话，稍后再试（不清空，避免误踢）。
+        armRefresh(current);
+      });
+  }, Math.min(delay, 2_147_000_000));
+}
+
 async function refreshOnce(session: Session): Promise<Session | null> {
   if (!refreshInFlight) {
     refreshInFlight = authApi
@@ -96,8 +133,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const methods = await authApi.fetchAuthMethods(signal);
       set({ methods, methodsError: null });
     } catch (error) {
-      const message = error instanceof Error ? error.message : t('auth.methodsFailed');
-      set({ methodsError: message });
+      set({ methodsError: userMessage(error, 'auth.methodsFailed') });
     }
   },
 
@@ -110,7 +146,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ status: 'authenticated', session: persisted });
     // access token 过期（按毫秒判断）就静默续期；失败则回登录态。
     const expired = Date.now() > persisted.expires_at - 30_000;
-    if (!expired) return;
+    if (!expired) {
+      armRefresh(persisted);
+      return;
+    }
     try {
       const next = await refreshOnce(persisted);
       if (!next) {
@@ -119,9 +158,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({ status: 'anonymous', session: null });
       } else {
         set({ session: next });
+        armRefresh(next);
       }
     } catch {
-      /* 续期失败不阻塞 UI，用户手动重登即可 */
+      /* 续期失败不阻塞 UI，安排重试；用户也可手动重登 */
+      armRefresh(persisted);
     }
   },
 
@@ -144,9 +185,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       persist(session);
       set({ session, status: 'authenticated', busy: false });
+      armRefresh(session);
     } catch (error) {
-      const message = error instanceof Error ? error.message : t('auth.loginFailed');
-      set({ error: message, busy: false });
+      set({ error: userMessage(error, 'auth.loginFailed'), busy: false });
     }
   },
 
@@ -158,6 +199,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       /* 登出失败不阻塞本地清理 */
     }
     persist(null);
+    clearRefreshTimer();
     set({ session: null, status: 'anonymous' });
   },
 
@@ -167,8 +209,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await authApi.setPassword(password);
       set({ busy: false, notice: t('auth.passwordUpdated') });
     } catch (error) {
-      const message = error instanceof Error ? error.message : t('auth.passwordChangeFailed');
-      set({ error: message, busy: false });
+      set({ error: userMessage(error, 'auth.passwordChangeFailed'), busy: false });
       throw error;
     }
   },

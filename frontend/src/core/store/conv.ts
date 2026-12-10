@@ -83,13 +83,15 @@ interface ConvState {
 }
 
 export const useConvStore = create<ConvState>((set, get) => {
-  const prefs = loadPrefs();
-
-  const applyPrefs = (conv: Conversation): Conversation => ({
-    ...conv,
-    pinned: prefs.pinned.includes(conv.convId),
-    muted: prefs.muted.includes(conv.convId),
-  });
+  // 每次应用偏好都重新读 localStorage：否则初始闭包里的 prefs 会覆盖运行期的置顶/静音变更。
+  const applyPrefs = (conv: Conversation): Conversation => {
+    const prefs = loadPrefs();
+    return {
+      ...conv,
+      pinned: prefs.pinned.includes(conv.convId),
+      muted: prefs.muted.includes(conv.convId),
+    };
+  };
 
   return {
     conversations: {},

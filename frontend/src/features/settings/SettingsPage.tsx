@@ -8,7 +8,7 @@ import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
 import { useConnStore } from '@/core/store/bridge';
 import { env } from '@/core/config/env';
-import { request } from '@/core/net/http';
+import { request, userMessage } from '@/core/net/http';
 import { requestUpdateProfile } from '@/core/store/bridge';
 import { getLang, setLang, t, useLang } from '@/core/i18n/messages';
 
@@ -41,7 +41,7 @@ export function SettingsPage() {
       auth.updateProfile({ display_name: displayName.trim() });
       pushToast(t('settings.nicknameSaved'), 'info');
     } catch (error) {
-      pushToast(error instanceof Error ? error.message : t('settings.saveFailed'), 'error');
+      pushToast(userMessage(error, 'settings.saveFailed'), 'error');
     } finally {
       setBusy(false);
     }
@@ -57,7 +57,7 @@ export function SettingsPage() {
       await auth.setPassword(password);
       setPassword('');
     } catch (error) {
-      pushToast(error instanceof Error ? error.message : t('settings.updateFailed'), 'error');
+      pushToast(userMessage(error, 'settings.updateFailed'), 'error');
     } finally {
       setBusy(false);
     }
@@ -96,7 +96,7 @@ export function SettingsPage() {
       });
       pushToast(t('settings.pushEnabled'), 'info');
     } catch (error) {
-      pushToast(error instanceof Error ? error.message : t('settings.pushFailed'), 'error');
+      pushToast(userMessage(error, 'settings.pushFailed'), 'error');
     }
   };
 

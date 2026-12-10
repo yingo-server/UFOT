@@ -430,7 +430,7 @@ function handleFrame(frame: {
       break;
     }
     case Kind.MSG_ACK: {
-      msg.applyAck(frame.payload ?? {});
+      msg.applyAck(frame.convId, frame.payload ?? {});
       const clientMsgId = String(frame.payload?.clientMsgId ?? '');
       const convId = frame.convId;
       if (convId && clientMsgId) {

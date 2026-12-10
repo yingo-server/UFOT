@@ -47,6 +47,7 @@ export class WsClient {
   private nextId = 1;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
   private attempt = 0;
   private manuallyClosed = false;
   /** 被服务端明确拒绝（401/403/4290）后的冷却截止时间 */
@@ -108,7 +109,17 @@ export class WsClient {
     }
     this.socket = socket;
 
+    // 连接超时：浏览器在部分网络下会长期停留在 CONNECTING 而不触发 onclose，
+    // 10s 后主动关闭以触发重连，避免界面永远停在「连接中」。
+    this.connectTimer = setTimeout(() => {
+      if (this.socket === socket && socket.readyState === WebSocket.CONNECTING) {
+        try { socket.close(); } catch { /* ignore */ }
+      }
+    }, 10_000);
+
     socket.onopen = () => {
+      if (this.socket !== socket) { socket.close(); return; }
+      if (this.connectTimer) { clearTimeout(this.connectTimer); this.connectTimer = null; }
       this.attempt = 0;
       this.options.onState?.('open');
       this.startHeartbeat();
@@ -117,6 +128,7 @@ export class WsClient {
     };
 
     socket.onmessage = (event) => {
+      if (this.socket !== socket) return;
       if (typeof event.data !== 'string') return;
       const frame = decodeFrame(event.data);
       void appendDebug({
@@ -140,6 +152,9 @@ export class WsClient {
     };
 
     socket.onclose = (event) => {
+      // 陈旧 socket 的关闭回调不得影响更新的连接（快速重连/切号竞态）。
+      if (this.socket !== socket) return;
+      if (this.connectTimer) { clearTimeout(this.connectTimer); this.connectTimer = null; }
       this.stopHeartbeat();
       this.socket = null;
       const willReconnect = !this.manuallyClosed && Date.now() >= this.cooldownUntil;
@@ -156,6 +171,10 @@ export class WsClient {
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
+    }
+    if (this.connectTimer) {
+      clearTimeout(this.connectTimer);
+      this.connectTimer = null;
     }
     this.socket?.close(1000, 'client closed');
     this.socket = null;

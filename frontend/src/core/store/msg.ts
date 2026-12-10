@@ -22,7 +22,7 @@ interface MsgState {
   typing: Record<number, number[]>;
 
   appendLocal: (message: ChatMessage) => void;
-  applyAck: (payload: Record<string, unknown>) => void;
+  applyAck: (convId: number, payload: Record<string, unknown>) => void;
   applyNew: (convId: number, payload: Record<string, unknown>) => void;
   applyTombstone: (convId: number, msgId: number, tombstone: boolean) => void;
   applyReceipt: (convId: number, payload: Record<string, unknown>) => void;
@@ -107,15 +107,20 @@ export const useMsgStore = create<MsgState>((set, get) => ({
     });
   },
 
-  applyAck(payload) {
+  applyAck(convId, payload) {
     const clientMsgId = String(payload.clientMsgId ?? payload.client_msg_id ?? '');
     const msgId = Number(payload.msgId ?? payload.msg_id ?? 0);
     const seq = Number(payload.seq ?? 0);
     const status = Number(payload.status ?? 0);
     if (!clientMsgId) return;
 
-    for (const [convKey, list] of Object.entries(get().messages)) {
-      const convId = Number(convKey);
+    // 已知会话直接定位；convId 缺失时兜底扫描（极少走的兼容路径）。
+    const scope = convId && get().messages[convId]
+      ? [convId]
+      : Object.keys(get().messages).map(Number);
+    for (const cid of scope) {
+      const list = get().messages[cid];
+      if (!list) continue;
       const index = list.findIndex((m) => m.clientMsgId === clientMsgId);
       if (index < 0) continue;
       const target = list[index];
@@ -128,8 +133,11 @@ export const useMsgStore = create<MsgState>((set, get) => ({
         status: (status === 0 ? 'sent' : 'failed') as MessageStatus,
       };
       set({
-        messages: { ...get().messages, [convId]: next },
-        lastSeq: { ...get().lastSeq, [convId]: Math.max(get().lastSeq[convId] ?? 0, seq) },
+        messages: { ...get().messages, [cid]: next },
+        lastSeq: {
+          ...get().lastSeq,
+          [cid]: seq > 0 ? Math.max(get().lastSeq[cid] ?? 0, seq) : (get().lastSeq[cid] ?? 0),
+        },
       });
       return;
     }
@@ -143,6 +151,30 @@ export const useMsgStore = create<MsgState>((set, get) => ({
     const sentAt = Number(payload.sentAt ?? payload.sent_at ?? Date.now());
     const list = get().messages[convId] ?? [];
     if (list.some((m) => m.msgId === msgId)) return;
+
+    // 乐观气泡与本人消息回显 clientMsgId 相同：就地升级为已发送，避免出现两条。
+    const echoClientId = content.clientMsgId;
+    if (echoClientId) {
+      const index = list.findIndex((m) => m.clientMsgId === echoClientId);
+      const existing = index >= 0 ? list[index] : undefined;
+      if (existing) {
+        const next = [...list];
+        next[index] = {
+          ...existing,
+          msgId: msgId || existing.msgId,
+          seq: seq || existing.seq,
+          status: 'sent',
+          sentAt,
+          text: content.text ?? existing.text,
+          media: toMedia(content.media) ?? existing.media,
+        };
+        set({
+          messages: { ...get().messages, [convId]: sorted(next) },
+          lastSeq: { ...get().lastSeq, [convId]: Math.max(get().lastSeq[convId] ?? 0, seq) },
+        });
+        return;
+      }
+    }
 
     const forwardFrom = content.forward_from;
 

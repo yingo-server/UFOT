@@ -10,6 +10,7 @@ import { useUiStore } from '@/core/store/ui';
 import { useAuthStore } from '@/core/store/auth';
 import { sendMessage, sendTyping } from '@/core/store/bridge';
 import { precheckFile, uploadMedia } from '@/core/domain/media';
+import { userMessage } from '@/core/net/http';
 import type { MediaItem } from '@/core/domain/types';
 import { useReplyStore } from './replyStore';
 import { clearDraft, loadDraft, saveDraft } from './drafts';
@@ -124,7 +125,7 @@ export function Composer({ convId }: { convId: number }) {
       clientMsgId,
     });
     if (!ok) {
-      useMsgStore.getState().applyAck({ clientMsgId, msgId: 0, seq: 0, status: 1 });
+      useMsgStore.getState().applyAck(convId, { clientMsgId, msgId: 0, seq: 0, status: 1 });
       pushToast(t('composer.sendFailed'), 'error');
     }
     setText('');
@@ -152,7 +153,7 @@ export function Composer({ convId }: { convId: number }) {
         try {
           added.push(await uploadMedia(file));
         } catch (error) {
-          pushToast(error instanceof Error ? error.message : t('composer.uploadFailed'), 'error');
+          pushToast(userMessage(error, 'composer.uploadFailed'), 'error');
         }
       }
       if (added.length) setPendingMedia((prev) => [...prev, ...added]);
