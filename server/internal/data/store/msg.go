@@ -30,6 +30,17 @@ type PendingMsg struct {
 	// unix-second timestamp of the recall. The live downlink carries it so a
 	// member that was offline during the recall still sees the tombstone.
 	Recalled int64
+	// MediaIDs lists the media this message references, extracted by the
+	// DOMAIN layer from the payload (the store never parses content).
+	//
+	// When set, the commit transaction maintains the media reference chain
+	// atomically with the row: one sys_media_refs row per (media_id, cid)
+	// and a +1 on media_media.ref_count for every NEWLY created ref. Because
+	// the message insert and the ref bookkeeping share one transaction and
+	// UNIQUE(cid, sender_id, client_msg_id) makes the insert idempotent, the
+	// counter can never drift from "number of conversations referencing the
+	// media" — a crash either commits both or neither.
+	MediaIDs []string
 }
 
 // HotMsg is a message row read from the hot store. Content is opaque bytes;
@@ -88,4 +99,18 @@ type MsgReader interface {
 	// since, or 0 when no such row exists. Used to locate archive/dedup
 	// resume points.
 	FirstSeqAfter(ctx context.Context, cid int64, since int64) (int64, error)
+}
+
+// DedupLookup is an OPTIONAL MsgReader capability: a point lookup by the
+// idempotency key. It exists because the durable dedup layer must answer
+// "which row does this retried client_msg_id belong to?" EXACTLY — a keyset
+// scan filtered only by sender would replay the wrong ack as soon as the
+// sender has more than one message in the window.
+//
+// Callers type-assert; a reader without it must fall back to a scan that
+// filters on client_msg_id (never on sender alone).
+type DedupLookup interface {
+	// FindByClientMsgID returns the row for (cid, sender, client_msg_id),
+	// or store.ErrNotFound when the key does not exist.
+	FindByClientMsgID(ctx context.Context, cid, sender int64, clientMsgID string) (*HotMsg, error)
 }

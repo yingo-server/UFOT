@@ -1,4 +1,4 @@
-/** 输入区：文本、附件上传、发送、输入中上报、回复引用。 */
+/** 输入区：文本、附件上传、发送、输入中上报、回复引用、草稿与字数提示。 */
 
 import { useEffect, useRef, useState } from 'react';
 import { t } from '@/core/i18n/messages';
@@ -12,9 +12,14 @@ import { sendMessage, sendTyping } from '@/core/store/bridge';
 import { precheckFile, uploadMedia } from '@/core/domain/media';
 import type { MediaItem } from '@/core/domain/types';
 import { useReplyStore } from './replyStore';
+import { clearDraft, loadDraft, saveDraft } from './drafts';
+
+const MAX_TEXT = 2000;
+/** 接近上限才显示计数，避免每敲一字都多一行数字。 */
+const COUNTER_THRESHOLD = Math.floor(MAX_TEXT * 0.75);
 
 export function Composer({ convId }: { convId: number }) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => loadDraft(convId));
   const [pendingMedia, setPendingMedia] = useState<MediaItem[]>([]);
   const [uploading, setUploading] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -40,6 +45,11 @@ export function Composer({ convId }: { convId: number }) {
     sendTyping(convId, false);
   }, [convId]);
 
+  // 草稿按会话落盘：刷新、切会话回来都还在。
+  useEffect(() => {
+    saveDraft(convId, text);
+  }, [convId, text]);
+
   // 自适应高度
   useEffect(() => {
     const node = textareaRef.current;
@@ -47,6 +57,25 @@ export function Composer({ convId }: { convId: number }) {
     node.style.height = 'auto';
     node.style.height = `${Math.min(node.scrollHeight, 160)}px`;
   }, [text]);
+
+  // "/" 聚焦输入框（参考实现的键盘协议）；弹窗打开或已在输入时不劫持。
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (document.querySelector('.uf-overlay, .uf-sheet-overlay, .uf-lightbox')) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        active &&
+        (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      textareaRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const submit = () => {
     const body = text.trim();
@@ -81,6 +110,7 @@ export function Composer({ convId }: { convId: number }) {
       pushToast(t('composer.sendFailed'), 'error');
     }
     setText('');
+    clearDraft(convId);
     setPendingMedia([]);
     setReplyTo(null);
     if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
@@ -109,10 +139,12 @@ export function Composer({ convId }: { convId: number }) {
     }
   };
 
-  const insertMention = (userId: number, name: string) => {
-    setText((prev) => `${prev}@${name} `);
-    void userId;
+  const insertMention = (memberId: number) => {
+    setText((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}@${memberId} `);
+    textareaRef.current?.focus();
   };
+
+  const showCounter = text.length >= COUNTER_THRESHOLD;
 
   return (
     <div className="uf-composer">
@@ -135,6 +167,14 @@ export function Composer({ convId }: { convId: number }) {
         </div>
       ) : null}
 
+      {showCounter ? (
+        <div className="uf-composer__meta">
+          <span className="uf-faint">
+            {text.length}/{MAX_TEXT}
+          </span>
+        </div>
+      ) : null}
+
       <div className="uf-composer__row">
         <input
           ref={fileRef}
@@ -154,6 +194,7 @@ export function Composer({ convId }: { convId: number }) {
           className="uf-textarea uf-composer__input"
           rows={1}
           value={text}
+          maxLength={MAX_TEXT}
           placeholder={t('composer.inputPlaceholder')}
           aria-label={t('composer.inputAria')}
           onChange={(event) => {
@@ -163,6 +204,16 @@ export function Composer({ convId }: { convId: number }) {
           }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              setText('');
+              clearDraft(convId);
+              if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
+              typingStopTimer.current = null;
+              sendTyping(convId, false);
+              event.currentTarget.blur();
+              return;
+            }
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault();
               submit();
@@ -186,7 +237,7 @@ export function Composer({ convId }: { convId: number }) {
               key={member.userId}
               type="button"
               className="uf-chip uf-chip--btn"
-              onClick={() => insertMention(member.userId, String(member.userId))}
+              onClick={() => insertMention(member.userId)}
             >
               @{member.userId}
             </button>

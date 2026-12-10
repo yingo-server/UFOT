@@ -24,11 +24,19 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/mattn/go-sqlite3"
 
 	"github.com/yingo-server/UFOT/server/internal/data/store"
+)
+
+// Per-IP account-creation counters (sys_rate_limit windows, truncated to the
+// hour / UTC day). Actions live next to the endpoint that owns them.
+const (
+	actionRegisterHourly = "register_hour"
+	actionRegisterDaily  = "register_day"
 )
 
 const (
@@ -41,6 +49,11 @@ type registerRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 	DeviceID string `json:"device_id,omitempty"`
+	// Captcha fields mirror the password/OTP request contract. They are only
+	// required when a captcha verifier is configured AND this IP has already
+	// created an account in the last 24h.
+	CaptchaToken string `json:"captcha_token,omitempty"`
+	Captcha      string `json:"captcha,omitempty"`
 }
 
 // errConflict builds the 409 used for an identifier that is already claimed.
@@ -104,34 +117,92 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) *apiErr
 	if len(req.Password) > registerMaxPasswordBytes {
 		return errBadRequest("password too long")
 	}
+	ctx := r.Context()
+	emailIndex := s.idIndex(IDTypeEmail, email)
+	usernameIndex := s.idIndex(IDTypeUsername, normalizeUsername(username))
+
+	// Resolve existing identifiers BEFORE hashing or creating anything: this
+	// (a) answers the frontend's "register, else password-login" probe cheaply,
+	// (b) re-checks the ban of the account that owns the email, so a banned
+	// user cannot re-register the same identity, and (c) keeps the quota /
+	// captcha gate below from ever blocking a normal login probe.
+	if uid, err := s.ident.LookupByIdentity(ctx, IDTypeEmail, emailIndex); err == nil {
+		if e := s.checkBan(ctx, uid); e != nil {
+			return e
+		}
+		return errConflict("EMAIL_TAKEN", "email already registered")
+	} else if !errors.Is(err, store.ErrNotFound) {
+		s.lg.Error("register: email lookup failed", "err", err.Error())
+		return errInternal()
+	}
+	if _, err := s.ident.LookupByIdentity(ctx, IDTypeUsername, usernameIndex); err == nil {
+		return errConflict("USERNAME_TAKEN", "username already registered")
+	} else if !errors.Is(err, store.ErrNotFound) {
+		s.lg.Error("register: username lookup failed", "err", err.Error())
+		return errInternal()
+	}
+
+	ipHash := s.idIndex(IDTypeIP, s.clientIP(r))
+	captchaToken := req.CaptchaToken
+	if captchaToken == "" {
+		captchaToken = req.Captcha
+	}
+	if e := s.checkRegisterAllowed(ctx, ipHash, captchaToken, s.cfg.Now()); e != nil {
+		return e
+	}
+
 	hash, err := s.hasher.Hash(req.Password)
 	if err != nil {
 		s.lg.Error("hash password failed", "err", err.Error())
 		return errInternal()
 	}
 
-	ctx := r.Context()
-	emailIndex := s.idIndex(IDTypeEmail, email)
-	usernameIndex := s.idIndex(IDTypeUsername, normalizeUsername(username))
 	uid, e := s.createPasswordAccount(ctx, username, emailIndex, usernameIndex, hash, s.cfg.Now().Unix())
 	if e != nil {
 		return e
 	}
 
-	deviceID := req.DeviceID
-	if !validDeviceID(deviceID) {
-		id, err := issueDeviceID()
-		if err != nil {
-			s.lg.Error("device id generation failed", "err", err.Error())
-			return errInternal()
-		}
-		deviceID = id
-	}
-	if err := s.st.upsertDevice(ctx, deviceID, uid, "password", s.cfg.Now().Unix()); err != nil {
-		s.lg.Warn("device upsert failed", "err", err.Error())
+	deviceID, e := s.bindDevice(ctx, req.DeviceID, uid, "password")
+	if e != nil {
+		return e
 	}
 	s.lg.Info("login ok", "method", "register", "uid", uid)
 	return s.issueSession(w, ctx, uid, deviceID, "", false, true, username)
+}
+
+// checkRegisterAllowed bounds self-service account creation per source IP and,
+// when a captcha verifier is configured, requires a captcha from the second
+// account created by that IP within 24h. Registration previously had no
+// limiter at all, so a script could mint unlimited users (round-7 P1).
+func (s *Service) checkRegisterAllowed(ctx context.Context, ipHash, captchaToken string, now time.Time) *apiError {
+	subject := ipSubject(ipHash)
+	hourly, err := s.sys.RateLimitIncr(ctx, subject, actionRegisterHourly, now.Truncate(time.Hour).Unix())
+	if err != nil {
+		s.lg.Error("register hourly counter failed", "err", err.Error())
+		return errInternal()
+	}
+	daily, err := s.sys.RateLimitIncr(ctx, subject, actionRegisterDaily, now.Truncate(24*time.Hour).Unix())
+	if err != nil {
+		s.lg.Error("register daily counter failed", "err", err.Error())
+		return errInternal()
+	}
+	if hourly.Count > int64(s.cfg.RegisterIPHourlyCap) {
+		return errRateLimited("REGISTER_RATE_LIMIT", time.Hour)
+	}
+	if daily.Count > int64(s.cfg.RegisterIPDailyCap) {
+		return errRateLimited("REGISTER_RATE_LIMIT", 24*time.Hour)
+	}
+	// Captcha from the 2nd creation of the day, only when a verifier is wired
+	// (without one, the per-IP quotas above are the enforcement).
+	if daily.Count >= 2 && s.captcha != nil {
+		if captchaToken == "" {
+			return &apiError{Status: http.StatusBadRequest, Code: "CAPTCHA_REQUIRED", Message: "captcha required"}
+		}
+		if err := s.captcha.Verify(ctx, captchaToken, ""); err != nil {
+			return &apiError{Status: http.StatusBadRequest, Code: "CAPTCHA_INVALID", Message: "captcha verification failed"}
+		}
+	}
+	return nil
 }
 
 // createPasswordAccount inserts the user, both identity rows and the credential

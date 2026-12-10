@@ -26,21 +26,21 @@ type captureV3 struct {
 	errored int
 }
 
-func (c *captureV3) offer(ctx context.Context, f V3Frame) (bool, error) {
+func (c *captureV3) offer(ctx context.Context, f V3Frame) (bool, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.errAt > 0 && len(c.frames)+1 == c.errAt {
 		c.errored++
-		return false, context.DeadlineExceeded
+		return false, false, context.DeadlineExceeded
 	}
 	if c.bucket != nil && !c.bucket(f.UserID) {
-		return false, nil
+		return false, false, nil
 	}
 	cp := f
 	cp.Blob = append([]byte(nil), f.Blob...)
 	cp.Payload = append([]byte(nil), f.Payload...)
 	c.frames = append(c.frames, cp)
-	return true, nil
+	return true, false, nil
 }
 
 func (c *captureV3) snapshot() []V3Frame {

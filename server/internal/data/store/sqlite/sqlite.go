@@ -248,6 +248,7 @@ var (
 	_ store.MediaStore    = (*DB)(nil)
 	_ store.MediaQuota    = (*DB)(nil)
 	_ store.SysStore      = (*DB)(nil)
+	_ store.DedupLookup   = (*DB)(nil)
 )
 
 // Domain accessors (explicit delegation — no accidental method promotion of
@@ -267,6 +268,11 @@ func (d *DB) ReadHot(ctx context.Context, cid int64, beforeSeq int64, limit int,
 
 func (d *DB) FirstSeqAfter(ctx context.Context, cid int64, since int64) (int64, error) {
 	return d.msgr.FirstSeqAfter(ctx, cid, since)
+}
+
+// FindByClientMsgID implements store.DedupLookup (durable dedup point lookup).
+func (d *DB) FindByClientMsgID(ctx context.Context, cid, sender int64, clientMsgID string) (*store.HotMsg, error) {
+	return d.msgr.FindByClientMsgID(ctx, cid, sender, clientMsgID)
 }
 
 func (d *DB) UpsertUser(ctx context.Context, u *store.User) error {

@@ -3,6 +3,7 @@ package pipe
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/yingo-server/UFOT/server/internal/data/cache"
 	"github.com/yingo-server/UFOT/server/internal/data/pipe/wire"
@@ -29,6 +30,14 @@ type msgAdmit struct {
 
 // admit runs the pre-pipeline gates for one MSG_SEND.
 func (d *msgDomain) admit(ctx context.Context, cid, sender int64, p wire.MessagePayload, sentAt int64) msgAdmit {
+	// 0. client_msg_id is the idempotency key. An empty key makes every
+	// subsequent no-ID message from the same sender replay the FIRST ack
+	// (memory LRU and the DB partial-unique index both key on ""). Reject it
+	// before dedup so no message is silently dropped (round-7 P2-6).
+	if strings.TrimSpace(p.ClientMsgID) == "" {
+		return msgAdmit{Code: 400, Reason: "client_msg_id required"}
+	}
+
 	// 1. dedup memory hit: replay the old ack without touching the pipeline
 	// (no seq burned, no DB round trip).
 	if r, ok := d.dedup.Check(cid, sender, p.ClientMsgID); ok {
@@ -77,29 +86,39 @@ func (d *msgDomain) memberCheck(ctx context.Context, cid, uid int64) (*store.Mem
 }
 
 // lookupOldRow resolves the existing row for a durable-layer duplicate
-// (dedup fallback when the memory LRU missed). Uses the hot reader's
-// keyset scan around the conflict — the store's UNIQUE index is the authority.
-func (d *msgDomain) lookupOldRow(ctx context.Context, cid, sender int64) (*store.HotMsg, error) {
-	// Reader has no by-client_msg_id method (api frozen); scanning the
-	// conversation's recent window for the sender is the fallback. The
-	// primary path is the memory LRU; the DB conflict itself already proved
-	// existence — we only need (msg_id, seq) to compose the replayed ack.
+// (dedup fallback when the memory LRU missed). The store's UNIQUE index is
+// the authority; this lookup must return THE row that owns the key.
+//
+// Two paths:
+//   - store.DedupLookup (sqlite): exact index seek on
+//     (cid, sender_id, client_msg_id) — O(log n), cannot mismatch;
+//   - plain MsgReader (fakes/other stores): keyset scan of the recent window
+//     filtered on BOTH sender AND client_msg_id. Filtering on sender alone
+//     would replay the ack of an unrelated later message — that was the bug
+//     this fallback used to have.
+func (d *msgDomain) lookupOldRow(ctx context.Context, cid, sender int64, clientMsgID string) (*store.HotMsg, error) {
+	if l, ok := d.msg.(store.DedupLookup); ok {
+		return l.FindByClientMsgID(ctx, cid, sender, clientMsgID)
+	}
 	rows, err := d.msg.ReadHot(ctx, cid, 0, 500, false)
 	if err != nil {
 		return nil, err
 	}
 	for i := range rows {
-		if rows[i].SenderID == sender {
+		if rows[i].SenderID == sender && rows[i].ClientMsgID == clientMsgID {
 			return &rows[i], nil
 		}
 	}
-	return nil, nil
+	// The unique constraint fired but the row is outside the scanned window
+	// (a very long-lived retry): report "unknown" and let the caller answer a
+	// generic 409 rather than replay a guessed ack.
+	return nil, store.ErrNotFound
 }
 
 // resolveConflict translates a flusher-observed store.ErrDuplicate into a
 // replayed ack (or a bare 409 when the row cannot be located).
 func (d *msgDomain) resolveConflict(ctx context.Context, m store.PendingMsg) msgAdmit {
-	row, err := d.lookupOldRow(ctx, m.Cid, m.SenderID)
+	row, err := d.lookupOldRow(ctx, m.Cid, m.SenderID, m.ClientMsgID)
 	if err != nil {
 		return msgAdmit{Code: 409, Reason: "duplicate client_msg_id"}
 	}

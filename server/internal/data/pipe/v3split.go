@@ -44,10 +44,12 @@ type V3Frame struct {
 	Blob  []byte
 }
 
-// V3Offer 是 MailboxHub.Offer 的注入点。返回 (inBucket, err)：
-// inBucket=false 表示该 uid 不在灰度桶（或总开关关闭），不计入 Offered。
-// 实现必须每次读最新 flag 快照（SIGHUP/911 热改即刻生效）。
-type V3Offer func(ctx context.Context, f V3Frame) (bool, error)
+// V3Offer 是 MailboxHub.Offer 的注入点。返回 (accepted, deduped, err)：
+//   accepted=false 表示 uid 不在灰度桶（或总开关关闭）——Bypassed；
+//   accepted=true, deduped=false 表示新帧确实写入 hub——Offered；
+//   accepted=true, deduped=true 表示 hub 去重命中 (Offer 返回 seq=0)——Deduped。
+// 三态互斥，灰度对照数据可信。实现每次必须读最新 flag 快照。
+type V3Offer func(ctx context.Context, f V3Frame) (accepted, deduped bool, err error)
 
 // v3FailureAlertEvery 连续失败多少次记一次 ERROR 告警（5.20）。取 16：
 // 偶发抖动不吵，持续失败（16  consecutive）立即可见；成功后清零。
@@ -59,8 +61,14 @@ type v3Split struct {
 	offer V3Offer
 	lg    *log.Logger // nil = 不告警（单测夹具保持静默）
 
-	stOffered   atomic.Uint64 // 真正尝试写 hub 的帧数（含去重命中）
-	stBypassed  atomic.Uint64 // 不在灰度桶 / 总开关关闭
+	// V3SplitStats 的三态互斥计数（round-7 P3-1：flag-off 与 hub 去重
+	// 不再混进 Offered，灰度对照数据可信）：
+	//   Offered  = accepted=true, deduped=false（真正写入 hub）
+	//   Deduped  = accepted=true, deduped=true（hub 去重命中，不重复投递）
+	//   Bypassed = accepted=false（flag off / uid 不在灰度桶）
+	stOffered   atomic.Uint64
+	stDeduped   atomic.Uint64
+	stBypassed  atomic.Uint64
 	stFailed    atomic.Uint64 // Offer 返回 error（只观测，绝不影响旧路径）
 	stBroadcast atomic.Uint64 // 展开出的 per-uid 帧数（观测双写比例）
 	consecFail  atomic.Uint64 // 连续失败计数（成功清零，达阈值告警）
@@ -70,6 +78,7 @@ type v3Split struct {
 // Bus.PausedConns / Bus.BackpressureDepth）。
 type V3SplitStats struct {
 	Offered   uint64
+	Deduped   uint64 // 在桶内但 hub 去重命中（既非新写入也非旁路）
 	Bypassed  uint64
 	Failed    uint64
 	Broadcast uint64
@@ -81,6 +90,7 @@ func (v *v3Split) stats() V3SplitStats {
 	}
 	return V3SplitStats{
 		Offered:   v.stOffered.Load(),
+		Deduped:   v.stDeduped.Load(),
 		Bypassed:  v.stBypassed.Load(),
 		Failed:    v.stFailed.Load(),
 		Broadcast: v.stBroadcast.Load(),
@@ -130,17 +140,20 @@ func (v *v3Split) offerTo(ctx context.Context, kind uint32, cid uint64, uids []u
 			continue
 		}
 		f.Blob = b
-		in, err := v.offer(ctx, f)
+		in, dup, err := v.offer(ctx, f)
 		if err != nil {
 			v.recordFailure("offer", err)
 			continue
 		}
 		// 成功即清零连续失败（一次成功说明旁路恢复）。
 		v.consecFail.Store(0)
-		if in {
-			v.stOffered.Add(1)
-		} else {
+		switch {
+		case !in:
 			v.stBypassed.Add(1)
+		case dup:
+			v.stDeduped.Add(1)
+		default:
+			v.stOffered.Add(1)
 		}
 	}
 }

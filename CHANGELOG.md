@@ -40,6 +40,20 @@
   不再留会启动失败的运维指引；文档明确 embedded-only。
 - 会话列表上千会话时首屏 DOM 偏多：接虚拟滚动。
 - Windows ARM/ARM64 由「无产物」收敛为 CI 显式 skip + 源码构建文档（不再含糊）。
+- **媒体引用链断链（P0）**：`media_media.ref_count` 与 `sys_media_refs` 此前
+  没有任何写入方（ACL 只在 LIKE 兜底时顺带补写），而 trim 任务按
+  `created_at < TTL AND ref_count = 0` 删除媒体行——仍被消息引用的附件会在
+  上传 7 天后被删（下载 404 / 裂图）。现在消息提交事务内原子维护
+  `(media_id, cid)` 引用与 `ref_count`（按会话计数；重试、同消息重复 id 均
+  幂等，悬空 id 不建引用），并新增 `hot/sys/0006` 回填迁移，按历史消息内容
+  重建引用链（`json_valid` 守卫，解析失败的行跳过而非中断迁移）。
+- **durable dedup 死代码（P0）**：`msgDomain.resolveConflict` 无任何调用方，
+  批量 INSERT 一旦命中 UNIQUE 就整批回 500：记忆层永远学不到结果，客户端
+  重试进入永久 500 循环，同批内本来正常的消息也一并丢失。现在批量冲突时
+  逐行重放（成功行照常提交并 fan-out；重复行按
+  `(cid, sender_id, client_msg_id)` 精确找回原行并重放原 ack；只有该行真的
+  失败才回 500），新增 `store.DedupLookup` 点查能力（走 UNIQUE 索引），并
+  修正兜底扫描「只按 sender 匹配」会重放错误消息 ack 的缺陷。
 
 ### Experimental（全部 flag-off，代码在位·待 CI/压测验证，发布前须 S-1~S-7 守门）
 - `universal_pull_enabled=false`：普遍拉取分流已实现，未灰度、未压测。

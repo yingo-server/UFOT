@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>UFOT 交互借鉴预览</title>
+  <link rel="stylesheet" href="./src/styles/tokens.css">
+  <link rel="stylesheet" href="./src/styles/base.css">
+  <link rel="stylesheet" href="./src/styles/ui.css">
+  <link rel="stylesheet" href="./src/styles/layout.css">
+  <link rel="stylesheet" href="./src/styles/features.css">
+  <style>
+    body { padding: 16px; }
+    .demo { max-width: 700px; margin: 0 auto; }
+    h1 { font-size: 18px; margin: 8px 0 16px; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px; }
+    .note { color: var(--text-faint); font-size: var(--fs-xs); }
+    /* 只覆盖静态预览里的定位元素，使它们内联显示 */
+    .preview-inline .uf-sheet-overlay,
+    .preview-inline .uf-overlay,
+    .preview-inline .uf-lightbox { position: static; display: block; padding: 0; background: none; }
+    .preview-inline .uf-sheet, .preview-inline .uf-dialog, .preview-inline .uf-toast { width: 100%; max-width: none; }
+    .preview-inline .uf-toasts { position: static; transform: none; width: 100%; }
+    .preview-inline .uf-jump { position: static; }
+  </style>
+</head>
+<body>
+  <div class="demo preview-inline">
+    <h1>借鉴 chat 交互模式的静态样式预览</h1>
+    <p class="note">仅用于核对新增样式；真实交互以 React 运行时为准。</p>
+
+    <div class="row"><span class="note">消息多选：</span></div>
+    <div class="uf-msglist" style="height:220px">
+      <div class="uf-daysep">今天</div>
+      <div class="uf-bubble-row">
+        <span class="uf-bubble-row__spacer"></span>
+        <div class="uf-bubble uf-bubble--mine uf-bubble--selected">
+          <span class="uf-bubble__selected-mark"><span style="font-size:12px">✓</span></span>
+          <span class="uf-bubble__text">这条消息已选中</span>
+          <span class="uf-bubble__meta">14:32 <span>✓✓</span></span>
+          <span class="uf-bubble__actions" style="opacity:1; pointer-events:auto">
+            <button class="uf-iconbtn" type="button" title="回复">↩</button>
+            <button class="uf-iconbtn" type="button" title="转发">→</button>
+            <button class="uf-iconbtn" type="button" title="编辑">✎</button>
+          </span>
+        </div>
+      </div>
+      <div class="uf-bubble-row">
+        <div class="uf-bubble"><span class="uf-bubble__text">对方消息</span><span class="uf-bubble__meta">14:33</span></div>
+        <span class="uf-bubble-row__spacer"></span>
+      </div>
+      <button type="button" class="uf-jump">2 条新消息</button>
+    </div>
+
+    <div class="uf-selbar" role="toolbar" style="position:static;margin-top:8px">
+      <span class="uf-selbar__count">已选 2 条</span>
+      <button class="uf-btn uf-btn--sm" type="button">复制</button>
+      <button class="uf-iconbtn" type="button">✕</button>
+    </div>
+
+    <div class="row"><span class="note">移动端长按操作面板：</span></div>
+    <div class="uf-sheet-overlay">
+      <div class="uf-sheet" style="max-height:none">
+        <div class="uf-sheet__handle"></div>
+        <div class="uf-sheet__preview">[媒体]</div>
+        <button class="uf-sheet__item" type="button">复制</button>
+        <button class="uf-sheet__item" type="button">复制（含时间）</button>
+        <button class="uf-sheet__item uf-sheet__item--danger" type="button">撤回</button>
+      </div>
+    </div>
+
+    <div class="row"><span class="note">图片灯箱关闭按钮：</span></div>
+    <div class="uf-lightbox">
+      <button class="uf-lightbox__close uf-iconbtn" type="button">✕</button>
+    </div>
+  </div>
+</body>
+</html>

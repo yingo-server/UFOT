@@ -4,6 +4,7 @@ package pipe
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"time"
 
@@ -27,8 +28,13 @@ const (
 // flusher accumulates ReadyMsg up to batchSize (default 500, see
 // defaultFlushBatch) or interval (default 50ms), commits the batch in ONE
 // transaction (store.MsgWriter.AppendMessages), then — and only then — emits ack frames.
-// Acks hang off the COMMIT, never off the enqueue (docs §1.2). A failed
-// batch answers the WHOLE batch with code=500 (all-or-nothing contract).
+// Acks hang off the COMMIT, never off the enqueue (docs §1.2).
+//
+// A failed batch answers the WHOLE batch with code=500 — except for
+// store.ErrDuplicate, which is a recoverable idempotency conflict, not a
+// failure: those batches are replayed row by row so the duplicate's ORIGINAL
+// ack is replayed (durable dedup layer) and its neighbours still commit (see
+// flushDuplicate).
 type flusher struct {
 	w     store.MsgWriter
 	convs store.ConvStore
@@ -58,6 +64,10 @@ type flusher struct {
 	cfgMu     sync.RWMutex
 	readyCh   <-chan ReadyMsg
 	dedup     *Dedup
+	// conflict resolves a store.ErrDuplicate for ONE row to the ack of the
+	// row that already owns the dedup key (durable dedup layer, P0-2). nil =
+	// no resolver wired → the row is answered with a 409 instead.
+	conflict func(ctx context.Context, m store.PendingMsg) (dedupResult, bool)
 	// mc is the cached member-list view: the MSG_NEW fan-out resolves the
 	// recipient set from the cache instead of querying the DB per message.
 	mc *memberCache
@@ -97,6 +107,14 @@ func (f *flusher) setMediaStore(ms store.MediaStore) { f.media = ms }
 // setSeqAlloc injects the V2-1 batch seq allocator. nil keeps the legacy
 // contract (caller assigned seq before enqueue) — used by writepath unit tests.
 func (f *flusher) setSeqAlloc(s *seqAlloc) { f.seq = s }
+
+// setConflictResolver injects the durable dedup resolver: it maps one row's
+// store.ErrDuplicate to the (msg_id, seq) of the row that already owns the
+// key. Wiring it is what makes the durable layer live (P0-2); without it a
+// duplicate can only be answered with a 409.
+func (f *flusher) setConflictResolver(fn func(ctx context.Context, m store.PendingMsg) (dedupResult, bool)) {
+	f.conflict = fn
+}
 
 // setPushNotify injects the optional Web Push notification hook (v1.5).
 // nil keeps the pre-v1.5 behaviour (no push). The hook must be fail-closed —
@@ -211,33 +229,111 @@ func (f *flusher) flush(ctx context.Context, buf []ReadyMsg) {
 	if f.seq != nil {
 		if err := f.seq.assign(ctx, batch); err != nil {
 			f.lg.Error("flusher: seq alloc failed", "batch_len", len(buf), "err", err.Error())
-			for _, m := range buf {
-				f.emit(m.Msg, 500, "seq alloc failed")
+			for _, m := range batch {
+				f.emit(m, 500, "seq alloc failed")
 			}
 			return
 		}
+		// Keep the lineage copy in sync: the ack/fan-out functions receive the
+		// batch row, but buf is what the duplicate salvage path indexes.
 		for i := range buf {
 			buf[i].Msg = batch[i]
 		}
 	}
+	// Media references ride WITH the row into the commit transaction: the
+	// store maintains sys_media_refs + media_media.ref_count atomically with
+	// the INSERT (P0-1). Parsed once here — the same list feeds the fan-out
+	// enrichment below, so a batch never parses the same payload twice.
+	for i := range batch {
+		ids := uniqueMediaIDs(mediaIDsIn(batch[i].Content))
+		batch[i].MediaIDs = ids
+		buf[i].Msg.MediaIDs = ids
+	}
 	if err := f.w.AppendMessages(ctx, batch); err != nil {
+		// A single duplicate key must not fail the whole group commit: the
+		// durable dedup layer can only answer retries if the duplicate's
+		// original ack is replayed instead of a blanket 500 (P0-2).
+		if errors.Is(err, store.ErrDuplicate) {
+			f.flushDuplicate(ctx, batch)
+			return
+		}
 		f.lg.Error("flusher: batch failed", "batch_len", len(buf), "err", err.Error())
-		for _, m := range buf {
-			f.emit(m.Msg, 500, "flush failed")
+		for _, m := range batch {
+			f.emit(m, 500, "flush failed")
 		}
 		return
 	}
-	// Resolve the batch's media rows ONCE (one store round trip per media
-	// id, but the ids are collected across the whole batch first, so a
-	// message with N media entries does not re-read the same row N times
-	// and the batch never degrades into an N+1 storm against the store).
+	f.commitBatch(ctx, batch)
+}
+
+// commitBatch is the post-commit half of the happy path: remember the dedup
+// outcome, ack the sender, then fan the row out to every other member.
+// mediaIdx is resolved ONCE for the whole batch (one store round trip per
+// distinct media id, never one per message).
+func (f *flusher) commitBatch(ctx context.Context, batch []store.PendingMsg) {
 	mediaIdx := f.resolveMediaBatch(ctx, batch)
-	for _, m := range buf {
-		f.dedup.Remember(m.Msg.Cid, m.Msg.SenderID, m.Msg.ClientMsgID, dedupResult{
-			MsgID: m.Msg.MsgID, Seq: m.Msg.Seq, SentAt: m.Msg.SentAt, Status: 0,
+	for _, m := range batch {
+		f.dedup.Remember(m.Cid, m.SenderID, m.ClientMsgID, dedupResult{
+			MsgID: m.MsgID, Seq: m.Seq, SentAt: m.SentAt, Status: 0,
 		})
-		f.emit(m.Msg, 0, "")
-		f.fanoutNew(ctx, m.Msg, mediaIdx)
+		f.emit(m, 0, "")
+		f.fanoutNew(ctx, m, mediaIdx)
+	}
+}
+
+// flushDuplicate salvages a batch whose multi-row INSERT hit
+// store.ErrDuplicate. The batch transaction rolled back as a whole, so the
+// rows are replayed one by one:
+//
+//   - success        → the normal commit path for that row (ack + fan-out);
+//   - ErrDuplicate   → the DURABLE dedup layer: the original row is looked
+//     up by (cid, sender, client_msg_id) and its msg_id/seq are replayed, so
+//     the client finally gets the ack it has been retrying for. Before this,
+//     the memory LRU never learned the outcome (the flush failed), so every
+//     retry collided again — an infinite 500 loop for that message, and a
+//     collateral 500 for every unrelated message in the same window;
+//   - any other error → a 500 for THAT row only, never for its neighbours.
+//
+// The rows keep the seq numbers reserved for the batch: a skipped duplicate
+// leaves a hole in the sequence, which is legal (seq is monotonic, not dense)
+// and is what the client's gap/SYNC path already tolerates.
+func (f *flusher) flushDuplicate(ctx context.Context, batch []store.PendingMsg) {
+	f.lg.Warn("flusher: duplicate in batch; retrying row by row", "batch_len", len(batch))
+	var committed []store.PendingMsg
+	for i := range batch {
+		m := batch[i]
+		err := f.w.AppendMessages(ctx, batch[i:i+1])
+		switch {
+		case err == nil:
+			committed = append(committed, m)
+		case errors.Is(err, store.ErrDuplicate):
+			r, ok := f.resolveConflict(ctx, m)
+			if !ok {
+				f.lg.Warn("flusher: duplicate row has no locatable original",
+					"cid", m.Cid, "sender", m.SenderID, "client_msg_id", m.ClientMsgID)
+				f.emit(m, 409, "duplicate client_msg_id")
+				continue
+			}
+			// Remember the replayed outcome too: the next retry (or a second
+			// entry for the same key in a later batch) is then answered from
+			// memory without touching the store.
+			f.dedup.Remember(m.Cid, m.SenderID, m.ClientMsgID, r)
+			f.emitReplay(m, r)
+		default:
+			f.lg.Error("flusher: row failed", "cid", m.Cid, "sender", m.SenderID, "err", err.Error())
+			f.emit(m, 500, "flush failed")
+		}
+	}
+	if len(committed) == 0 {
+		return
+	}
+	mediaIdx := f.resolveMediaBatch(ctx, committed)
+	for _, m := range committed {
+		f.dedup.Remember(m.Cid, m.SenderID, m.ClientMsgID, dedupResult{
+			MsgID: m.MsgID, Seq: m.Seq, SentAt: m.SentAt, Status: 0,
+		})
+		f.emit(m, 0, "")
+		f.fanoutNew(ctx, m, mediaIdx)
 	}
 }
 
@@ -254,7 +350,9 @@ func (f *flusher) resolveMediaBatch(ctx context.Context, batch []store.PendingMs
 	ids := make([]string, 0, len(batch))
 	seen := make(map[string]bool, len(batch))
 	for _, m := range batch {
-		for _, id := range mediaIDsIn(m.Content) {
+		// The batch already carries the parsed list (attached before the
+		// commit), so this never re-parses the payload.
+		for _, id := range m.MediaIDs {
 			if id == "" || seen[id] {
 				continue
 			}
@@ -291,6 +389,26 @@ func mediaIDsIn(content []byte) []string {
 		if id != "" {
 			out = append(out, id)
 		}
+	}
+	return out
+}
+
+// uniqueMediaIDs drops empty ids and duplicates while keeping first-seen
+// order. One message referencing the same media twice is still ONE
+// (media, conversation) reference — the store's ref bookkeeping is per
+// message, so duplicates must never inflate ref_count.
+func uniqueMediaIDs(ids []string) []string {
+	if len(ids) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
 	}
 	return out
 }
@@ -729,4 +847,21 @@ func (f *flusher) emit(m store.PendingMsg, status uint32, reason string) {
 	// ACK goes through the full-capacity path: bulk fan-out is capped below the
 	// high-water mark so the round trip the client is waiting on always fits.
 	f.putAck(e)
+}
+
+// resolveConflict asks the injected durable-dedup resolver for the original
+// ack of a collided row. A nil resolver (test assemblies, or a pipe without a
+// msg domain) degrades to "unknown" → the row is answered 409.
+func (f *flusher) resolveConflict(ctx context.Context, m store.PendingMsg) (dedupResult, bool) {
+	if f.conflict == nil {
+		return dedupResult{}, false
+	}
+	return f.conflict(ctx, m)
+}
+
+// emitReplay acks a durable-dedup hit with the ORIGINAL msg_id/seq: the
+// client sees exactly the ack it missed (e.g. its connection dropped before
+// the first ack arrived), never a second copy of the message.
+func (f *flusher) emitReplay(m store.PendingMsg, r dedupResult) {
+	f.putAck(buildAckEnv(m.SenderID, m.Cid, m.ClientMsgID, r.MsgID, r.Seq, r.Status))
 }

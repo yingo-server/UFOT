@@ -17,12 +17,19 @@ import (
 // (window_start = 0 → one bucket per subject, reset on success).
 const actionLoginFail = "login_fail"
 
-// penaltyLogin / penaltyOTPSend / penaltyOTPVerify are penalty names in
-// sys_rate_limit_penalty.
+// actionOTPVerifyFail counts wrong OTP/magic-link tokens per caller IP. The
+// counter is cumulative (window_start = 0) and reset after a success.
+const actionOTPVerifyFail = "otp_verify_fail"
+
+// penaltyLogin / penaltyOTPSend / penaltyOTPVerify / penaltyOTPVerifyIP are
+// penalty names in sys_rate_limit_penalty. penaltyOTPVerifyIP is the
+// caller-scoped verify lock; penaltyOTPVerify (subject-scoped) is legacy and
+// is no longer written (it allowed locking a victim's account by name).
 const (
-	penaltyLogin     = "login"
-	penaltyOTPSend   = "otp_send"
-	penaltyOTPVerify = "otp_verify"
+	penaltyLogin       = "login"
+	penaltyOTPSend     = "otp_send"
+	penaltyOTPVerify   = "otp_verify"
+	penaltyOTPVerifyIP = "otp_verify_ip"
 )
 
 // classifyAccount guesses the identity type of a password-login account:

@@ -95,17 +95,9 @@ func (s *Service) handlePasswordLogin(w http.ResponseWriter, r *http.Request) *a
 	}
 	s.clearFailures(ctx, subjects...)
 
-	deviceID := req.DeviceID
-	if !validDeviceID(deviceID) {
-		id, err := issueDeviceID()
-		if err != nil {
-			s.lg.Error("device id generation failed", "err", err.Error())
-			return errInternal()
-		}
-		deviceID = id
-	}
-	if err := s.st.upsertDevice(ctx, deviceID, uid, "password", s.cfg.Now().Unix()); err != nil {
-		s.lg.Warn("device upsert failed", "err", err.Error())
+	deviceID, e := s.bindDevice(ctx, req.DeviceID, uid, "password")
+	if e != nil {
+		return e
 	}
 	s.lg.Info("login ok", "method", "password", "uid", uid)
 	display := ""
@@ -144,7 +136,7 @@ func (s *Service) handleGuest(w http.ResponseWriter, r *http.Request) *apiError 
 	if e := s.checkBan(ctx, uid); e != nil {
 		return e
 	}
-	if err := s.st.upsertDevice(ctx, deviceID, uid, "guest", s.cfg.Now().Unix()); err != nil {
+	if err := s.st.upsertDeviceForce(ctx, deviceID, uid, "guest", s.cfg.Now().Unix()); err != nil {
 		s.lg.Warn("device upsert failed", "err", err.Error())
 	}
 	s.lg.Info("login ok", "method", "guest", "uid", uid, "new", isNew)

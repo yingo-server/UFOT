@@ -81,7 +81,8 @@ func registerV3SplitMetrics(reg *metrics.Registry, a *assembly) {
 	reg.Register(func() []metrics.Metric {
 		s := a.pipe.V3SplitStats()
 		return []metrics.Metric{
-			{Name: "ufot_v3_split_offered", Help: "v3 bypass frames actually offered to the hub.", Type: "counter", Value: float64(s.Offered)},
+			{Name: "ufot_v3_split_offered", Help: "frames actually written to the hub (no dedup).", Type: "counter", Value: float64(s.Offered)},
+			{Name: "ufot_v3_split_deduped", Help: "in-bucket frames dropped by hub delivery_key dedup.", Type: "counter", Value: float64(s.Deduped)},
 			{Name: "ufot_v3_split_bypassed", Help: "frames not in the gray bucket / master switch off.", Type: "counter", Value: float64(s.Bypassed)},
 			{Name: "ufot_v3_split_failed", Help: "v3 Offer errors — alert when this rises.", Type: "counter", Value: float64(s.Failed)},
 			{Name: "ufot_v3_split_broadcast", Help: "per-uid frames expanded from broadcasts.", Type: "counter", Value: float64(s.Broadcast)},

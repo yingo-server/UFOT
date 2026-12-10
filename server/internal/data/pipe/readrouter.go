@@ -58,26 +58,27 @@ func (rr *readRouter) handle(ctx context.Context, req wire.ReadHistory, senderUI
 	res.HasMore = len(rows) == limit
 
 	// cold_merge determination: the hot page came back short of the requested
-	// page size AND a cursor exists (we're deep in history). The cold store
-	// is only consulted when it is wired; without ColdReader we return what
-	// we have plus the merge flag so the caller knows the window may extend
-	// into the archive (and the reply is NOT falsely "complete").
+	// page size AND a cursor exists (we're deep in history). Only a cold page
+	// that actually fills the remaining window proves there is more history;
+	// a short page with no archive (or an empty archive) is the true end.
+	// The previous `res.HasMore = res.HasMore || len(rows) < limit` made
+	// hasMore unconditionally true on every short page, so clients paged
+	// forever through empty replies (round-7 P1).
 	if len(rows) < limit && req.SinceSeq > 0 {
+		remaining := limit - len(rows)
+		coldRows := 0
 		if rr.cold != nil {
-			coldRows, cerr := rr.cold.ReadCold(ctx, int64(req.ConvID), int64(req.SinceSeq), limit-len(rows))
-			if cerr == nil && len(coldRows) > 0 {
-				for _, m := range coldRows {
+			cold, cerr := rr.cold.ReadCold(ctx, int64(req.ConvID), int64(req.SinceSeq), remaining)
+			if cerr == nil && len(cold) > 0 {
+				for _, m := range cold {
 					res.Messages = append(res.Messages, hotToMsgNew(m))
 				}
 				res.FromCold = true
+				coldRows = len(cold)
 			}
-			// cold errors are NOT fatal: hot rows are already a valid answer;
-			// the merge flag below tells the caller the archive was consulted.
+			// cold errors are NOT fatal: hot rows are already a valid answer.
 		}
-		// Mark merge-needed. When cold is not wired (nil), this batch simply
-		// returns hot rows + the marker; the assembly layer's injected
-		// ColdReader is where real merge happens (see ColdReader doc).
-		res.HasMore = res.HasMore || len(rows) < limit
+		res.HasMore = coldRows == remaining
 	}
 	return res, nil
 }

@@ -920,12 +920,44 @@ func validateThumbPayload(thumb string) error {
 }
 
 // wantsJSON reports whether the GET caller asked for the metadata view rather
-// than the raw bytes (?meta=1 or Accept: application/json).
+// than raw bytes (?meta=1 or the first Accept media range being JSON).
 func wantsJSON(r *http.Request) bool {
 	if r.URL.Query().Get("meta") == "1" {
 		return true
 	}
-	return strings.Contains(r.Header.Get("Accept"), "application/json")
+	// Strict content negotiation: browsers routinely send
+	// "application/json, text/plain, */*" on fetch() calls that still expect
+	// image bytes. Only an explicit JSON-first Accept asks for the metadata
+	// view; "text/html, application/json;q=0.9" and wildcard-only must not.
+	for _, part := range strings.Split(r.Header.Get("Accept"), ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		mediaType := part
+		rejected := false
+		if i := strings.IndexByte(part, ';'); i >= 0 {
+			for _, param := range strings.Split(strings.ToLower(part[i+1:]), ";") {
+				param = strings.TrimSpace(param)
+				if param == "q=0" || param == "q=0.0" {
+					rejected = true
+				}
+			}
+			mediaType = strings.TrimSpace(part[:i])
+		}
+		if rejected {
+			continue // explicitly rejected media range
+		}
+		switch strings.ToLower(mediaType) {
+		case "application/json", "application/*":
+			return true
+		case "*/*":
+			return false // wildcard alone is not an explicit JSON request
+		default:
+			return false // a concrete non-JSON type outranks JSON
+		}
+	}
+	return false
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

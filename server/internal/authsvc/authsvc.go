@@ -71,6 +71,10 @@ const (
 	DefaultFreezeDistinct = 3
 	DefaultVerifyLock     = 15 * time.Minute
 	DefaultLockThreshold  = 5
+	// Registration is self-service account creation: bound it per source IP so
+	// a script cannot mint unlimited users (round-7 P1).
+	DefaultRegisterIPHourlyCap = 5
+	DefaultRegisterIPDailyCap  = 20
 	// 5.22 交叉注释：CALL 信令的 SDP/ICE payload 上限是 16KB
 	// （internal/user/net/limit/limiter.go: KindCallOffer/Answer/... PayloadCap），
 	// 但那些帧走 WS，不经过本 HTTP body 闸门。若未来把 CALL 暴露为 HTTP 端点，
@@ -119,6 +123,12 @@ type Config struct {
 	VerifyLock        time.Duration // wrong-code lock, default 15m
 	LockThreshold     int           // login failures per escalation step, default 5
 	LockDurations     []time.Duration
+	// RegisterIPHourlyCap / RegisterIPDailyCap bound self-service account
+	// creation per source IP (defaults 5/hour, 20/day). They are charged only
+	// after the duplicate probe, so the frontend's "register → fallback login"
+	// probe is never throttled.
+	RegisterIPHourlyCap int
+	RegisterIPDailyCap  int
 
 	// DevOTP enables the fixed OTP 123456. Refused unless APP_ENV=dev.
 	DevOTP bool
@@ -321,6 +331,12 @@ func withDefaults(c Config) Config {
 	}
 	if c.IPHourlyCap <= 0 {
 		c.IPHourlyCap = DefaultIPHourlyCap
+	}
+	if c.RegisterIPHourlyCap <= 0 {
+		c.RegisterIPHourlyCap = DefaultRegisterIPHourlyCap
+	}
+	if c.RegisterIPDailyCap <= 0 {
+		c.RegisterIPDailyCap = DefaultRegisterIPDailyCap
 	}
 	if c.FreezeDistinctIPs <= 0 {
 		c.FreezeDistinctIPs = DefaultFreezeDistinct
@@ -626,14 +642,22 @@ func newSecret(n int) (string, error) {
 }
 
 // randomCode returns a 6 digit OTP (uniform, crypto/rand).
+// Rejection sampling avoids the modulo bias of 2^32 % 1_000_000 (= 967296):
+// raw values in the truncated tail are redrawn so every code is equiprobable.
 // RNG 失败返回 error：回退到固定 OTP 会让所有验证码可预测。
 func randomCode() (string, error) {
+	const limit = uint32(0xFFFFFFFF) - uint32(0xFFFFFFFF)%1000000 // 4294000000 inclusive
 	var b [4]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", fmt.Errorf("authsvc: crypto/rand failed: %w", err)
+	for {
+		if _, err := rand.Read(b[:]); err != nil {
+			return "", fmt.Errorf("authsvc: crypto/rand failed: %w", err)
+		}
+		n := uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])
+		if n > limit {
+			continue
+		}
+		return fmt.Sprintf("%06d", n%1_000_000), nil
 	}
-	n := (uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])) % 1000000
-	return fmt.Sprintf("%06d", n), nil
 }
 
 // validDeviceID accepts the client-generated device id (UUID / hex-ish).

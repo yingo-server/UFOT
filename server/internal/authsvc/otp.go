@@ -64,7 +64,14 @@ func (s *Service) handlePhoneCode(w http.ResponseWriter, r *http.Request) *apiEr
 	index := s.idIndex(IDTypePhone, phone)
 	ipHash := s.idIndex(IDTypeIP, s.clientIP(r))
 
-	if e := s.checkOTPSendAllowed(ctx, IDTypePhone, index, ipHash, req.CaptchaToken+req.Captcha, now); e != nil {
+	// P2-2: prefer the canonical token; only fall back to the legacy field.
+	// Concatenating both ("token"+"legacy") always fails verification when a
+	// client supplies both fields (e.g. an upgraded mobile client).
+	captchaToken := req.CaptchaToken
+	if captchaToken == "" {
+		captchaToken = req.Captcha
+	}
+	if e := s.checkOTPSendAllowed(ctx, IDTypePhone, index, ipHash, captchaToken, now); e != nil {
 		return e
 	}
 
@@ -219,6 +226,11 @@ func (s *Service) handlePhoneVerify(w http.ResponseWriter, r *http.Request) *api
 	}
 	ctx := r.Context()
 	index := s.idIndex(IDTypePhone, phone)
+	callerHash := s.idIndex(IDTypeIP, s.clientIP(r))
+	// Verify lock is scoped to the CALLER, never to the account: a lock on the
+	// subject let anyone who knew a phone number freeze that account's login
+	// (round-7 P1). otpFreezeRemaining(index, penaltyOTPVerify) is kept for
+	// rows written by older builds; new failures only set penaltyOTPVerifyIP.
 	if left, err := s.otpFreezeRemaining(ctx, index, penaltyOTPVerify); err != nil {
 		return errInternal()
 	} else if left > 0 {
@@ -235,27 +247,25 @@ func (s *Service) handlePhoneVerify(w http.ResponseWriter, r *http.Request) *api
 		row, err = s.st.otp(ctx, challengeID)
 	} else {
 		row, err = s.st.latestOTP(ctx, IDTypePhone, index)
+		// The "latest challenge" fallback is only valid for the source IP that
+		// requested it. Without this guard any caller could present wrong
+		// codes against a victim's newest challenge and burn it.
+		if err == nil && row.IPHash != callerHash {
+			row = nil
+		}
 	}
-	if err != nil {
+	if err != nil || row == nil {
 		// Unknown challenge: same answer as a wrong code (no existence oracle).
 		return errUnauthorized("OTP_INVALID")
 	}
 	if row.IDType != IDTypePhone || row.Subject != index {
 		return errUnauthorized("OTP_INVALID")
 	}
-	if e := s.verifyOTP(ctx, row, req.Code, penaltyOTPVerify); e != nil {
+	if e := s.verifyOTP(ctx, row, req.Code, callerHash); e != nil {
 		return e
 	}
 
 	deviceID := req.DeviceID
-	if !validDeviceID(deviceID) {
-		id, err := issueDeviceID()
-		if err != nil {
-			s.lg.Error("device id generation failed", "err", err.Error())
-			return errInternal()
-		}
-		deviceID = id
-	}
 	uid, isNew, name, e := s.resolveUser(ctx, IDTypePhone, phone, true, "")
 	if e != nil {
 		return e
@@ -263,18 +273,27 @@ func (s *Service) handlePhoneVerify(w http.ResponseWriter, r *http.Request) *api
 	if e := s.checkBan(ctx, uid); e != nil {
 		return e
 	}
-	if err := s.st.upsertDevice(ctx, deviceID, uid, "phone", s.cfg.Now().Unix()); err != nil {
-		s.lg.Warn("device upsert failed", "err", err.Error())
+	deviceID, e = s.bindDevice(ctx, deviceID, uid, "phone")
+	if e != nil {
+		return e
 	}
 	s.lg.Info("login ok", "method", "phone", "uid", uid, "new", isNew)
 	return s.issueSession(w, ctx, uid, deviceID, "", false, isNew, name)
 }
 
-// verifyOTP performs the constant-time compare plus single-use consume. On the
-// 5th wrong attempt the challenge is revoked and the subject is locked for
-// VerifyLock (docs §2.5).
-func (s *Service) verifyOTP(ctx context.Context, row *otpRow, code, penalty string) *apiError {
+// verifyOTP performs the constant-time compare plus single-use consume. Wrong
+// codes are counted per CALLER IP (not per subject): the 5th wrong attempt
+// locks the caller for VerifyLock, while the challenge itself is still revoked
+// after MaxAttempts total misses so a known challenge id cannot be brute
+// forced. A caller-scoped lock cannot freeze the account for its real owner.
+func (s *Service) verifyOTP(ctx context.Context, row *otpRow, code, callerHash string) *apiError {
 	now := s.cfg.Now()
+	callerSubject := ipSubject(callerHash)
+	if left, err := s.otpFreezeRemaining(ctx, callerSubject, penaltyOTPVerifyIP); err != nil {
+		return errInternal()
+	} else if left > 0 {
+		return errRateLimited("OTP_VERIFY_LOCKED", left)
+	}
 	if row.Revoked || row.Attempts >= row.MaxAttempts {
 		return errUnauthorized("OTP_LOCKED")
 	}
@@ -285,15 +304,26 @@ func (s *Service) verifyOTP(ctx context.Context, row *otpRow, code, penalty stri
 		if err := s.st.incrOTPAttempts(ctx, row.ChallengeID); err != nil {
 			s.lg.Warn("otp attempt counter failed", "err", err.Error())
 		}
-		if row.Attempts+1 >= row.MaxAttempts {
-			if err := s.st.revokeOTP(ctx, row.ChallengeID); err != nil {
-				s.lg.Warn("otp revoke failed", "err", err.Error())
-			}
+		// Per-caller failure counter (window_start = 0: one cumulative bucket,
+		// reset on a successful verification from the same caller).
+		var count int64
+		if win, cerr := s.sys.RateLimitIncr(ctx, callerSubject, actionOTPVerifyFail, 0); cerr != nil {
+			s.lg.Warn("otp caller counter failed", "err", cerr.Error())
+		} else if win != nil {
+			count = win.Count
+		}
+		if count >= int64(row.MaxAttempts) {
 			until := now.Add(s.cfg.VerifyLock).Unix()
-			if err := s.sys.SetPenalty(ctx, penaltyFor(row.Subject, penalty, until)); err != nil {
-				s.lg.Warn("otp verify penalty failed", "err", err.Error())
+			if err := s.sys.SetPenalty(ctx, penaltyFor(callerSubject, penaltyOTPVerifyIP, until)); err != nil {
+				s.lg.Warn("otp caller penalty failed", "err", err.Error())
 			}
-			s.lg.Warn("otp challenge locked after max attempts", "sub", subjectShort(row.Subject))
+			// Fresh budget after the lock expires; the penalty row is what
+			// enforces the lock, the counter only counts toward it.
+			if err := s.st.resetCounter(ctx, callerSubject, actionOTPVerifyFail); err != nil {
+				s.lg.Warn("otp caller counter reset failed", "err", err.Error())
+			}
+			s.lg.Warn("otp verify locked for caller after max attempts",
+				"sub", subjectShort(row.Subject))
 			return errRateLimited("OTP_LOCKED", s.cfg.VerifyLock)
 		}
 		return errUnauthorized("OTP_INVALID")
@@ -304,6 +334,10 @@ func (s *Service) verifyOTP(ctx context.Context, row *otpRow, code, penalty stri
 	}
 	if !ok {
 		return errUnauthorized("OTP_USED")
+	}
+	// A successful verification clears the caller's failure budget.
+	if err := s.st.resetCounter(ctx, callerSubject, actionOTPVerifyFail); err != nil {
+		s.lg.Warn("otp caller counter reset failed", "err", err.Error())
 	}
 	return nil
 }
@@ -355,12 +389,20 @@ func (s *Service) handleEmailLink(w http.ResponseWriter, r *http.Request) *apiEr
 		return errInternal()
 	}
 	link := s.magicLink(challengeID, token)
+	// P2-1: mirror the SMS path — a delivery failure must revoke the stored
+	// challenge and answer 5xx. Returning 200 with an undeliverable challenge
+	// burns the resend/quota window and occupies the subject's latestOTP slot.
 	if s.mailer != nil {
 		mctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		if err := s.mailer.SendMagicLink(mctx, email, link); err != nil {
-			s.lg.Error("magic link send failed", "sub", subjectShort(index), "err", err.Error())
-		}
+		sendErr := s.mailer.SendMagicLink(mctx, email, link)
 		cancel()
+		if sendErr != nil {
+			s.lg.Error("magic link send failed", "sub", subjectShort(index), "err", sendErr.Error())
+			if rerr := s.st.revokeOTP(ctx, challengeID); rerr != nil {
+				s.lg.Error("magic link revoke after send failure failed", "challenge", shortToken(challengeID), "err", rerr.Error())
+			}
+			return errInternal()
+		}
 	}
 	s.lg.Info("magic link issued", "sub", subjectShort(index), "challenge", shortToken(challengeID))
 	resp := challengeResponse{
@@ -407,6 +449,7 @@ func (s *Service) handleEmailPoll(w http.ResponseWriter, r *http.Request) *apiEr
 	}
 	ctx := r.Context()
 	index := s.idIndex(IDTypeEmail, email)
+	callerHash := s.idIndex(IDTypeIP, s.clientIP(r))
 	challengeID := req.ChallengeID
 	token := req.Token
 	var row *otpRow
@@ -415,8 +458,14 @@ func (s *Service) handleEmailPoll(w http.ResponseWriter, r *http.Request) *apiEr
 		row, err = s.st.otp(ctx, challengeID)
 	} else {
 		row, err = s.st.latestOTP(ctx, IDTypeEmail, index)
+		// Same guard as phone verify: the id-less fallback only works for the
+		// IP that requested the challenge, so a third party who knows the
+		// address cannot burn the victim's magic link with wrong tokens.
+		if err == nil && row.IPHash != callerHash {
+			row = nil
+		}
 	}
-	if err != nil || row.Subject != index {
+	if err != nil || row == nil || row.Subject != index {
 		return s.writePending(w)
 	}
 	if row.ConsumedAt != 0 {
@@ -425,20 +474,12 @@ func (s *Service) handleEmailPoll(w http.ResponseWriter, r *http.Request) *apiEr
 	if token == "" {
 		return s.writePending(w)
 	}
-	if e := s.verifyOTP(ctx, row, token, penaltyOTPVerify); e != nil {
+	if e := s.verifyOTP(ctx, row, token, callerHash); e != nil {
 		// Never reveal challenge state to an unauthenticated poller: expired /
 		// revoked / wrong token all look like "still pending".
 		return s.writePending(w)
 	}
 	deviceID := req.DeviceID
-	if !validDeviceID(deviceID) {
-		id, err := issueDeviceID()
-		if err != nil {
-			s.lg.Error("device id generation failed", "err", err.Error())
-			return errInternal()
-		}
-		deviceID = id
-	}
 	uid, isNew, name, e := s.resolveUser(ctx, IDTypeEmail, email, true, "")
 	if e != nil {
 		return e
@@ -446,8 +487,9 @@ func (s *Service) handleEmailPoll(w http.ResponseWriter, r *http.Request) *apiEr
 	if e := s.checkBan(ctx, uid); e != nil {
 		return e
 	}
-	if err := s.st.upsertDevice(ctx, deviceID, uid, "email", s.cfg.Now().Unix()); err != nil {
-		s.lg.Warn("device upsert failed", "err", err.Error())
+	deviceID, e = s.bindDevice(ctx, deviceID, uid, "email")
+	if e != nil {
+		return e
 	}
 	s.lg.Info("login ok", "method", "email", "uid", uid, "new", isNew)
 	return s.issueSession(w, ctx, uid, deviceID, "", false, isNew, name)

@@ -3,13 +3,38 @@
  * 只保留会话与设置两个真实可用的页面。
  */
 
+import { useEffect } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { Icon } from '@/ui/primitives/Icon';
 import { useConnStore } from '@/core/store/bridge';
 import { useUiStore } from '@/core/store/ui';
 import { t } from '@/core/i18n/messages';
 
+/**
+ * 软键盘遮挡修正：iOS 上 visualViewport 缩小但 100dvh 不变，
+ * 输入框会被键盘盖住。把差值写进 --kb，由 .uf-shell 扣减高度。
+ */
+function useKeyboardInset(): void {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const apply = () => {
+      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      document.documentElement.style.setProperty('--kb', `${Math.round(inset)}px`);
+    };
+    apply();
+    vv.addEventListener('resize', apply);
+    vv.addEventListener('scroll', apply);
+    return () => {
+      vv.removeEventListener('resize', apply);
+      vv.removeEventListener('scroll', apply);
+      document.documentElement.style.removeProperty('--kb');
+    };
+  }, []);
+}
+
 export function AppShell() {
+  useKeyboardInset();
   const state = useConnStore((s) => s.state);
   const latency = useConnStore((s) => s.latencyMs);
   const pushToast = useUiStore((s) => s.pushToast);

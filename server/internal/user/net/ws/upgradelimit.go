@@ -212,6 +212,11 @@ func (u *UpgradeLimiter) RecordFailure(ip, rawToken string) {
 	now := u.now()
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	// Prune here too: Allow is not guaranteed to be called between failures
+	// (e.g. direct auth attempts), and a banned entry's last was refreshed on
+	// every failure, so without pruning here banned/stale entries would linger
+	// in the maps long after the ban window elapsed (round-7 P3-2).
+	u.pruneLocked(now)
 
 	ipSt := u.state(u.ips, ip, now)
 	tokSt := u.state(u.tokens, tokenKey(rawToken), now)
@@ -230,29 +235,33 @@ func (u *UpgradeLimiter) RecordFailure(ip, rawToken string) {
 }
 
 // pruneLocked evicts idle entries so the maps cannot grow without bound.
+// A banned entry is eligible once its ban has expired AND it has no active
+// failure window or recent token activity — otherwise a continually-refreshed
+// last (RecordFailure) could keep a stale entry alive indefinitely.
 // Caller must hold u.mu.
 func (u *UpgradeLimiter) pruneLocked(now time.Time) {
 	idle := now.Add(-u.failWindow)
-	if len(u.ips) >= 4096 {
-		for ip, st := range u.ips {
-			if now.Before(st.bannedUntil) {
-				continue
+	prune := func(m map[string]*bucketState) {
+		if len(m) < 4096 {
+			return
+		}
+		for key, st := range m {
+			// Expired ban: use the ban expiry as the activity horizon instead
+			// of st.last (which RecordFailure refreshes on every failure).
+			horizon := st.last
+			if !st.bannedUntil.IsZero() && st.bannedUntil.Before(horizon) {
+				horizon = st.bannedUntil
 			}
-			if st.last.Before(idle) && len(st.failures) == 0 {
-				delete(u.ips, ip)
+			if now.Before(st.bannedUntil) {
+				continue // still banned
+			}
+			if horizon.Before(idle) && len(st.failures) == 0 {
+				delete(m, key)
 			}
 		}
 	}
-	if len(u.tokens) >= 4096 {
-		for key, st := range u.tokens {
-			if now.Before(st.bannedUntil) {
-				continue
-			}
-			if st.last.Before(idle) && len(st.failures) == 0 {
-				delete(u.tokens, key)
-			}
-		}
-	}
+	prune(u.ips)
+	prune(u.tokens)
 }
 
 // clientIP resolves the caller address for rate limiting. X-Forwarded-For is

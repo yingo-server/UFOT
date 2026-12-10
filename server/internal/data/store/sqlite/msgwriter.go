@@ -179,6 +179,14 @@ func (w *msgWriter) AppendMessages(ctx context.Context, batch []store.PendingMsg
 			return err
 		}
 	}
+	// Media reference chain (docs §3.3 + hot/sys/0004): maintained in the
+	// SAME transaction as the rows, after every chunk is in. A duplicate
+	// client_msg_id aborts the transaction before this point, so a retried
+	// message can never double-count its media; an unknown media id (or an
+	// already-present (media,cid) ref) contributes 0.
+	if err := applyMediaRefs(ctx, tx, batch); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("sqlite: append commit: %w", err)
 	}
@@ -198,6 +206,74 @@ func (w *msgWriter) insertChunk(ctx context.Context, tx *sql.Tx, chunk []store.P
 				cid, sender, cmid, store.ErrDuplicate)
 		}
 		return fmt.Errorf("sqlite: insert msgs (%d rows): %w", len(chunk), err)
+	}
+	return nil
+}
+
+// insertMediaRefSQL records one (media_id, cid) reference. The EXISTS guard
+// keeps the ref chain honest: a message may name a media id that does not
+// exist (bogus client value, another user's id, a deleted row) and such a
+// dangling id must NOT create an ACL grant in sys_media_refs. INSERT OR
+// IGNORE makes a retried/duplicated reference (same media, same conv) a
+// 0-row no-op, which is exactly what the ref_count increment keys off.
+const insertMediaRefSQL = `INSERT OR IGNORE INTO sys_media_refs (media_id, cid, created_at)
+SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM media_media WHERE media_id = ?)`
+
+// incMediaRefSQL adds one to the media's ref_count; the WHERE media_id = ?
+// matches nothing for a dangling id (no error).
+const incMediaRefSQL = `UPDATE media_media SET ref_count = ref_count + 1 WHERE media_id = ?`
+
+// applyMediaRefs maintains the media→conversation reference chain inside the
+// message-commit transaction.
+//
+// Invariant (the one the Trimmer's `ref_count = 0` DELETE depends on):
+//
+//	media_media.ref_count == COUNT(sys_media_refs rows for that media)
+//
+// i.e. "how many conversations still reference this media". Kept as an
+// incremental counter (never a COUNT at read time) because the trimmer runs
+// over every old media row. The count only moves when a ref row is actually
+// created, so an idempotent retry (UNIQUE dedup key aborts before this code
+// runs) or a repeated media id inside one message cannot inflate it.
+func applyMediaRefs(ctx context.Context, tx *sql.Tx, batch []store.PendingMsg) error {
+	// Fast path: the overwhelming majority of messages carry no media.
+	hasMedia := false
+	for i := range batch {
+		if len(batch[i].MediaIDs) > 0 {
+			hasMedia = true
+			break
+		}
+	}
+	if !hasMedia {
+		return nil
+	}
+	insRef, err := tx.PrepareContext(ctx, insertMediaRefSQL)
+	if err != nil {
+		return fmt.Errorf("sqlite: prepare media ref: %w", err)
+	}
+	defer insRef.Close()
+	incRef, err := tx.PrepareContext(ctx, incMediaRefSQL)
+	if err != nil {
+		return fmt.Errorf("sqlite: prepare media inc: %w", err)
+	}
+	defer incRef.Close()
+	for i := range batch {
+		m := &batch[i]
+		for _, id := range m.MediaIDs {
+			if id == "" {
+				continue
+			}
+			res, err := insRef.ExecContext(ctx, id, m.Cid, m.SentAt, id)
+			if err != nil {
+				return fmt.Errorf("sqlite: media ref %q cid=%d: %w", id, m.Cid, err)
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				continue // dangling id or this (media,cid) pair already refs it
+			}
+			if _, err := incRef.ExecContext(ctx, id); err != nil {
+				return fmt.Errorf("sqlite: media refcount %q: %w", id, err)
+			}
+		}
 	}
 	return nil
 }

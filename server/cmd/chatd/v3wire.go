@@ -102,19 +102,21 @@ func (w *WireV3) AttachV3Split(p *pipe.Pipe) {
 	if w == nil || p == nil {
 		return
 	}
-	p.SetV3Offer(func(ctx context.Context, f pipe.V3Frame) (bool, error) {
+	p.SetV3Offer(func(ctx context.Context, f pipe.V3Frame) (bool, bool, error) {
 		if !w.Enabled() || !w.InBucket(int64(f.UserID)) {
-			return false, nil
+			return false, false, nil
 		}
-		_, err := w.Hub.Offer(ctx, int64(f.UserID), mailbox.Envelope{
+		seq, err := w.Hub.Offer(ctx, int64(f.UserID), mailbox.Envelope{
 			Kind:  int(f.Kind),
 			MsgID: f.MsgID,
 			Seq:   f.Seq,
 			Blob:  f.Blob,
 		})
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
-		return true, nil
+		// MailboxHub.Offer 返回 seq=0 表示 delivery_key 去重命中：帧在桶内
+		// 但未写库。单独计入 Deduped，不再伪装成 Offered（round-7 P3-1）。
+		return true, seq == 0, nil
 	})
 }

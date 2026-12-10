@@ -34,7 +34,22 @@ VALUES (NULL, ?, 0, ?)`
 	linkIdentitySQL = `INSERT INTO identity_identities (id_type, id_value, uid, verified, created_at)
 VALUES (?, ?, ?, ?, ?)`
 
+	// The ownership guard is load-bearing: device_id is client-supplied, so
+	// without `WHERE identity_devices.uid = excluded.uid` any account could
+	// re-home another account's device row just by presenting its id (round-7
+	// P1). A guarded conflict updates 0 rows; upsertDevice reports that and
+	// the caller issues a fresh server-side id instead.
 	upsertDeviceSQL = `INSERT INTO identity_devices (device_id, uid, platform, last_seen)
+VALUES (?, ?, ?, ?)
+ON CONFLICT(device_id) DO UPDATE SET platform = excluded.platform,
+    last_seen = excluded.last_seen
+WHERE identity_devices.uid = excluded.uid`
+
+	// upsertDeviceForceSQL is ONLY for guest login, where device_id is the
+	// identity key itself (identity_identities id_type=guest): the uid resolved
+	// from that identity is authoritative, so the device row follows it. It
+	// must never be used for client-chosen ids of real accounts.
+	upsertDeviceForceSQL = `INSERT INTO identity_devices (device_id, uid, platform, last_seen)
 VALUES (?, ?, ?, ?)
 ON CONFLICT(device_id) DO UPDATE SET uid = excluded.uid,
     platform = excluded.platform, last_seen = excluded.last_seen`
@@ -78,12 +93,33 @@ func (s *authStore) createUser(ctx context.Context, displayName string, idType i
 	return uid, nil
 }
 
-func (s *authStore) upsertDevice(ctx context.Context, deviceID string, uid int64, platform string, now int64) error {
+// upsertDevice binds deviceID to uid. The bool reports whether the row is
+// owned by uid after the call: false means the id already belonged to another
+// account and was left untouched (the caller must issue a fresh id).
+func (s *authStore) upsertDevice(ctx context.Context, deviceID string, uid int64, platform string, now int64) (bool, error) {
+	if deviceID == "" {
+		return true, nil
+	}
+	res, err := s.db.ExecContext(ctx, upsertDeviceSQL, deviceID, uid, platform, now)
+	if err != nil {
+		return false, fmt.Errorf("authsvc: upsert device: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("authsvc: upsert device rows: %w", err)
+	}
+	return n > 0, nil
+}
+
+// upsertDeviceForce adopts deviceID for uid unconditionally. Guest login only:
+// there the device id is the identity key, so the identity-resolved uid must
+// win even if a real account previously claimed the same string.
+func (s *authStore) upsertDeviceForce(ctx context.Context, deviceID string, uid int64, platform string, now int64) error {
 	if deviceID == "" {
 		return nil
 	}
-	if _, err := s.db.ExecContext(ctx, upsertDeviceSQL, deviceID, uid, platform, now); err != nil {
-		return fmt.Errorf("authsvc: upsert device: %w", err)
+	if _, err := s.db.ExecContext(ctx, upsertDeviceForceSQL, deviceID, uid, platform, now); err != nil {
+		return fmt.Errorf("authsvc: upsert guest device: %w", err)
 	}
 	return nil
 }

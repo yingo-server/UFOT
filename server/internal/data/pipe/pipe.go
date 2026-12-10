@@ -199,6 +199,17 @@ func NewStores(peer transport.Peer, hot HotStores, cold ColdDeps, lg *log.Logger
 	p.fl.mc = p.mc
 	p.rr = &readRouter{r: hot, cold: cold.Cold}
 	p.msg = &msgDomain{conv: hot, cache: p.cache, msg: hot, dedup: p.dedup}
+	// P0-2: make the DURABLE dedup layer live. A batch collision is resolved
+	// by looking up the row that owns (cid, sender, client_msg_id) and
+	// replaying its ack; without this wiring resolveConflict was dead code and
+	// every retry of an already-committed message died in a 500 loop.
+	p.fl.setConflictResolver(func(ctx context.Context, m store.PendingMsg) (dedupResult, bool) {
+		a := p.msg.resolveConflict(ctx, m)
+		if a.Replay == nil {
+			return dedupResult{}, false
+		}
+		return *a.Replay, true
+	})
 	p.conv = &convDomain{conv: hot, id: hot, cache: p.cache, members: p.mc}
 	p.emit = DefaultEmit
 	p.fanout = newFanoutPlane(p.mc, p.sendFanout, lg)

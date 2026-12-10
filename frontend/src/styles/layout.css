@@ -3,7 +3,7 @@
 .uf-shell {
   display: grid;
   grid-template-columns: var(--rail-w) minmax(0, 1fr);
-  height: 100dvh;
+  height: calc(100dvh - var(--kb, 0px));
   background: var(--bg);
 }
 

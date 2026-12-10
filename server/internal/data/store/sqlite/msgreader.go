@@ -80,6 +80,26 @@ func (r *msgReader) FirstSeqAfter(ctx context.Context, cid int64, since int64) (
 	return seq.Int64, nil
 }
 
+// FindByClientMsgID implements store.DedupLookup: the durable dedup layer's
+// exact point lookup. The UNIQUE(cid, sender_id, client_msg_id) index makes
+// this an index seek, not a scan — and unlike a sender-filtered window scan
+// it cannot return a DIFFERENT message from the same sender.
+func (r *msgReader) FindByClientMsgID(ctx context.Context, cid, sender int64, clientMsgID string) (*store.HotMsg, error) {
+	var m store.HotMsg
+	err := r.db.QueryRowContext(ctx,
+		`SELECT msg_id, cid, seq, sender_id, client_msg_id, content, sent_at, edited, recalled
+FROM msg_messages_hot WHERE cid = ? AND sender_id = ? AND client_msg_id = ? LIMIT 1`,
+		cid, sender, clientMsgID).
+		Scan(&m.MsgID, &m.Cid, &m.Seq, &m.SenderID, &m.ClientMsgID, &m.Content, &m.SentAt, &m.Edited, &m.Recalled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("sqlite: dedup key cid=%d sender=%d cmid=%q: %w", cid, sender, clientMsgID, store.ErrNotFound)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: find by client_msg_id cid=%d: %w", cid, err)
+	}
+	return &m, nil
+}
+
 // scanOlderSQL is the archive-scan whitelist: cutoff and limit are the only
 // parameters (both fixed position), ORDER BY sent_at ASC rides idx_msg_sent.
 const scanOlderSQL = `SELECT msg_id, cid, seq, sender_id, client_msg_id, content, sent_at, edited, recalled

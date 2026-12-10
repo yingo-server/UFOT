@@ -24,8 +24,8 @@ const shardCount = 16
 
 // Stats 快照。
 type Stats struct {
-	Subs        int    // 精确 topic 订阅数
-	WildSubs    int    // 尾通配订阅数
+	Subs        int    // 订阅者人数（同一 topic 的多个 subscriber 分别计数）
+	WildSubs    int    // 尾通配订阅者数
 	Published   uint64 // Pub 调用次数
 	Delivered   uint64 // 成功投递次数
 	DroppedSlow uint64 // 慢消费者 drop 计数
@@ -185,11 +185,18 @@ func (b *Bus) Stats() Stats {
 	}
 	for i := range b.shards {
 		b.shards[i].mu.Lock()
-		st.Subs += len(b.shards[i].subs)
+		for _, subs := range b.shards[i].subs {
+			st.Subs += len(subs) // count subscribers, not distinct topics
+		}
 		b.shards[i].mu.Unlock()
 	}
 	b.wild.mu.Lock()
-	st.WildSubs = len(b.wild.subs)
+	st.WildSubs = 0
+	for _, ws := range b.wild.subs {
+		if ws.sub != nil {
+			st.WildSubs++
+		}
+	}
 	b.wild.mu.Unlock()
 	return st
 }
