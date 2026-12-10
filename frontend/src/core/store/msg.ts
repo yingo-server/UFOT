@@ -50,8 +50,9 @@ function compareMessages(a: ChatMessage, b: ChatMessage): number {
   const aSeq = a.seq ?? 0;
   const bSeq = b.seq ?? 0;
   if (aSeq > 0 && bSeq > 0) return aSeq - bSeq;
-  if (aSeq > 0) return 1;
-  if (bSeq > 0) return -1;
+  // 无 seq 的是刚发出、尚未收到 ACK 的乐观消息：应排在已确认消息之后（列表底部）。
+  if (aSeq > 0) return -1;
+  if (bSeq > 0) return 1;
   return a.sentAt - b.sentAt;
 }
 
