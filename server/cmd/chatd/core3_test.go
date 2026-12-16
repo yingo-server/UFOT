@@ -239,8 +239,31 @@ func TestCORE3GreySwitchNoDoubleDelivery(t *testing.T) {
 		return n
 	}
 
+	// fanout 在落库后的独立阶段执行：sendAssemblyMsg 只保证消息已落库，
+	// 不保证 v3 mailbox 双写完成。切 flag 前先等投递计数稳定（连续 5 次、
+	// 每次 20ms 无变化 = 100ms quiet），否则前一条会在新 flag 下被 flush，
+	// 造成 Offered=4 / kill-switch 多写一行这类偶发失败。
+	settle := func() {
+		var prevOffered, prevDeduped, prevBypassed, prevLegacy uint64
+		var havePrev bool
+		stable := 0
+		deadline := time.Now().Add(5 * time.Second)
+		for stable < 10 && time.Now().Before(deadline) {
+			st := a.pipe.V3SplitStats()
+			o, d, b, l := st.Offered+st.Bypassed+st.Deduped, st.Deduped, st.Bypassed, a.v3.v3LegacySkipped()
+			if havePrev && o == prevOffered && d == prevDeduped && b == prevBypassed && l == prevLegacy {
+				stable++
+			} else {
+				stable = 0
+				prevOffered, prevDeduped, prevBypassed, prevLegacy, havePrev = o, d, b, l, true
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+
 	// --- flag-off：只走 legacy ---
 	sendAssemblyMsg(t, a, cid, "core3-off", []byte(`{"clientMsgId":"core3-off","text":"hi"}`))
+	settle()
 	if n := rows(); n != 0 {
 		t.Fatalf("flag-off: mailbox must stay empty, got %d rows", n)
 	}
@@ -276,10 +299,12 @@ func TestCORE3GreySwitchNoDoubleDelivery(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	settle() // 切 kill-switch 前确保 on 阶段 fanout 全部落地
 
 	// --- kill-switch：mailbox 冻结，回 legacy ---
 	a.flags.Apply(map[string]any{featureflags.KeyV3BusEnabled: false})
 	sendAssemblyMsg(t, a, cid, "core3-back", []byte(`{"clientMsgId":"core3-back","text":"hi"}`))
+	settle() // legacy 回切后等 in-flight 的 mailbox 写入全部结束
 	if n := rows(); n != 2 {
 		t.Fatalf("kill-switch: mailbox must stay frozen at 2 rows, got %d", n)
 	}
