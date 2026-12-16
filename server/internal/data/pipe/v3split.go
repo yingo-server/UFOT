@@ -45,9 +45,11 @@ type V3Frame struct {
 }
 
 // V3Offer 是 MailboxHub.Offer 的注入点。返回 (accepted, deduped, err)：
-//   accepted=false 表示 uid 不在灰度桶（或总开关关闭）——Bypassed；
-//   accepted=true, deduped=false 表示新帧确实写入 hub——Offered；
-//   accepted=true, deduped=true 表示 hub 去重命中 (Offer 返回 seq=0)——Deduped。
+//
+//	accepted=false 表示 uid 不在灰度桶（或总开关关闭）——Bypassed；
+//	accepted=true, deduped=false 表示新帧确实写入 hub——Offered；
+//	accepted=true, deduped=true 表示 hub 去重命中 (Offer 返回 seq=0)——Deduped。
+//
 // 三态互斥，灰度对照数据可信。实现每次必须读最新 flag 快照。
 type V3Offer func(ctx context.Context, f V3Frame) (accepted, deduped bool, err error)
 

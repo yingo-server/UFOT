@@ -90,7 +90,7 @@ func TestAppendMessagesMaintainsMediaRefCount(t *testing.T) {
 	seq, _ = db.AllocateSeq(ctx, other, 1)
 	if err := db.AppendMessages(ctx, []store.PendingMsg{{
 		MsgID: 3, Cid: other, Seq: seq, SenderID: 7, ClientMsgID: "c3", SentAt: 102,
-		Content: []byte(`{"media":[{"mediaId":"m-1"},{"mediaId":"m-2"}]}`),
+		Content:  []byte(`{"media":[{"mediaId":"m-1"},{"mediaId":"m-2"}]}`),
 		MediaIDs: []string{"m-1", "m-2"},
 	}}); err != nil {
 		t.Fatalf("append 3: %v", err)
