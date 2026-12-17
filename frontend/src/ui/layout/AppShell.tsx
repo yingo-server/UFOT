@@ -6,6 +6,7 @@
 import { useEffect } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { Icon } from '@/ui/primitives/Icon';
+import { BrandMark } from '@/ui/primitives/BrandMark';
 import { useConnStore } from '@/core/store/bridge';
 import { useUiStore } from '@/core/store/ui';
 import { t } from '@/core/i18n/messages';
@@ -53,7 +54,9 @@ export function AppShell() {
   return (
     <div className="uf-shell">
       <nav className="uf-rail" aria-label={t('nav.mainNavigation')}>
-        <span className="uf-rail__logo" title="UFOT">UF</span>
+        <span className="uf-rail__logo" title="UFOT">
+          <BrandMark size={30} />
+        </span>
         <NavLink to="/chats" className={({ isActive }) => `uf-rail__item${isActive ? ' uf-rail__item--active' : ''}`} aria-label={t('nav.chats')}>
           <Icon name="chat" />
         </NavLink>

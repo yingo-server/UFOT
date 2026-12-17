@@ -32,6 +32,12 @@ export function ConversationList() {
     [query, order, conversations],
   );
   const [manualId, setManualId] = useState('');
+  const joinInputId = 'uf-join-id-input';
+  const focusJoin = () => {
+    const el = document.getElementById(joinInputId) as HTMLInputElement | null;
+    el?.focus();
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
 
   const refresh = async () => {
     useConvStore.setState({ loading: true });
@@ -119,9 +125,22 @@ export function ConversationList() {
       <div className="uf-list__scroll">
         {items.length === 0 ? (
           query.trim() ? (
-            <EmptyState icon="search" title={t('chat.searchEmpty', { query: query.trim() })} />
+            <EmptyState
+              icon="search"
+              title={t('chat.searchEmpty', { query: query.trim() })}
+              action={<Button small onClick={() => setQuery('')}>{t('chat.clearSearch')}</Button>}
+            />
           ) : (
-            <EmptyState icon="chat" title={t('chat.emptyTitle')} description={t('chat.emptyDescription')} />
+            <EmptyState
+              mark
+              title={t('chat.emptyTitle')}
+              description={t('chat.emptyDescription')}
+              action={
+                <Button small onClick={focusJoin} icon="link">
+                  {t('chat.emptyAction')}
+                </Button>
+              }
+            />
           )
         ) : (
           <>
@@ -150,6 +169,7 @@ export function ConversationList() {
 
       <div className="uf-list__footer" style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'center', flexWrap: 'wrap' }}>
         <TextInput
+          id={joinInputId}
           value={manualId}
           inputMode="numeric"
           placeholder={t('chat.manualIdPlaceholder')}

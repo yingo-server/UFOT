@@ -16,8 +16,7 @@
 .uf-rail__logo {
   display: flex; align-items: center; justify-content: center;
   width: 40px; height: 40px; margin-bottom: var(--sp-3);
-  border-radius: var(--r-s); background: var(--primary); color: #fff;
-  font-weight: 700; font-size: var(--fs-sm);
+  color: var(--text-dim);
 }
 .uf-rail__item {
   position: relative;
@@ -38,7 +37,7 @@
   background: transparent; color: var(--appbar-text);
   position: relative; z-index: var(--z-topbar);
 }
-.uf-topbar__title { font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; }
+.uf-topbar__title { font-size: var(--fs-lg); font-weight: 600; line-height: var(--lh-title); letter-spacing: -0.02em; }
 .uf-topbar__sub { font-size: var(--fs-xs); color: var(--text-faint); }
 .uf-topbar .uf-iconbtn { color: var(--text-dim); }
 .uf-topbar .uf-iconbtn:hover { background: var(--surface-2); color: var(--text); }
@@ -70,22 +69,20 @@
 /* 底部 Tab 栏（手机）：纯色表面，无毛玻璃、无 hairline */
 .uf-bottomtabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-bottomtabs);
-  display: none; align-items: stretch;
-  padding-bottom: env(safe-area-inset-bottom);
+  display: none; align-items: stretch; justify-content: center;
+  padding: 8px var(--sp-5) calc(var(--sp-1) + env(safe-area-inset-bottom));
   background: var(--surface);
+  border-top: 1px solid var(--border);
 }
 .uf-bottomtabs__item {
   position: relative;
-  flex: 1; display: flex; flex-direction: column;
+  display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 2px;
-  min-height: var(--hit-min-mobile); border: none; background: transparent;
-  color: var(--text-faint); font-size: 11px; text-decoration: none;
+  max-width: 240px; flex: 1;
+  min-height: 44px; border: none; background: transparent;
+  color: var(--text-faint); font-size: var(--fs-xs); font-weight: 500; text-decoration: none;
 }
-.uf-bottomtabs__item--active { color: var(--primary-text); }
-.uf-bottomtabs__item--active::before {
-  content: ''; position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-  width: 24px; height: 2px; border-radius: var(--r-full); background: var(--primary);
-}
+.uf-bottomtabs__item--active { color: var(--primary-text); font-weight: 600; }
 
 @media (max-width: 1023px) {
   .uf-chats { grid-template-columns: minmax(0, 1fr); }

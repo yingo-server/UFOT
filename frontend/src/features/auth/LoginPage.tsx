@@ -1,9 +1,12 @@
-/** 登录页：唯一表单 = email + username + password；无游客/手机 tab。 */
+/** 登录页：唯一表单 = email + username + password；无游客/手机 tab。
+ * 品牌层 = 标记 + 收紧字标 + 副题；信任层 = 加密说明 + 条款/隐私链接。 */
 
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { Button, Field, IconButton, TextInput } from '@/ui/primitives/controls';
+import { Icon } from '@/ui/primitives/Icon';
+import { BrandMark } from '@/ui/primitives/BrandMark';
 import { useAuthStore } from '@/core/store/auth';
 import { t } from '@/core/i18n/messages';
 
@@ -48,18 +51,14 @@ export function LoginPage() {
     <div className="uf-login">
       <div className="uf-login__card">
         <div className="uf-login__brand">
-          <span className="uf-login__logo">
-            UFOT
-          </span>
-          <span className="uf-login__tagline">
-            Unfettered Freedom Of Thought
-          </span>
-          <span className="uf-login__rule" />
+          <BrandMark size={44} className="uf-login__mark" />
+          <span className="uf-login__logo">UFOT</span>
+          <span className="uf-login__tagline">Unfettered Freedom Of Thought</span>
         </div>
 
         <form className="uf-login__form" onSubmit={(event) => void submit(event)}>
           <Field label={t('auth.emailLabel')} error={localError?.field === 'email' ? localError.message : null}>
-            {(id) => (
+            {(id, describedBy) => (
               <TextInput
                 id={id}
                 type="email"
@@ -71,13 +70,14 @@ export function LoginPage() {
                 inputMode="email"
                 enterKeyHint="next"
                 placeholder={t('auth.emailPlaceholder')}
+                aria-describedby={describedBy}
                 invalid={localError?.field === 'email'}
                 onChange={(event) => setEmail(event.target.value)}
               />
             )}
           </Field>
           <Field label={t('auth.usernameLabel')} error={localError?.field === 'username' ? localError.message : null}>
-            {(id) => (
+            {(id, describedBy) => (
               <TextInput
                 id={id}
                 value={username}
@@ -87,13 +87,14 @@ export function LoginPage() {
                 spellCheck={false}
                 enterKeyHint="next"
                 placeholder={t('auth.usernamePlaceholder')}
+                aria-describedby={describedBy}
                 invalid={localError?.field === 'username'}
                 onChange={(event) => setUsername(event.target.value)}
               />
             )}
           </Field>
           <Field label={t('auth.passwordLabel')} hint={t('auth.passwordHint')} error={localError?.field === 'password' ? localError.message : null}>
-            {(id) => (
+            {(id, describedBy) => (
               <div className="uf-affix">
                 <TextInput
                   id={id}
@@ -102,6 +103,7 @@ export function LoginPage() {
                   autoComplete="current-password"
                   enterKeyHint="done"
                   className="uf-affix__input"
+                  aria-describedby={describedBy}
                   invalid={localError?.field === 'password'}
                   onChange={(event) => setPassword(event.target.value)}
                 />
@@ -117,18 +119,25 @@ export function LoginPage() {
             )}
           </Field>
 
-          {auth.error ? (
-            <div className="uf-toast uf-toast--error">{auth.error}</div>
-          ) : null}
-          {auth.notice ? <div className="uf-toast uf-toast--info">{auth.notice}</div> : null}
-          {auth.methodsError ? (
-            <div className="uf-toast uf-toast--warn">{auth.methodsError}</div>
-          ) : null}
+          {auth.error ? <div className="uf-formalert" role="alert">{auth.error}</div> : null}
+          {auth.notice ? <div className="uf-formalert uf-formalert--info">{auth.notice}</div> : null}
+          {auth.methodsError ? <div className="uf-formalert uf-formalert--warn">{auth.methodsError}</div> : null}
 
           <Button variant="primary" type="submit" block loading={auth.busy}>
             {t('auth.signIn')}
           </Button>
         </form>
+
+        <div className="uf-login__trust">
+          <Icon name="shield" size="sm" />
+          <span>{t('login.trust')}</span>
+        </div>
+        <div className="uf-login__legal">
+          <span>{t('login.legalPrefix')}</span>{' '}
+          <Link to="/terms">{t('login.termsLink')}</Link>
+          {' · '}
+          <Link to="/privacy">{t('login.privacyLink')}</Link>
+        </div>
       </div>
     </div>
   );

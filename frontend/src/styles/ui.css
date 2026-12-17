@@ -1,5 +1,5 @@
-/* 控件：按钮/输入框 6px，卡片语义 3px；无边框、无阴影（仅 Dialog 例外）、无玻璃。 */
-/* 按钮：只有 default / primary / danger 三个变体（ghost/outline 已删除——无消费者）。 */
+/* 控件：按钮/输入框 8px 圆角、1px 边框、柔和焦点环；层次靠 surface 色阶，无玻璃。 */
+/* 按钮：default / primary / danger 三个变体。主色 = 品牌余烬橙。 */
 
 .uf-btn {
   display: inline-flex;
@@ -10,13 +10,14 @@
   padding: 0 var(--sp-4);
   border: none;
   border-radius: var(--r-s);
-  background: var(--primary);
-  color: #fff;
-  font-size: var(--fs-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
   font-weight: 600;
+  letter-spacing: -0.01em;
   transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
-.uf-btn:hover:not(:disabled) { background: var(--primary-dark); }
+.uf-btn:hover:not(:disabled) { background: var(--border); }
 .uf-btn:active:not(:disabled) { transform: scale(0.98); }
 .uf-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .uf-btn--primary { background: var(--primary); color: #fff; }
@@ -61,32 +62,35 @@
   .uf-iconbtn { width: var(--hit-min-mobile); height: var(--hit-min-mobile); }
 }
 
-/* 表单：填充面，无边框；聚焦时切换为更高一级 surface + 主色光圈 */
+/* 表单：1px 边框填充面；焦点 = 边框转品牌色 + 3px 柔和环（不套浏览器默认描边）。
+   16px 字号避免 iOS <16px 自动缩放。 */
 .uf-field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.uf-label { font-size: var(--fs-xs); color: var(--text-dim); font-weight: 500; }
+.uf-label { font-size: var(--fs-sm); color: var(--text-dim); font-weight: 500; letter-spacing: -0.01em; }
 .uf-input,
 .uf-textarea,
 .uf-select {
   width: 100%;
-  min-height: var(--hit-min);
-  padding: var(--sp-2) var(--sp-3);
-  border: none;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--input-border);
   border-radius: var(--r-s);
   background: var(--surface-2);
   color: var(--text);
   font-size: var(--fs-md);
-  transition: background var(--dur-fast) var(--ease);
+  line-height: var(--lh-caption);
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .uf-input::placeholder,
 .uf-textarea::placeholder { color: var(--text-faint); opacity: 1; }
 .uf-input:hover,
 .uf-textarea:hover,
-.uf-select:hover { background: var(--bg); }
+.uf-select:hover { border-color: var(--input-border-hover); }
 .uf-input:focus,
 .uf-textarea:focus,
 .uf-select:focus {
-  outline: 2px solid var(--primary);
-  outline-offset: 0;
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
   background: var(--surface);
 }
 .uf-textarea { resize: none; line-height: 1.5; }
@@ -94,8 +98,8 @@
 .uf-affix { position: relative; display: flex; }
 .uf-affix__input { padding-right: calc(var(--hit-min) + var(--sp-1)); }
 .uf-affix__btn { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); }
-.uf-input--invalid { background: var(--surface-2); }
-.uf-input--invalid:focus { outline-color: var(--accent); }
+.uf-input--invalid { border-color: var(--accent-text); }
+.uf-input--invalid:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.15); }
 .uf-hint { font-size: var(--fs-xs); color: var(--text-faint); }
 .uf-error { font-size: var(--fs-xs); color: var(--accent-text); }
 
@@ -138,7 +142,7 @@
 .uf-avatar {
   display: inline-flex; align-items: center; justify-content: center;
   flex: none; width: 40px; height: 40px;
-  border-radius: var(--r-s); background: var(--primary); color: #fff;
+  border-radius: var(--r-s); background: var(--surface-2); color: var(--text-dim);
   font-size: var(--fs-sm); font-weight: 600;
 }
 .uf-avatar--sm { width: 32px; height: 32px; font-size: var(--fs-xs); }
@@ -147,13 +151,20 @@
 .uf-spinner { color: var(--primary-text); animation: uf-spin 900ms linear infinite; }
 @keyframes uf-spin { to { transform: rotate(360deg); } }
 
-/* 空态 */
+/* 空态：图标容器 + 标题/描述 + 可选 CTA。空状态是首次对话，承担激活职责。 */
 .uf-empty {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: var(--sp-2); padding: var(--sp-7) var(--sp-4);
-  color: var(--text-faint); text-align: center;
+  gap: var(--sp-3); padding: var(--sp-7) var(--sp-4);
+  text-align: center;
 }
-.uf-empty__icon { color: var(--text-faint); }
+.uf-empty__icon {
+  width: 64px; height: 64px; display: grid; place-items: center;
+  border-radius: var(--r-xl); background: var(--surface-2); color: var(--primary-text);
+}
+.uf-empty__title { margin: 0; font-size: var(--fs-lg); line-height: var(--lh-title); letter-spacing: -0.02em; font-weight: 600; color: var(--text); }
+.uf-empty__desc { margin: 0; font-size: var(--fs-sm); line-height: var(--lh-caption); color: var(--text-dim); max-width: 34ch; }
+.uf-empty__body { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.uf-empty__action { margin-top: var(--sp-4); }
 
 /* Dialog：全站唯一阴影与 3px 圆角；遮罩为纯色，不用毛玻璃 */
 .uf-overlay {
@@ -174,7 +185,7 @@
   from { transform: translateY(10px) scale(0.98); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
-.uf-dialog__title { margin: 0; font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; }
+.uf-dialog__title { margin: 0; font-size: var(--fs-lg); line-height: var(--lh-title); letter-spacing: -0.02em; font-weight: 600; }
 .uf-dialog__actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-5); }
 
 /* Toast：3px 圆角、实色表面，不投影 */

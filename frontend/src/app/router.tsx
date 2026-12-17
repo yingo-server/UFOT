@@ -24,6 +24,9 @@ const SettingsPage = lazy(() =>
 const DebugPage = lazy(() =>
   import('@/features/debug/DebugPage').then((m) => ({ default: m.DebugPage })),
 );
+const LegalPage = lazy(() =>
+  import('@/features/auth/LegalPage').then((m) => ({ default: m.LegalPage })),
+);
 
 function RouteFallback() {
   return <div className="uf-boot" aria-busy="true" />;
@@ -42,6 +45,10 @@ function RouteEffects() {
         ? t('nav.me')
         : pathname.startsWith('/debug')
           ? t('debug.title')
+          : pathname.startsWith('/terms')
+          ? t('legal.termsTitle')
+          : pathname.startsWith('/privacy')
+          ? t('legal.privacyTitle')
           : pathname.startsWith('/login')
           ? t('auth.signIn')
           : 'UFOT';
@@ -79,6 +86,8 @@ export function AppRoutes() {
       <a className="uf-skip" href="#main">{t('app.skipToMain')}</a>
       <Routes>
         <Route path="/login" element={lazyEl(<LoginPage />)} />
+        <Route path="/terms" element={lazyEl(<LegalPage kind="terms" />)} />
+        <Route path="/privacy" element={lazyEl(<LegalPage kind="privacy" />)} />
         <Route
           element={
             <RequireAuth>

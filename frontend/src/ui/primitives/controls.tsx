@@ -4,6 +4,7 @@ import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTML
 import { useId } from 'react';
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
+import { BrandMark } from './BrandMark';
 
 type ButtonVariant = 'default' | 'primary' | 'danger' | 'ghost';
 
@@ -82,13 +83,15 @@ export interface FieldProps {
   label?: string;
   hint?: string;
   error?: string | null;
-  children: (id: string) => ReactNode;
+  /** 渲染函数第二参：aria-describedby 值（hint/error 的 id 组合），调用方绑到输入控件上。 */
+  children: (id: string, describedBy?: string) => ReactNode;
 }
 
 export function Field({ label, hint, error, children }: FieldProps) {
   const id = useId();
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
+  const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') || undefined;
   return (
     <div className="uf-field">
       {label ? (
@@ -96,14 +99,16 @@ export function Field({ label, hint, error, children }: FieldProps) {
           {label}
         </label>
       ) : null}
-      {children(id)}
+      {children(id, describedBy)}
+      {/* hint 与 error 并存：错误出现时规则说明仍在，用户知道"为什么错 + 该怎么改"。 */}
+      {hint ? (
+        <span id={hintId} className="uf-hint">
+          {hint}
+        </span>
+      ) : null}
       {error ? (
         <span id={errorId} className="uf-error" role="alert">
           {error}
-        </span>
-      ) : hint ? (
-        <span id={hintId} className="uf-hint">
-          {hint}
         </span>
       ) : null}
     </div>
@@ -214,23 +219,28 @@ export function Spinner() {
 
 export function EmptyState({
   icon = 'chat',
+  mark,
   title,
   description,
   action,
 }: {
   icon?: IconName;
+  /** 用品牌标记替代功能图标（首次空态用，品牌时刻）。 */
+  mark?: boolean;
   title: string;
   description?: string;
   action?: ReactNode;
 }) {
   return (
     <div className="uf-empty">
-      <Icon name={icon} size="lg" className="uf-empty__icon" />
-      <div className="uf-col" style={{ gap: 'var(--sp-1)' }}>
-        <strong>{title}</strong>
-        {description ? <span className="uf-faint">{description}</span> : null}
+      <div className="uf-empty__icon">
+        {mark ? <BrandMark size={36} /> : <Icon name={icon} size="lg" />}
       </div>
-      {action}
+      <div className="uf-empty__body">
+        <h2 className="uf-empty__title">{title}</h2>
+        {description ? <p className="uf-empty__desc">{description}</p> : null}
+      </div>
+      {action ? <div className="uf-empty__action">{action}</div> : null}
     </div>
   );
 }

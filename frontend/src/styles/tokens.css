@@ -1,8 +1,8 @@
 /*
- * UFOT 视觉语言：Apple HIG 式克制 + Flutter Material 式清晰表面。
+ * UFOT 视觉语言：冷调深灰层次 + 余烬橙（ember）单一品牌强调 + 自绘几何标记。
  * 层次只靠 surface 色阶（bg → surface → surface-2），不用渐变、不用玻璃拟态；
- * 阴影仅保留 Dialog 一处，边框仅保留 Divider 一处；圆角收敛到 3px / 6px，
- * 唯一例外是 Tabs 分段控件的胶囊。
+ * 阴影仅保留 Dialog 一处；圆角 8px（控件）/ 12px（卡片）/ 16px（弹窗）。
+ * 品牌标记（开环 + 逃逸点）见 ui/primitives/BrandMark.tsx，登录页 / rail / favicon 同源。
  */
 
 :root {
@@ -15,18 +15,21 @@
   --sp-6: 32px;
   --sp-7: 48px;
 
-  /* 字号（sp） */
+  /* 字号：可解释的模数阶梯（≈1.25），禁半像素字号 */
   --fs-xs: 12px;
-  --fs-sm: 13.5px;
-  --fs-md: 15px;
-  --fs-lg: 19px;
-  --fs-xl: 23px;
-  --fs-2xl: 30px;
+  --fs-sm: 14px;
+  --fs-md: 16px;
+  --fs-lg: 20px;
+  --fs-xl: 24px;
+  --fs-2xl: 32px;
+  /* 行高契约：正文 1.5，标题收紧 1.25，说明文字 1.4 */
+  --lh-body: 1.5;
+  --lh-title: 1.25;
+  --lh-caption: 1.4;
 
-  /* 圆角：MD3 单调递增 6/6/12/16；卡片用 --r-l(12px)，控件用 --r-s(6px)。
-     --r-full 仅 .uf-tabs / .uf-tab 与 avatar 使用。 */
-  --r-s: 6px;
-  --r-m: 6px;
+  /* 圆角：控件 8px，卡片 12px，弹窗 16px；--r-full 仅 Tabs 分段控件 */
+  --r-s: 8px;
+  --r-m: 8px;
   --r-l: 12px;
   --r-xl: 16px;
   --r-full: 999px;
@@ -47,21 +50,19 @@
   --dur-base: 200ms;
   --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
 
-  /* 强调色纪律：主色 #2563eb（白字 5.2:1）；红/黄仅作危险/警告语义 */
-  --primary: #2563eb;
-  --primary-dark: #1d4ed8;
-  --primary-soft: rgba(37, 99, 235, 0.12);
+  /* 品牌强调：余烬橙（ember）。
+     --primary 作按钮/气泡底色（白字 4.75:1，#C24E2A）；
+     --primary-text 是表面上的图标/文字强调（暗态 #E85D2A on surface-2 4.74:1）；
+     危险红 #dc2626 色相更纯红，与偏橙的 ember 可区分。 */
+  --primary: #c24e2a;
+  --primary-dark: #a83a1e;
   --accent: #dc2626;
   --accent-dark: #b91c1c;
-  --warn: #b45309;  /* HIG：承载白字 5.02:1（原 #d97706 仅 3.19:1 不达标） */
+  --warn: #b45309;  /* HIG：承载白字 5.02:1 */
+  --success: #34d399;
   --blue: var(--primary);
   --red: var(--accent);
   --yellow: var(--warn);
-  /* HIG color.md / dark-mode.md：自定义语义色须提供暗色变体。
-     暗模式下文字色用较亮蓝/红/黄；按钮底色保持可承载白字（≥4.5:1）。 */
-  --primary-text: var(--primary-dark); /* 亮色文字态 #1d4ed8：on #ececec 5.81:1（--primary 仅 4.38） */
-  --accent-text: #c92c2c;  /* on #fff 5.41:1, on #ececec 4.58:1（--accent 原色仅 4.09 on surface-2） */
-  --warn-text: #9a3412;  /* on #ececec 5.53:1（--warn 作底色已用过） */
 
   /* 阴影：唯一一处留给 Dialog */
   --shadow-dialog: 0 20px 48px rgba(0, 0, 0, 0.28);
@@ -88,34 +89,43 @@
   --text: #111111;          /* on #fff 18.88:1, on #ececec 15.98:1 */
   --text-dim: #5c5c5c;      /* on #fff 6.69:1, on #ececec 5.66:1 */
   --text-faint: #5c5c5c;    /* on #fff 6.69:1（≥ 4.5:1） */
-  --border: rgba(17, 17, 17, 0.12); /* 仅 Divider 使用的 hairline */
+  --border: rgba(17, 17, 17, 0.12);
+  --input-border: rgba(17, 17, 17, 0.16);
+  --input-border-hover: rgba(17, 17, 17, 0.3);
+  --primary-soft: rgba(194, 78, 42, 0.1);
+  /* 亮态品牌文字色：深余烬，on #ececec ≥ 4.5:1 */
+  --primary-text: #8f3517;
+  --accent-text: #c92c2c;
+  --warn-text: #9a3412;
+  --success-text: #0f766e;
   --own-bubble: var(--primary);
   --own-bubble-fg: #ffffff;
   --other-bubble: var(--surface);
   color-scheme: light;
 }
 
-/* 暗色：中性深灰，层次靠 #0d0d0d → #161616 → #1f1f1f */
+/* 暗色：冷调深灰四阶（#0b0c0f → #14161a → #1c1f26），层次拉得开 */
 [data-theme='dark'] {
-  --bg: #0d0d0d;
-  --surface: #161616;
-  --surface-2: #1f1f1f;
-  /* 暗色下 12% 蓝在近黑底上不可辨：提高到 26% 保证选中态可见（on #0d0d0d 仍足够低调） */
-  --primary-soft: rgba(96, 165, 250, 0.26);
+  --bg: #0b0c0f;
+  --surface: #14161a;
+  --surface-2: #1c1f26;
+  --primary-soft: rgba(232, 93, 42, 0.16);
   --appbar: var(--surface);
   --appbar-text: var(--text);
-  --text: #ededed;          /* on #0d0d0d 16.60:1, on #1f1f1f 14.08:1 */
-  --text-dim: #bdbdbd;      /* on #0d0d0d 10.34:1, on #1f1f1f 8.77:1 */
-  --text-faint: #b0b0b0;    /* on #1f1f1f 7.60:1 —— HIG dark-mode 目标 7:1 */
-  /* HIG dark-mode.md：语义色暗态变体，保证文字色 ≥4.5:1
-     #60a5fa on #1f1f1f 6.48:1 / #f87171 on #1f1f1f 5.96:1 / #fbbf24 on #1f1f1f 9.87:1（保留琥珀色语义） */
-  --primary-text: #60a5fa;
+  --text: #f4f5f7;          /* on #0b0c0f 17.93:1 */
+  --text-dim: #a8adb8;      /* on #0b0c0f 8.69:1 */
+  --text-faint: #8b93a1;    /* on #1c1f26 6.32:1 */
+  /* 暗态品牌色：亮余烬橙，on #1c1f26 4.74:1 */
+  --primary-text: #e85d2a;
   --accent-text: #f87171;
   --warn-text: #fbbf24;
-  --border: rgba(237, 237, 237, 0.12); /* 仅 Divider 使用的 hairline */
+  --success-text: var(--success);
+  --border: rgba(226, 232, 240, 0.14);
+  --input-border: rgba(226, 232, 240, 0.14);
+  --input-border-hover: rgba(226, 232, 240, 0.28);
   --own-bubble: var(--primary);
   --own-bubble-fg: #ffffff;
-  --other-bubble: #1f1f1f;
+  --other-bubble: #1c1f26;
   color-scheme: dark;
 }
 
