@@ -19,7 +19,7 @@ import { useProfileStore } from '@/core/store/profiles';
 import { useMsgStore } from '@/core/store/msg';
 import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
-import { requestSync, requestMemberOp, requestListMembers, requestSetRole, sendReceipt, sendMutation, sendForward, sendMessage, sendEdit, useConnStore } from '@/core/store/bridge';
+import { requestSync, requestMemberOp, requestListMembers, requestSetRole, requestBlock, sendReceipt, sendMutation, sendForward, sendMessage, sendEdit, useConnStore } from '@/core/store/bridge';
 import { UserSearchBox } from './UserSearchBox';
 import type { UserHit } from './userSearch';
 import type { ChatMessage } from '@/core/domain/types';
@@ -306,6 +306,8 @@ export function ConversationInfoDialog({
   const [removingId, setRemovingId] = useState(0);
   const [roleBusyId, setRoleBusyId] = useState(0);
   const [membersLoading, setMembersLoading] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const [blockBusy, setBlockBusy] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -350,6 +352,30 @@ export function ConversationInfoDialog({
   const isGroup = conv?.convType === ConvType.GROUP;
   const myRole = members.find((m) => m.userId === selfId)?.role ?? 0;
   const canManage = isGroup && myRole >= 1;
+  const peerId = !isGroup ? members.find((m) => m.userId !== selfId)?.userId ?? 0 : 0;
+
+  const toggleBlock = async () => {
+    if (!peerId || blockBusy) return;
+    const next = !blocked;
+    if (next) {
+      const ok = await confirm({
+        message: t('chat.blockConfirm'),
+        confirmText: t('chat.block'),
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    setBlockBusy(true);
+    try {
+      await requestBlock(peerId, next);
+      setBlocked(next);
+      pushToast(next ? t('chat.blocked') : t('chat.unblocked'), 'info');
+    } catch {
+      pushToast(t('chat.blockFailed'), 'error');
+    } finally {
+      setBlockBusy(false);
+    }
+  };
 
   const addMember = async (user: UserHit) => {
     if (adding) return;
@@ -427,6 +453,11 @@ export function ConversationInfoDialog({
           >
             {conv?.muted ? t('chat.unmute') : t('chat.mute')}
           </Button>
+          {peerId ? (
+            <Button icon="ban" disabled={blockBusy} onClick={() => void toggleBlock()}>
+              {blocked ? t('chat.unblock') : t('chat.block')}
+            </Button>
+          ) : null}
         </div>
 
         {isGroup ? (

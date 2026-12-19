@@ -48,6 +48,31 @@ function useKeyboardInset(): void {
   }, []);
 }
 
+/** 501/502 全局公告 / 维护提示条（Announce 可关闭，Maintenance 常驻直到服务端更新/重连）。 */
+function ServiceNoticeBar() {
+  const notice = useUiStore((s) => s.serviceNotice);
+  const setNotice = useUiStore((s) => s.setServiceNotice);
+  if (!notice) return null;
+  const level = notice.kind === 'maintenance' ? 'maintenance' : notice.level ?? 'info';
+  return (
+    <div className={`uf-noticebar uf-noticebar--${level}`} role="status" aria-live="polite">
+      <div className="uf-noticebar__body">
+        {notice.kind === 'maintenance' ? (
+          <strong className="uf-noticebar__title">{t('notice.maintenance')}</strong>
+        ) : notice.title ? (
+          <strong className="uf-noticebar__title">{notice.title}</strong>
+        ) : null}
+        <span className="uf-noticebar__text">{notice.text}</span>
+      </div>
+      {notice.kind === 'announce' ? (
+        <button type="button" className="uf-noticebar__close" aria-label={t('common.close')} onClick={() => setNotice(null)}>
+          <span aria-hidden="true">×</span>
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 /** 连接中断横幅：重连中 / 连接失败 / 已断开，带重试按钮（自动重连仍在跑）。 */
 function ConnectionBanner() {
   const state = useConnStore((s) => s.state);
@@ -235,6 +260,7 @@ export function AppShell() {
       </aside>
 
       <main id="main" className="uf-main" aria-hidden={isMobile && mobileOpen ? true : undefined} inert={isMobile && mobileOpen ? true : undefined}>
+        <ServiceNoticeBar />
         <ConnectionBanner />
         <Outlet />
       </main>

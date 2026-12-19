@@ -27,8 +27,20 @@ function applyTheme(mode: ThemeMode): void {
   if (meta) meta.setAttribute('content', resolved === 'light' ? '#ffffff' : '#0b0c0e');
 }
 
+/** 501 ANNOUNCE / 502 MAINTENANCE 下发的全局提示条。 */
+export interface ServiceNotice {
+  kind: 'announce' | 'maintenance';
+  title?: string;
+  text: string;
+  level?: string;
+  beginAt?: number;
+  endAt?: number;
+}
+
 interface UiState {
   theme: ThemeMode;
+  serviceNotice: ServiceNotice | null;
+  setServiceNotice: (notice: ServiceNotice | null) => void;
   /** 移动端侧边栏场景是否展开（<768px 时使用；桌面无影响）。 */
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
@@ -42,6 +54,10 @@ let toastSeed = 1;
 
 export const useUiStore = create<UiState>((set, get) => ({
   theme: loadTheme(),
+  serviceNotice: null,
+  setServiceNotice(notice) {
+    set({ serviceNotice: notice });
+  },
   sidebarOpen: false,
   setSidebarOpen(open) {
     set({ sidebarOpen: open });

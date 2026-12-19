@@ -84,6 +84,8 @@ interface ConvState {
   applyMemberAdd: (convId: number, userIds: number[], role: number) => void;
   applyMemberRemove: (convId: number, userIds: number[]) => void;
   applyMemberRole: (convId: number, userIds: number[], role: number) => void;
+  /** 212 MEMBER_UPDATE 单条成员变更（add/remove/role）。 */
+  applyMemberUpdate: (convId: number, payload: Record<string, unknown>) => void;
   visible: () => Conversation[];
 }
 
@@ -281,6 +283,50 @@ export const useConvStore = create<ConvState>((set, get) => {
         conversations: {
           ...get().conversations,
           [convId]: { ...current, members: next },
+        },
+      });
+    },
+
+    applyMemberUpdate(convId, payload) {
+      const current = get().conversations[convId];
+      const raw = payload as {
+        op?: unknown;
+        member?: { userId?: unknown; user_id?: unknown; role?: unknown; joinedAt?: unknown; mutedUntil?: unknown };
+        byUserId?: unknown;
+      };
+      const op = String(raw.op ?? '');
+      const m = raw.member;
+      const userId = Number(m?.userId ?? m?.user_id ?? 0);
+      if (!current || !userId) return;
+      const role = Number(m?.role ?? 0);
+      const joinedAt = Number(m?.joinedAt ?? 0);
+      const mutedUntil = Number(m?.mutedUntil ?? 0);
+      let next: Conversation['members'] = current.members;
+      if (op === 'remove') {
+        next = current.members.filter((x) => x.userId !== userId);
+      } else if (op === 'role') {
+        next = current.members.map((x) => (x.userId === userId ? { ...x, role } : x));
+      } else if (op === 'add') {
+        next = current.members.some((x) => x.userId === userId)
+          ? current.members.map((x) =>
+              x.userId === userId ? { ...x, role, joinedAt: joinedAt || x.joinedAt, mutedUntil } : x,
+            )
+          : [...current.members, { userId, role, joinedAt, mutedUntil }];
+      } else {
+        return;
+      }
+      const removed = current.members.length - next.length;
+      set({
+        conversations: {
+          ...get().conversations,
+          [convId]: {
+            ...current,
+            members: next,
+            memberCount:
+              op === 'add' && current.members.length === next.length
+                ? current.memberCount
+                : Math.max(next.length, (current.memberCount ?? current.members.length) - removed),
+          },
         },
       });
     },

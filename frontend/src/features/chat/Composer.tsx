@@ -7,7 +7,7 @@ import { IconButton, Spinner } from '@/ui/primitives/controls';
 import { useMsgStore, nextLocalId } from '@/core/store/msg';
 import { useUiStore } from '@/core/store/ui';
 import { useAuthStore } from '@/core/store/auth';
-import { sendMessage, sendTyping, useConnStore } from '@/core/store/bridge';
+import { sendDraft, sendMessage, sendTyping, useConnStore } from '@/core/store/bridge';
 import { precheckFile, uploadMedia } from '@/core/domain/media';
 import { userMessage } from '@/core/net/http';
 import type { MediaItem } from '@/core/domain/types';
@@ -109,9 +109,11 @@ export function Composer({ convId }: { convId: number }) {
     sendTyping(convId, false);
   }, [convId]);
 
-  // 草稿按会话落盘：刷新、切会话回来都还在。
+  // 草稿按会话落盘（本地立即）+ 服务端 231 DRAFT（800ms 防抖，多端同步备用）。
   useEffect(() => {
     saveDraft(convId, text);
+    const timer = window.setTimeout(() => sendDraft(convId, text), 800);
+    return () => window.clearTimeout(timer);
   }, [convId, text]);
 
   // 自适应高度

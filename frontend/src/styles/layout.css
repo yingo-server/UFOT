@@ -152,3 +152,27 @@
   .uf-topbar { min-height: 44px; }
   .uf-page__body { padding-top: var(--sp-3); padding-bottom: var(--sp-3); }
 }
+
+/* 501/502 公告 / 维护条（主区顶部、连接横幅之上） */
+.uf-noticebar {
+  flex: none; display: flex; align-items: flex-start; gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--border-default);
+  color: var(--text-primary);
+  font-size: var(--fs-sm); line-height: var(--lh-caption);
+}
+.uf-noticebar--warning { background: #fef3c7; border-bottom-color: #f59e0b; color: #78350f; }
+.uf-noticebar--critical { background: #fee2e2; border-bottom-color: #ef4444; color: #7f1d1d; }
+.uf-noticebar--maintenance { background: #e8eaed; border-bottom-color: #9aa0a6; color: #1f2937; }
+[data-theme='dark'] .uf-noticebar--warning { background: #3b2a06; border-bottom-color: #b45309; color: #fde68a; }
+[data-theme='dark'] .uf-noticebar--critical { background: #3b0d0d; border-bottom-color: #b91c1c; color: #fecaca; }
+[data-theme='dark'] .uf-noticebar--maintenance { background: #202328; border-bottom-color: #3a3f47; color: #e5e7eb; }
+.uf-noticebar__body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.uf-noticebar__title { flex: none; font-weight: 600; }
+.uf-noticebar__text { min-width: 0; overflow-wrap: anywhere; }
+.uf-noticebar__close {
+  flex: none; width: 28px; height: 28px; display: grid; place-items: center;
+  border: none; border-radius: var(--r-6); background: transparent; color: inherit; font-size: 18px;
+}
+.uf-noticebar__close:hover { background: rgba(127, 127, 127, 0.18); }

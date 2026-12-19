@@ -44,6 +44,8 @@ export const useConnStore = create<ConnState>((set) => ({
 }));
 
 let client: WsClient | null = null;
+/** 探测到 v2.6 后端（新 kinds 可用）后置 true：草稿 231 等仅在新后台上行。 */
+let serverV26 = false;
 let typingSentAt = 0;
 let typingActive = false;
 
@@ -392,32 +394,39 @@ export function sendMemberOp(convId: number, userIds: number[], add: boolean): b
 }
 
 /**
- * 更新自己的资料（kind 940 op1）。
- * 后端 OpUpsertUser 把 body 直接当 store.User 做整行 upsert（不读 envelope 的
- * actor uid，字段名是 Go 导出名），所以必须先读一次自己的资料，再只改
- * DisplayName 回写，避免 UID=0 插脏行 / 清掉状态与头像字段。
+ * 更新自己的资料（450 PROFILE_UPDATE）：服务端白名单字段安全合并（仅
+ * displayName / avatarMediaId / bio），不再走可信的 940 op1 整行 upsert。
+ * 回执为 941 IDENTITY_RESULT（request_id 配对）。
  */
 export async function requestUpdateProfile(
   displayName: string,
 ): Promise<{ ok: boolean; body?: unknown }> {
-  const uid = useAuthStore.getState().session?.user_id ?? 0;
-  if (!uid) throw new Error(tx('error.requestFailed'));
-  let current: Record<string, unknown> = {};
   try {
-    const me = await requestGetUser(uid);
-    if (me.body && typeof me.body === 'object') current = me.body as Record<string, unknown>;
+    // 优先 450 安全白名单更新（v2.6+）。
+    const res = await requestWithReply(Kind.PROFILE_UPDATE, { displayName }, { timeoutMs: 1500 });
+    serverV26 = true;
+    return res;
   } catch {
-    /* 读取失败仍可提交基本资料（字段兜底 0/空） */
+    // 兼容旧后端（无 450 handler）：回落 940 op1（先读整行，只改 DisplayName）。
+    const uid = useAuthStore.getState().session?.user_id ?? 0;
+    if (!uid) throw new Error(tx('error.requestFailed'));
+    let current: Record<string, unknown> = {};
+    try {
+      const me = await requestGetUser(uid);
+      if (me.body && typeof me.body === 'object') current = me.body as Record<string, unknown>;
+    } catch {
+      /* 读失败时字段用兜底值 */
+    }
+    const user = {
+      UID: uid,
+      DisplayName: displayName,
+      AvatarMediaID: Number(current.AvatarMediaID ?? current.avatar_media_id ?? 0) || 0,
+      Status: Number(current.Status ?? current.status ?? 0) || 0,
+      CreatedAt: Number(current.CreatedAt ?? current.created_at ?? 0) || 0,
+      AnonymousAt: 0,
+    };
+    return requestWithReply(Kind.IDENTITY_REQUEST, { op: 1, body: encodeBody(user) });
   }
-  const user = {
-    UID: uid,
-    DisplayName: displayName,
-    AvatarMediaID: Number(current.AvatarMediaID ?? current.avatar_media_id ?? 0) || 0,
-    Status: Number(current.Status ?? current.status ?? 0) || 0,
-    CreatedAt: Number(current.CreatedAt ?? current.created_at ?? 0) || 0,
-    AnonymousAt: 0,
-  };
-  return requestWithReply(Kind.IDENTITY_REQUEST, { op: 1, body: encodeBody(user) });
 }
 
 /** 读取用户资料（kind 940 op2）。 */
@@ -466,16 +475,60 @@ export function requestListMembers(convId: number): Promise<{ ok: boolean; body?
 }
 
 /** 设置成员角色（930 op4）：0 成员 / 1 管理员 / 2 群主。 */
-export function requestSetRole(
+export async function requestSetRole(
   convId: number,
   userIds: number[],
   role: number,
 ): Promise<{ ok: boolean; body?: unknown }> {
-  return requestWithReply(
-    Kind.CONV_DATA_REQUEST,
-    { op: 4, convId, body: encodeBody({ convId, userIds, role }) },
-    { convId },
-  );
+  try {
+    const res = await requestWithReply(Kind.ROLE_SET, { convId, userIds, role }, { convId, timeoutMs: 1500 });
+    serverV26 = true;
+    return res;
+  } catch {
+    // 兼容旧后端：直接走 930 op4。
+    return requestWithReply(
+      Kind.CONV_DATA_REQUEST,
+      { op: 4, convId, body: encodeBody({ convId, userIds, role }) },
+      { convId },
+    );
+  }
+}
+
+/** 220 MUTE：设置自己在会话内的禁言截止时间（秒，0=解除）。 */
+export function requestMute(convId: number, until: number): Promise<{ ok: boolean; body?: unknown }> {
+  return requestWithReply(Kind.MUTE, { convId, until }, { convId });
+}
+
+/** 221 PIN：msgId=0 会话置顶 / >0 置顶消息。 */
+export function requestPin(
+  convId: number,
+  msgId: number,
+  pinned: boolean,
+): Promise<{ ok: boolean; body?: unknown }> {
+  return requestWithReply(Kind.PIN, { convId, msgId, pinned }, { convId });
+}
+
+/** 231 DRAFT：上传当前会话草稿（空串=删除）。fire-and-forget（已在本地落盘）。 */
+export function sendDraft(convId: number, text: string): void {
+  if (!serverV26) return;
+  sendFrame(Kind.DRAFT, { convId, text }, { convId });
+}
+
+/** 111 MSG_SEARCH：会话内消息搜索（服务端成员校验后扫描最近 2000 条）。 */
+export function requestSearchMessages(
+  convId: number,
+  query: string,
+  limit = 30,
+): Promise<{ ok: boolean; body?: unknown }> {
+  return requestWithReply(Kind.MSG_SEARCH, { convId, query, limit }, { convId });
+}
+
+/** 451/452 BLOCK/UNBLOCK：拉黑/取消拉黑用户（回执 941）。 */
+export function requestBlock(
+  userId: number,
+  blocked: boolean,
+): Promise<{ ok: boolean; body?: unknown }> {
+  return requestWithReply(blocked ? Kind.BLOCK : Kind.UNBLOCK, { userId });
 }
 
 /** 页面在后台时用浏览器通知提醒新消息（已授权时；静音会话不提醒）。 */
@@ -690,6 +743,58 @@ function handleFrame(frame: {
       if (!settled) {
         ui.pushToast(tx(code === 403 ? 'error.sendForbidden403' : userErrorKey(code)), 'error');
       }
+      break;
+    }
+    case Kind.MEMBER_UPDATE: {
+      serverV26 = true;
+      // 212 MEMBER_UPDATE：单条成员变更（与 202 快照幂等）。
+      const payload = frame.payload ?? {};
+      const convId = Number(payload.convId ?? payload.conv_id ?? frame.convId ?? 0);
+      if (convId) conv.applyMemberUpdate(convId, payload);
+      break;
+    }
+    case Kind.MSG_SEARCH: {
+      serverV26 = true;
+      // 111 MSG_SEARCH 应答：payload 本身就是搜索结果（按 request_id 配对）。
+      if (frame.requestId) {
+        settlePending(frame.requestId, true, undefined, frame.payload ?? {});
+      }
+      break;
+    }
+    case Kind.ANNOUNCE: {
+      serverV26 = true;
+      const p = frame.payload ?? {};
+      const text = String(p.text ?? '');
+      const title = String(p.title ?? '');
+      if (text || title) {
+        ui.setServiceNotice({
+          kind: 'announce',
+          title,
+          text,
+          level: String(p.level ?? 'info'),
+        });
+      }
+      break;
+    }
+    case Kind.MAINTENANCE: {
+      serverV26 = true;
+      const p = frame.payload ?? {};
+      const text = String(p.message ?? p.text ?? '');
+      if (text) {
+        ui.setServiceNotice({
+          kind: 'maintenance',
+          text,
+          beginAt: Number(p.begin_at ?? p.beginAt ?? 0) || undefined,
+          endAt: Number(p.end_at ?? p.endAt ?? 0) || undefined,
+        });
+      }
+      break;
+    }
+    case Kind.RESUME_RESULT:
+    case Kind.SYNC_RESULT: {
+      serverV26 = true;
+      // 6/8 的终态帧：客户端以 102/8 补拉为准，这里只做调试记录。
+      console.debug('[ufot] sync terminal', frame.kind, frame.payload);
       break;
     }
     default:

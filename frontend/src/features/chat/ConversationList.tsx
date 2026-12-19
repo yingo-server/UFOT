@@ -16,7 +16,7 @@ import { useConvStore, conversationFromPayload } from '@/core/store/conv';
 import { useProfileStore } from '@/core/store/profiles';
 import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
-import { useConnStore, requestListMyConversations } from '@/core/store/bridge';
+import { useConnStore, requestListMyConversations, requestPin } from '@/core/store/bridge';
 import { t } from '@/core/i18n/messages';
 import { conversationTitle, previewText } from './titleUtil';
 
@@ -106,7 +106,12 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
         key: 'pin',
         label: conv?.pinned ? t('chat.unpin') : t('chat.pin'),
         icon: conv?.pinned ? 'pinOff' : 'pin',
-        onSelect: () => togglePinned(convId),
+        onSelect: () => {
+          const next = !conv?.pinned;
+          togglePinned(convId);
+          // 221 PIN（msgId=0 = 会话置顶）同步服务端；失败不打扰本地偏好。
+          void requestPin(convId, 0, next).catch(() => undefined);
+        },
       },
       {
         key: 'mute',
