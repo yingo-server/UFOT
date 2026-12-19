@@ -80,8 +80,9 @@ export function UserSearchBox({
   const canManual = allowManualId && manualId > 0 && !excluded.has(manualId);
   const showEmpty = keyword.length > 0 && !loading && !failed && visible.length === 0 && !canManual;
 
-  const pick = (hit: UserHit) => {
-    useProfileStore.getState().remember(hit.userId, hit.displayName);
+  const pick = (hit: UserHit, remember = true) => {
+    // 手输数字 ID 时只有占位名「用户 N」，不能写进资料缓存（否则真实显示名永远不拉取）。
+    if (remember) useProfileStore.getState().remember(hit.userId, hit.displayName);
     onPick(hit);
     setQuery('');
     setResults([]);
@@ -93,7 +94,7 @@ export function UserSearchBox({
     event.preventDefault();
     const first = visible[0];
     if (first) pick(first);
-    else if (canManual) pick({ userId: manualId, displayName: t('msg.senderN', { id: manualId }) });
+    else if (canManual) pick({ userId: manualId, displayName: t('msg.senderN', { id: manualId }) }, false);
   };
 
   return (
@@ -137,7 +138,7 @@ export function UserSearchBox({
             </button>
           ))}
           {canManual ? (
-            <button type="button" role="option" aria-selected="false" className="uf-userhit" onClick={() => pick({ userId: manualId, displayName: t('msg.senderN', { id: manualId }) })}>
+            <button type="button" role="option" aria-selected="false" className="uf-userhit" onClick={() => pick({ userId: manualId, displayName: t('msg.senderN', { id: manualId }) }, false)}>
               <span className="uf-avatar" aria-hidden="true">#</span>
               <span className="uf-grow truncate">{t('chat.useUserId', { id: manualId })}</span>
             </button>
