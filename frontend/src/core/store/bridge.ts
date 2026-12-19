@@ -410,9 +410,29 @@ export function requestListMyConversations(): Promise<{ ok: boolean; body?: unkn
   return requestWithReply(Kind.CONV_DATA_REQUEST, { op: 7, body: '' });
 }
 
-/** 搜索用户（kind 940 op5）：940 的 op 在 payload，业务参数在 body(base64 JSON)。 */
+/** 搜索用户（kind 940 op5）：按显示名匹配，body = {query, limit}。 */
 export function requestSearchUsers(query: string): Promise<{ ok: boolean; body?: unknown }> {
-  return requestWithReply(Kind.IDENTITY_REQUEST, { op: 5, body: encodeBody({ query }) });
+  return requestWithReply(Kind.IDENTITY_REQUEST, {
+    op: 5,
+    body: encodeBody({ query, limit: 30 }),
+  });
+}
+
+/**
+ * 群成员增删（kind 210/211）：服务端翻译为 930 op2/op3 并透传 request_id，
+ * 所以可以用 requestWithReply 等到真实成功/失败（而不是盲发）。
+ */
+export function requestMemberOp(
+  convId: number,
+  userIds: number[],
+  add: boolean,
+  role = 0,
+): Promise<{ ok: boolean; body?: unknown }> {
+  return requestWithReply(
+    add ? Kind.MEMBER_ADD : Kind.MEMBER_REMOVE,
+    { convId, userIds, role: add ? role : 0 },
+    { convId },
+  );
 }
 
 function handleFrame(frame: {

@@ -20,6 +20,7 @@ import {
   Clock,
   Copy,
   Database,
+  Download,
   Ellipsis,
   EllipsisVertical,
   ExternalLink,
@@ -54,6 +55,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Smile,
   SquarePen,
   Sun,
   Trash2,
@@ -133,6 +135,8 @@ const ICONS = {
   menu: MenuIcon,
   compose: SquarePen,
   hash: Hash,
+  emoji: Smile,
+  download: Download,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

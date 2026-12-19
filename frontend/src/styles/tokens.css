@@ -1,9 +1,10 @@
 /*
- * UFOT Web 视觉系统（ChatGPT Web 复刻 · 近单色）
+ * UFOT Web 视觉系统（夜色纸墨 · 近单色）
  * 色板单一真相源：
- *   浅色：白/灰表面 + 近黑文字 + 黑色主操作（--action-primary #000）
- *   深色：bg #212121 / surface #2f2f2f / text #ececec / border rgba(255,255,255,.15)
- * 禁用渐变、玻璃拟态、紫蓝 AI 风。绿色只用于品牌标识（本系统不设绿色动作色）。
+ *   浅色：白底 + 暖纸侧栏 + 墨黑气泡/主操作
+ *   深色：近黑 bg #0b0c0e + 石墨面 + 亮白气泡/主操作
+ * 品牌唯一的彩色是标记上的余烬点（--brand-ember，与 favicon 一致）。
+ * 禁用渐变、玻璃拟态、紫蓝 AI 风。
  * 间距只用 4px 网格：4/8/12/16/20/24/32；圆角只用 2/4/6/8/10/12/16/9999。
  */
 
@@ -46,6 +47,9 @@
   --r-xl: var(--r-16);
   --r-full: 9999px;
 
+  /* 品牌余烬点（唯一彩色，只在 BrandMark / favicon 上） */
+  --brand-ember: #e85d2a;
+
   --icon-sm: 16px;
   --icon-md: 20px;
   --icon-lg: 24px;
@@ -80,51 +84,51 @@
   --shadow-dialog: 0 20px 48px rgba(0, 0, 0, 0.28);
 }
 
-/* 浅色（默认）：近单色 */
+/* 浅色（默认）：白纸 + 暖纸侧栏 + 墨黑气泡 */
 :root,
 [data-theme='light'] {
   --bg: #ffffff;
   --surface: #ffffff;
-  --surface-soft: #f3f3f3;   /* 侧边栏、hover 填充 */
-  --surface-softer: #f5f5f5; /* 卡片、输入框底 */
-  --surface-2: #f3f3f3;      /* 旧别名 */
-  --sidebar-bg: #f3f3f3;
+  --surface-soft: #f4f2ee;   /* 侧边栏、hover 填充（暖纸） */
+  --surface-softer: #f8f7f4; /* 卡片、输入框底 */
+  --surface-2: #f4f2ee;      /* 旧别名 */
+  --sidebar-bg: #f4f2ee;
 
-  --text-primary: #0d0d0d;   /* never pure #000 */
-  --text-secondary: #5d5d5d;
-  --text-tertiary: #8f8f8f;
+  --text-primary: #111110;
+  --text-secondary: #625e57;
+  --text-tertiary: #948e84;
   /* 旧别名 */
   --text: var(--text-primary);
   --text-dim: var(--text-secondary);
   --text-faint: var(--text-tertiary);
   --appbar-text: var(--text-primary);
 
-  --border-default: rgba(0, 0, 0, 0.10);
-  --border-emphasis: rgba(0, 0, 0, 0.20);
+  --border-default: rgba(17, 17, 16, 0.10);
+  --border-emphasis: rgba(17, 17, 16, 0.22);
   --border: var(--border-default);
   --input-border: var(--border-default);
   --input-border-hover: var(--border-emphasis);
 
-  --action-primary: #000000;
+  --action-primary: #111112;
   --action-primary-text: #ffffff;
   --primary: var(--action-primary);
-  --primary-dark: #1a1a1a;
+  --primary-dark: #2a2a2c;
   --primary-text: var(--text-primary);
-  --primary-soft: rgba(0, 0, 0, 0.06);
-  --hover-bg: rgba(0, 0, 0, 0.05);
-  --active-bg: rgba(0, 0, 0, 0.08);
+  --primary-soft: rgba(17, 17, 16, 0.06);
+  --hover-bg: rgba(17, 17, 16, 0.05);
+  --active-bg: rgba(17, 17, 16, 0.085);
 
-  --own-bubble: #f3f3f3;
-  --own-bubble-fg: #0d0d0d;
+  --own-bubble: #111113;
+  --own-bubble-fg: #ffffff;
   --other-bubble: transparent;
 
   --composer-bg: #ffffff;
-  --composer-border: #e5e5e5;
-  --shadow-composer: 0 2px 12px rgba(0, 0, 0, 0.06), 0 0 1px rgba(0, 0, 0, 0.08);
+  --composer-border: #e6e2da;
+  --shadow-composer: 0 2px 12px rgba(17, 17, 16, 0.07), 0 0 1px rgba(17, 17, 16, 0.10);
 
-  --error: #dc2626;
+  --error: #c2410c;
   --accent: var(--error);
-  --accent-dark: #b91c1c;
+  --accent-dark: #9a3412;
   --accent-text: var(--error);
   --warn: #b45309;
   --warn-text: #9a3412;
@@ -135,55 +139,55 @@
   --yellow: var(--warn);
 
   /* 代码块 */
-  --code-bg: #f7f7f8;
-  --code-border: #ececf1;
-  --code-head: #ececf1;
-  --inline-code-bg: #f7f7f8;
+  --code-bg: #f7f6f3;
+  --code-border: #ebe7e0;
+  --code-head: #efede8;
+  --inline-code-bg: #f3f1ec;
   --inline-code-fg: #7c3aed;
 
   --shimmer-mask: #ffffff;
   color-scheme: light;
 }
 
-/* 深色 */
+/* 深色：近黑 + 石墨面 + 亮白气泡 */
 [data-theme='dark'] {
-  --bg: #212121;
-  --surface: #2f2f2f;
-  --surface-soft: #2f2f2f;
-  --surface-softer: #2a2a2a;
-  --surface-2: #2f2f2f;
-  --sidebar-bg: #171717;
+  --bg: #0b0c0e;
+  --surface: #17181b;
+  --surface-soft: #1c1e22;
+  --surface-softer: #121316;
+  --surface-2: #1c1e22;
+  --sidebar-bg: #08090b;
 
-  --text-primary: #ececec;
-  --text-secondary: #b4b4b4;
-  --text-tertiary: #8f8f8f;
+  --text-primary: #f2f1ee;
+  --text-secondary: #adaca7;
+  --text-tertiary: #82817c;
   --text: var(--text-primary);
   --text-dim: var(--text-secondary);
   --text-faint: var(--text-tertiary);
   --appbar-text: var(--text-primary);
 
-  --border-default: rgba(255, 255, 255, 0.15);
-  --border-emphasis: rgba(255, 255, 255, 0.25);
+  --border-default: rgba(255, 255, 255, 0.14);
+  --border-emphasis: rgba(255, 255, 255, 0.28);
   --border: var(--border-default);
   --input-border: var(--border-default);
   --input-border-hover: var(--border-emphasis);
 
-  --action-primary: #ffffff;
-  --action-primary-text: #0d0d0d;
+  --action-primary: #f2f1ee;
+  --action-primary-text: #0b0c0e;
   --primary: var(--action-primary);
-  --primary-dark: #d9d9d9;
+  --primary-dark: #d8d6d0;
   --primary-text: var(--text-primary);
   --primary-soft: rgba(255, 255, 255, 0.08);
-  --hover-bg: rgba(255, 255, 255, 0.08);
-  --active-bg: rgba(255, 255, 255, 0.12);
+  --hover-bg: rgba(255, 255, 255, 0.06);
+  --active-bg: rgba(255, 255, 255, 0.10);
 
-  --own-bubble: #2f2f2f;
-  --own-bubble-fg: #ececec;
+  --own-bubble: #efece6;
+  --own-bubble-fg: #151514;
   --other-bubble: transparent;
 
-  --composer-bg: #212121;
-  --composer-border: rgba(255, 255, 255, 0.15);
-  --shadow-composer: 0 2px 12px rgba(0, 0, 0, 0.3), 0 0 1px rgba(255, 255, 255, 0.06);
+  --composer-bg: #121316;
+  --composer-border: rgba(255, 255, 255, 0.14);
+  --shadow-composer: 0 2px 14px rgba(0, 0, 0, 0.45), 0 0 1px rgba(255, 255, 255, 0.08);
 
   --error: #f87171;
   --accent: var(--error);
@@ -194,10 +198,10 @@
   --success: #34d399;
   --success-text: var(--success);
 
-  --code-bg: #1e1e1e;
-  --code-border: #3a3a3a;
-  --code-head: #2d2d2d;
-  --inline-code-bg: #2a2a2a;
+  --code-bg: #1a1b1f;
+  --code-border: #2e3036;
+  --code-head: #23252a;
+  --inline-code-bg: #26282d;
   --inline-code-fg: #c4b5fd;
 
   --shimmer-mask: #000000;

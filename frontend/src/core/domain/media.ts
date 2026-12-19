@@ -84,3 +84,19 @@ export async function fetchMediaBlob(mediaId: string): Promise<Blob> {
     expect: 'blob',
   });
 }
+
+/** 下载媒体文件（需鉴权）：fetch blob → 触发浏览器下载。 */
+export async function downloadMediaBlob(mediaId: string, name: string): Promise<void> {
+  const blob = await fetchMediaBlob(mediaId);
+  const url = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = name || mediaId;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+}

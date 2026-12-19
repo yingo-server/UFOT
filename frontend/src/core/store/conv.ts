@@ -81,6 +81,8 @@ interface ConvState {
   toggleMuted: (convId: number) => void;
   clearUnread: (convId: number) => void;
   bumpUnread: (convId: number) => void;
+  applyMemberAdd: (convId: number, userIds: number[], role: number) => void;
+  applyMemberRemove: (convId: number, userIds: number[]) => void;
   visible: () => Conversation[];
 }
 
@@ -215,6 +217,44 @@ export const useConvStore = create<ConvState>((set, get) => {
         conversations: {
           ...get().conversations,
           [convId]: { ...current, unread: (current.unread ?? 0) + 1 },
+        },
+      });
+    },
+
+    applyMemberAdd(convId, userIds, role) {
+      const current = get().conversations[convId];
+      if (!current) return;
+      const existing = new Set(current.members.map((m) => m.userId));
+      const added = userIds
+        .filter((uid) => uid > 0 && !existing.has(uid))
+        .map((userId) => ({ userId, role, joinedAt: Date.now(), mutedUntil: 0 }));
+      if (!added.length) return;
+      set({
+        conversations: {
+          ...get().conversations,
+          [convId]: {
+            ...current,
+            members: [...current.members, ...added],
+            memberCount: (current.memberCount ?? current.members.length) + added.length,
+          },
+        },
+      });
+    },
+
+    applyMemberRemove(convId, userIds) {
+      const current = get().conversations[convId];
+      if (!current) return;
+      const drop = new Set(userIds);
+      const next = current.members.filter((m) => !drop.has(m.userId));
+      if (next.length === current.members.length) return;
+      set({
+        conversations: {
+          ...get().conversations,
+          [convId]: {
+            ...current,
+            members: next,
+            memberCount: Math.max(next.length, (current.memberCount ?? current.members.length) - (current.members.length - next.length)),
+          },
         },
       });
     },

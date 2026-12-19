@@ -24,7 +24,7 @@ function applyTheme(mode: ThemeMode): void {
   document.documentElement.dataset.theme = resolved;
   // 同步移动端浏览器地址栏/状态栏配色。
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', resolved === 'light' ? '#ffffff' : '#212121');
+  if (meta) meta.setAttribute('content', resolved === 'light' ? '#ffffff' : '#0b0c0e');
 }
 
 interface UiState {

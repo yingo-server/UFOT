@@ -19,7 +19,9 @@ import { useProfileStore } from '@/core/store/profiles';
 import { useMsgStore } from '@/core/store/msg';
 import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
-import { requestSync, sendReceipt, sendMutation, sendForward, sendMessage, sendEdit, useConnStore } from '@/core/store/bridge';
+import { requestSync, requestMemberOp, sendReceipt, sendMutation, sendForward, sendMessage, sendEdit, useConnStore } from '@/core/store/bridge';
+import { UserSearchBox } from './UserSearchBox';
+import type { UserHit } from './userSearch';
 import type { ChatMessage } from '@/core/domain/types';
 
 const NO_TYPING: readonly number[] = [];
@@ -260,7 +262,14 @@ export function ChatPage() {
   );
 }
 
-/** 会话信息弹窗（成员、置顶、静音等操作入口）。 */
+/** 角色：0 成员 / 1 管理员 / 2 群主（与 server/data/pipe/conv.go 一致）。 */
+function roleLabel(role: number): string {
+  if (role >= 2) return t('chat.roleOwner');
+  if (role === 1) return t('chat.roleAdmin');
+  return t('chat.roleMember');
+}
+
+/** 会话信息弹窗：成员列表、群成员管理（群主/管理员可增删）、置顶与静音。 */
 export function ConversationInfoDialog({
   convId,
   open,
@@ -275,22 +284,76 @@ export function ConversationInfoDialog({
   const toggleMuted = useConvStore((s) => s.toggleMuted);
   const selfId = useAuthStore((s) => s.session?.user_id ?? 0);
   useProfileStore((s) => s.names);
-  const pushToast = useUiStore.getState().pushToast;
+  const pushToast = useUiStore((s) => s.pushToast);
+  const confirm = useConfirm();
+
+  const [addOpen, setAddOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [removingId, setRemovingId] = useState(0);
+
+  useEffect(() => {
+    if (open) {
+      setAddOpen(false);
+      setAdding(false);
+      setRemovingId(0);
+    }
+  }, [open]);
+
+  const members = useMemo(
+    () => [...(conv?.members ?? [])].sort((a, b) => b.role - a.role || a.userId - b.userId),
+    [conv?.members],
+  );
+  const isGroup = conv?.convType === ConvType.GROUP;
+  const myRole = members.find((m) => m.userId === selfId)?.role ?? 0;
+  const canManage = isGroup && myRole >= 1;
+
+  const addMember = async (user: UserHit) => {
+    if (adding) return;
+    setAdding(true);
+    try {
+      await requestMemberOp(convId, [user.userId], true);
+      useConvStore.getState().applyMemberAdd(convId, [user.userId], 0);
+      pushToast(t('chat.addMemberDone'), 'info');
+    } catch {
+      pushToast(t('chat.addMemberFailed'), 'error');
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const removeMember = async (userId: number) => {
+    const ok = await confirm({
+      message: t('chat.removeMemberConfirm', { name: userLabel(userId) }),
+      confirmText: t('chat.removeMember'),
+      danger: true,
+    });
+    if (!ok) return;
+    setRemovingId(userId);
+    try {
+      await requestMemberOp(convId, [userId], false);
+      useConvStore.getState().applyMemberRemove(convId, [userId]);
+      pushToast(t('chat.removeMemberDone'), 'info');
+    } catch {
+      pushToast(t('chat.removeMemberFailed'), 'error');
+    } finally {
+      setRemovingId(0);
+    }
+  };
 
   return (
     <Dialog open={open} onClose={onClose} title={t('chat.infoAria')}>
       <div className="uf-col" style={{ gap: 'var(--sp-3)' }}>
         <div className="uf-row">
-          <Avatar name={conv?.title} size="lg" />
-          <div className="uf-col">
-            <strong>{conversationTitle(conv, convId, selfId)}</strong>
+          <Avatar name={conversationTitle(conv, convId, selfId)} size="lg" />
+          <div className="uf-col" style={{ minWidth: 0 }}>
+            <strong className="truncate">{conversationTitle(conv, convId, selfId)}</strong>
             <span className="uf-faint">{t('chat.infoId', { convId })}</span>
           </div>
         </div>
         <hr className="uf-divider" />
-        <div className="uf-row">
+        <div className="uf-row" style={{ flexWrap: 'wrap' }}>
           <Button
-            icon="list"
+            icon={conv?.pinned ? 'pinOff' : 'pin'}
             onClick={() => {
               togglePinned(convId);
               pushToast(conv?.pinned ? t('chat.unpinned') : t('chat.pinned'), 'info');
@@ -299,7 +362,7 @@ export function ConversationInfoDialog({
             {conv?.pinned ? t('chat.unpin') : t('chat.pin')}
           </Button>
           <Button
-            icon="bell"
+            icon={conv?.muted ? 'volume' : 'volumeOff'}
             onClick={() => {
               toggleMuted(convId);
               pushToast(conv?.muted ? t('chat.unmuted') : t('chat.muted'), 'info');
@@ -308,20 +371,68 @@ export function ConversationInfoDialog({
             {conv?.muted ? t('chat.unmute') : t('chat.mute')}
           </Button>
         </div>
-        {conv?.members?.length ? (
+
+        {isGroup ? (
           <>
             <hr className="uf-divider" />
-            <strong className="uf-label">{t('chat.membersLabel', { n: conv.members.length })}</strong>
-            {conv.members.map((member) => (
-              <div key={member.userId} className="uf-row">
-                <Avatar name={userLabel(member.userId)} size="sm" />
-                <span className="uf-grow truncate">
-                  {userLabel(member.userId)}
-                  {member.userId === selfId ? ` (${t('msg.you')})` : ''}
-                </span>
-                <span className="uf-faint">{member.role === 1 ? t('chat.roleOwner') : t('chat.roleMember')}</span>
+            <div className="uf-row">
+              <strong className="uf-label uf-grow">
+                {t('chat.membersLabel', { n: conv?.memberCount ?? members.length })}
+              </strong>
+              {canManage ? (
+                <Button
+                  small
+                  icon="userPlus"
+                  aria-expanded={addOpen}
+                  onClick={() => setAddOpen((v) => !v)}
+                >
+                  {t('chat.addMember')}
+                </Button>
+              ) : null}
+            </div>
+
+            {addOpen && canManage ? (
+              <div className="uf-memberadd">
+                <UserSearchBox
+                  onPick={(user) => void addMember(user)}
+                  excludeIds={[selfId, ...members.map((m) => m.userId)]}
+                  allowManualId
+                  autoFocus
+                />
+                {adding ? <span className="uf-faint">{t('chat.addMember')}…</span> : null}
               </div>
-            ))}
+            ) : null}
+
+            <div className="uf-memberlist">
+              {members.length === 0 ? (
+                <p className="uf-faint" style={{ margin: 0 }}>{t('chat.membersEmpty')}</p>
+              ) : (
+                members.map((member) => {
+                  const removable =
+                    canManage && member.userId !== selfId && member.role < myRole;
+                  return (
+                    <div key={member.userId} className="uf-row uf-memberrow">
+                      <Avatar name={userLabel(member.userId)} size="sm" />
+                      <span className="uf-grow truncate">
+                        {userLabel(member.userId)}
+                        {member.userId === selfId ? ` (${t('msg.you')})` : ''}
+                      </span>
+                      <span className="uf-faint uf-memberrole">{roleLabel(member.role)}</span>
+                      {removable ? (
+                        <IconButton
+                          icon="trash"
+                          label={`${t('chat.removeMember')}: ${userLabel(member.userId)}`}
+                          size="sm"
+                          danger
+                          disabled={removingId === member.userId}
+                          onClick={() => void removeMember(member.userId)}
+                        />
+                      ) : null}
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </>
         ) : null}
       </div>

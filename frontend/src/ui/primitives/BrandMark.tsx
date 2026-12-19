@@ -1,7 +1,7 @@
 /**
  * UFOT 品牌标记：开环 + 逃逸点。
  * 环顶留 110° 缺口，一点游离在缺口右上方——"未被束缚的思想"。
- * 环用 currentColor（跟随上下文），点固定用品牌主色，保证任何底色上都有品牌色锚点。
+ * 环用 currentColor（跟随上下文），点固定用品牌余烬色（#e85d2a，与 favicon 一致）。
  */
 export function BrandMark({
   size = 32,
@@ -26,7 +26,7 @@ export function BrandMark({
         strokeWidth="4.5"
         strokeLinecap="round"
       />
-      <circle cx="32.5" cy="10.5" r="3.5" fill="var(--primary)" />
+      <circle cx="32.5" cy="10.5" r="3.5" fill="var(--brand-ember, #e85d2a)" />
     </svg>
   );
 }

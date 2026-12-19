@@ -215,8 +215,8 @@ export function Avatar({
   );
 }
 
-export function Spinner() {
-  return <Icon name="spinner" spin className="uf-spinner" />;
+export function Spinner({ className }: { className?: string }) {
+  return <Icon name="spinner" spin className={['uf-spinner', className ?? ''].filter(Boolean).join(' ')} />;
 }
 
 export function EmptyState({

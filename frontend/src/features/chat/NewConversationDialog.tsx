@@ -1,80 +1,85 @@
-/** 新建会话对话框（适配 IM）：单聊（对方用户 ID）/ 群聊（群名 + 成员用户 ID 列表）。 */
+/**
+ * 新建会话对话框：
+ * - 单聊：按显示名搜索用户（940 op5）或直接输入用户 ID 选人；
+ * - 群聊：群名 + 搜索/添加成员（可多个）。
+ * 创建走 930 请求-应答，成功返回 ConvPayload 后直接进入新会话。
+ */
 
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { Button, Field, Tabs, TextInput } from '@/ui/primitives/controls';
+import { Button, Field, IconButton, TextInput } from '@/ui/primitives/controls';
+import { Icon } from '@/ui/primitives/Icon';
+import { UserSearchBox } from './UserSearchBox';
 import { useUiStore } from '@/core/store/ui';
+import { useAuthStore } from '@/core/store/auth';
 import { useConvStore, conversationFromPayload } from '@/core/store/conv';
 import { createConversation } from '@/core/store/bridge';
 import { ConvType } from '@/core/domain/conv';
 import { t } from '@/core/i18n/messages';
+import type { UserHit } from './userSearch';
 
 type Kind = 'direct' | 'group';
 
 export function NewConversationDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate();
   const pushToast = useUiStore((s) => s.pushToast);
+  const selfId = useAuthStore((s) => s.session?.user_id ?? 0);
   const [kind, setKind] = useState<Kind>('direct');
-  const [target, setTarget] = useState('');
+  const [target, setTarget] = useState<UserHit | null>(null);
   const [title, setTitle] = useState('');
-  const [members, setMembers] = useState('');
+  const [members, setMembers] = useState<UserHit[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setKind('direct');
-    setTarget('');
+    setTarget(null);
     setTitle('');
-    setMembers('');
+    setMembers([]);
     setError(null);
     setBusy(false);
   }, [open]);
 
+  const canSubmit =
+    kind === 'direct' ? target !== null : title.trim().length > 0 && members.length > 0;
+
+  const addMember = (user: UserHit) => {
+    setError(null);
+    setMembers((prev) =>
+      prev.some((m) => m.userId === user.userId) ? prev : [...prev, user],
+    );
+  };
+
   const submit = async () => {
-    let memberIds: number[] = [];
-    let convTitle = '';
-    if (kind === 'direct') {
-      const uid = Number(target.trim());
-      if (!Number.isInteger(uid) || uid <= 0) {
-        setError(t('chat.createInvalidTarget'));
-        return;
-      }
-      memberIds = [uid];
-    } else {
-      convTitle = title.trim();
-      memberIds = Array.from(
-        new Set(
-          members
-            .split(/[\s,，]+/)
-            .map((v) => Number(v))
-            .filter((n) => Number.isInteger(n) && n > 0),
-        ),
-      );
-      if (!convTitle || memberIds.length === 0) {
-        setError(t('chat.createInvalidGroup'));
-        return;
-      }
+    if (busy) return;
+    if (!canSubmit) {
+      setError(kind === 'direct' ? t('chat.createInvalidTarget') : t('chat.createInvalidGroup'));
+      return;
     }
     setError(null);
     setBusy(true);
     try {
       const res = await createConversation({
-        title: convTitle,
+        title: kind === 'group' ? title.trim() : '',
         convType: kind === 'group' ? ConvType.GROUP : ConvType.DIRECT,
-        memberIds,
+        memberIds: kind === 'direct' ? [target!.userId] : members.map((m) => m.userId),
       });
       const body = (res.body ?? undefined) as Record<string, unknown> | undefined;
+      let cid = 0;
       if (body && typeof body === 'object') {
         const parsed = conversationFromPayload(body);
-        if (parsed) useConvStore.getState().upsertFromPayload(body);
-        const cid = parsed?.convId ?? Number(body.convId ?? body.conv_id ?? 0);
-        if (cid) navigate(`/chats/${cid}`);
+        if (parsed) {
+          useConvStore.getState().upsertFromPayload(body);
+          cid = parsed.convId;
+        }
       }
       onClose();
+      if (cid) navigate(`/chats/${cid}`);
     } catch (err) {
       console.debug('[ufot] create conversation failed', err instanceof Error ? err.message : err);
+      setError(t('chat.createFailed'));
       pushToast(t('chat.createFailed'), 'error');
     } finally {
       setBusy(false);
@@ -89,41 +94,66 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
       actions={
         <>
           <Button onClick={onClose}>{t('common.cancel')}</Button>
-          <Button variant="primary" loading={busy} onClick={() => void submit()}>
+          <Button
+            variant="primary"
+            loading={busy}
+            disabled={!canSubmit}
+            onClick={() => void submit()}
+          >
             {t('chat.create')}
           </Button>
         </>
       }
     >
       <div className="uf-col" style={{ gap: 'var(--sp-4)' }}>
-        <Tabs<Kind>
-          value={kind}
-          onChange={setKind}
-          ariaLabel={t('chat.newChatType')}
-          options={[
-            { value: 'direct', label: t('chat.typeDirect') },
-            { value: 'group', label: t('chat.typeGroup') },
-          ]}
-        />
+        <div className="uf-tabs" role="radiogroup" aria-label={t('chat.newChatType')}>
+          {(['direct', 'group'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={kind === value}
+              className="uf-tab"
+              onClick={() => {
+                setKind(value);
+                setError(null);
+              }}
+            >
+              {value === 'direct' ? t('chat.typeDirect') : t('chat.typeGroup')}
+            </button>
+          ))}
+        </div>
+
         {kind === 'direct' ? (
-          <Field label={t('chat.targetUser')} hint={t('chat.directHint')}>
-            {(id, describedBy) => (
-              <TextInput
-                id={id}
-                value={target}
-                inputMode="numeric"
-                placeholder={t('chat.targetUserPlaceholder')}
-                aria-describedby={describedBy}
-                onChange={(event) => setTarget(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    void submit();
-                  }
-                }}
+          target ? (
+            <div className="uf-picked">
+              <span className="uf-avatar" aria-hidden="true">
+                {target.displayName.trim().slice(0, 1).toUpperCase()}
+              </span>
+              <span className="uf-col uf-grow" style={{ minWidth: 0 }}>
+                <strong className="truncate">{target.displayName}</strong>
+                <span className="uf-faint">ID {target.userId}</span>
+              </span>
+              <IconButton
+                icon="close"
+                label={t('chat.changeUser')}
+                onClick={() => setTarget(null)}
               />
-            )}
-          </Field>
+            </div>
+          ) : (
+            <>
+              <Field label={t('chat.pickUser')} hint={t('chat.directSearchHint')}>
+                {() => (
+                  <UserSearchBox
+                    onPick={setTarget}
+                    excludeIds={[selfId]}
+                    allowManualId
+                    autoFocus
+                  />
+                )}
+              </Field>
+            </>
+          )
         ) : (
           <>
             <Field label={t('chat.groupTitle')}>
@@ -138,19 +168,40 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
                 />
               )}
             </Field>
-            <Field label={t('chat.groupMembers')}>
-              {(id, describedBy) => (
-                <TextInput
-                  id={id}
-                  value={members}
-                  placeholder={t('chat.groupMembersPlaceholder')}
-                  aria-describedby={describedBy}
-                  onChange={(event) => setMembers(event.target.value)}
-                />
+
+            <Field label={t('chat.pickMembers')} hint={t('chat.groupMembersPlaceholder')}>
+              {() => (
+                <>
+                  {members.length > 0 ? (
+                    <div className="uf-chips" aria-label={t('chat.selectedMembers', { n: members.length })}>
+                      {members.map((member) => (
+                        <span key={member.userId} className="uf-chip">
+                          <Icon name="userRound" size="sm" />
+                          <span className="truncate">{member.displayName}</span>
+                          <button
+                            type="button"
+                            className="uf-chip__remove"
+                            aria-label={`${t('chat.removeMember')}: ${member.displayName}`}
+                            title={t('chat.removeMember')}
+                            onClick={() => setMembers((prev) => prev.filter((m) => m.userId !== member.userId))}
+                          >
+                            <Icon name="close" size="sm" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  <UserSearchBox
+                    onPick={addMember}
+                    excludeIds={[selfId, ...members.map((m) => m.userId)]}
+                    allowManualId
+                  />
+                </>
               )}
             </Field>
           </>
         )}
+
         {error ? (
           <div className="uf-formalert" role="alert">
             {error}

@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from '@/ui/primitives/Icon';
+import { BrandMark } from '@/ui/primitives/BrandMark';
 import { IconButton, TextInput } from '@/ui/primitives/controls';
 import { Menu, type MenuItem } from '@/ui/primitives/Menu';
 import { NewConversationDialog } from './NewConversationDialog';
@@ -136,6 +137,9 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
     return (
       <>
         <nav className="uf-sb uf-sb--rail" aria-label={t('chat.layoutList')}>
+          <span className="uf-sb__railbrand" aria-hidden="true">
+            <BrandMark size={22} />
+          </span>
           {onExpand ? (
             <button
               type="button"
@@ -223,11 +227,10 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
   return (
     <>
       <div className="uf-sb">
-        <div className="uf-sb__top">
-          <button type="button" className="uf-sb__new" onClick={() => setNewOpen(true)}>
-            <Icon name="compose" size="sm" />
-            <span>{t('chat.newChat')}</span>
-          </button>
+        <div className="uf-sb__brand">
+          <BrandMark size={22} />
+          <span className="uf-sb__wordmark">UFOT</span>
+          <span className="uf-grow" />
           {onCollapse ? (
             <IconButton icon="panel" label={t('chat.collapseSidebar')} onClick={onCollapse} />
           ) : null}
@@ -238,6 +241,10 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
             onClick={() => useUiStore.getState().setSidebarOpen(false)}
           />
         </div>
+        <button type="button" className="uf-sb__new" onClick={() => setNewOpen(true)}>
+          <Icon name="compose" size="sm" />
+          <span>{t('chat.newChat')}</span>
+        </button>
 
         <div className="uf-sb__search">
           <Icon name="search" size="sm" className="uf-sb__search-icon" />

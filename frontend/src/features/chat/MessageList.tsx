@@ -7,7 +7,8 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { t } from '@/core/i18n/messages';
-import { fetchMediaBlob } from '@/core/domain/media';
+import { downloadMediaBlob, fetchMediaBlob } from '@/core/domain/media';
+import { useUiStore } from '@/core/store/ui';
 import type { ChatMessage, MediaItem } from '@/core/domain/types';
 import { Icon } from '@/ui/primitives/Icon';
 import { Markdown } from '@/ui/primitives/Markdown';
@@ -27,6 +28,49 @@ function statusIcon(status: ChatMessage['status']) {
   if (status === 'delivered') return <Icon name="check" size="sm" />;
   if (status === 'read') return <Icon name="checkDouble" size="sm" />;
   return null;
+}
+
+/** 文件大小紧凑显示。 */
+function formatBytes(size?: number): string {
+  if (!size || size <= 0) return '';
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(size < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(size / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** 非图片附件（音频/文件）：图标 + 文件名 + 大小 + 下载（带鉴权 fetch）。 */
+function AttachmentRow({ media }: { media: MediaItem }) {
+  const pushToast = useUiStore((s) => s.pushToast);
+  const [busy, setBusy] = useState(false);
+  const name = media.name ?? media.mediaId;
+  const download = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await downloadMediaBlob(media.mediaId, name);
+    } catch {
+      pushToast(t('msg.downloadFailed'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="uf-media__item">
+      <Icon name={media.mtype === 2 ? 'mic' : 'file'} size="lg" />
+      <span className="uf-media__name truncate">{name}</span>
+      {media.size ? <span className="uf-faint uf-media__size">{formatBytes(media.size)}</span> : null}
+      <button
+        type="button"
+        className="uf-media__dl"
+        aria-label={`${t('msg.download')}: ${name}`}
+        title={t('msg.download')}
+        disabled={busy}
+        onClick={() => void download()}
+      >
+        {busy ? <Icon name="spinner" size="sm" spin /> : <Icon name="download" size="sm" />}
+      </button>
+    </div>
+  );
 }
 
 /** 图片消息：fetch + blob URL（跨源部署必须带 Authorization），加载中骨架，失败降级文件名。 */
@@ -58,12 +102,7 @@ function MediaPreview({ media }: { media: MediaItem }) {
   }, [media.mediaId, isImage]);
 
   if (!isImage) {
-    return (
-      <div className="uf-media__item">
-        <Icon name={media.mtype === 2 ? 'mic' : 'file'} size="lg" />
-        <span className="uf-faint truncate">{media.name ?? media.mediaId}</span>
-      </div>
-    );
+    return <AttachmentRow media={media} />;
   }
   if (failed) {
     return (
@@ -385,6 +424,10 @@ export function MessageList({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [newCount, setNewCount] = useState(0);
+  // 长历史窗口化：默认渲染最近 80 条，「显示更早的消息」每次再放 80 条。
+  const [limit, setLimit] = useState(80);
+  const prependRef = useRef<{ height: number } | null>(null);
+  const prevCountRef = useRef(messages.length);
   const firstScroll = useRef(true);
   const previousLastKey = useRef<string | null>(null);
   const reduceMotion =
@@ -401,6 +444,24 @@ export function MessageList({
     }
     node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' });
   }, [messages, atBottom, reduceMotion]);
+
+  // 用户在翻看历史时来了新消息：扩大窗口保持可见区不跳动。
+  useEffect(() => {
+    const prev = prevCountRef.current;
+    prevCountRef.current = messages.length;
+    if (messages.length > prev && !atBottom && messages.length > limit) {
+      setLimit((v) => v + (messages.length - prev));
+    }
+  }, [messages.length, atBottom, limit]);
+
+  // 「显示更早的消息」后保持阅读位置（补偿新增高度）。
+  useLayoutEffect(() => {
+    const node = scrollRef.current;
+    const saved = prependRef.current;
+    if (!node || !saved) return;
+    prependRef.current = null;
+    node.scrollTop += node.scrollHeight - saved.height;
+  }, [limit]);
 
   // 记录"离开底部期间"新到的他人消息数量，供回到最新按钮显示。
   useEffect(() => {
@@ -446,6 +507,16 @@ export function MessageList({
     : '';
   const typingOthers = typing.filter((uid) => uid !== currentUserId);
 
+  const visibleStart = Math.max(0, messages.length - limit);
+  const visibleMessages = visibleStart > 0 ? messages.slice(visibleStart) : messages;
+  const hiddenCount = visibleStart;
+
+  const showEarlier = () => {
+    const node = scrollRef.current;
+    if (node) prependRef.current = { height: node.scrollHeight };
+    setLimit((v) => v + 80);
+  };
+
   const jumpToLatest = () => {
     const node = scrollRef.current;
     if (!node) return;
@@ -465,7 +536,13 @@ export function MessageList({
           <div className="uf-thread__empty">{t('msg.empty')}</div>
         ) : null}
 
-        {messages.map((message) => {
+        {hiddenCount > 0 ? (
+          <button type="button" className="uf-earlier" onClick={showEarlier}>
+            {t('msg.showEarlier', { n: hiddenCount })}
+          </button>
+        ) : null}
+
+        {visibleMessages.map((message) => {
           const day = formatDay(message.sentAt);
           const showDay = day !== lastDay;
           lastDay = day;

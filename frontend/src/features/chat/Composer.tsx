@@ -18,12 +18,25 @@ const MAX_TEXT = 2000;
 /** 接近上限才显示计数，避免每敲一字都多一行数字。 */
 const COUNTER_THRESHOLD = Math.floor(MAX_TEXT * 0.75);
 
+/** 常用表情（不引第三方表情包依赖；点击插入光标处）。 */
+const EMOJIS = [
+  '😀', '😄', '😂', '😊', '😉', '😍', '😘', '😎',
+  '🤔', '🫡', '😅', '😭', '😡', '😴', '🥲', '🤗',
+  '👍', '👎', '👏', '🙏', '👌', '🤝', '💪', '👋',
+  '❤️', '🔥', '✨', '🎉', '💯', '🥳', '🤩', '🙂',
+  '😐', '🙄', '😏', '😞', '😢', '😤', '🤯', '😱',
+  '👀', '💬', '✅', '❌', '⭐', '🌙', '☀️', '🌸',
+  '🍃', '☕', '🍜', '🎵', '📷', '📌', '💡', '🚀',
+];
+
 export function Composer({ convId }: { convId: number }) {
   const [text, setText] = useState(() => loadDraft(convId));
   const [pendingMedia, setPendingMedia] = useState<MediaItem[]>([]);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const emojiRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingAt = useRef(0);
@@ -41,6 +54,44 @@ export function Composer({ convId }: { convId: number }) {
       sendTyping(convId, false);
       typingStopTimer.current = null;
     }, 3000);
+  };
+
+  // 表情面板：点外面或 Esc 关闭。
+  useEffect(() => {
+    if (!emojiOpen) return;
+    const onDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (emojiRef.current?.contains(target as Node)) return;
+      if (target?.closest?.('.uf-emoji-toggle')) return;
+      setEmojiOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setEmojiOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [emojiOpen]);
+
+  // 在光标处插入表情（超出上限不插）。
+  const insertEmoji = (emoji: string) => {
+    const node = textareaRef.current;
+    const start = node?.selectionStart ?? text.length;
+    const end = node?.selectionEnd ?? text.length;
+    const next = text.slice(0, start) + emoji + text.slice(end);
+    if (next.length > MAX_TEXT) return;
+    setText(next);
+    reportTyping();
+    window.requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      const pos = start + emoji.length;
+      el.setSelectionRange(pos, pos);
+    });
   };
 
   // 打字状态节流：最多每 2.5s 上报一次 typing=true，避免逐字发包。
@@ -132,6 +183,7 @@ export function Composer({ convId }: { convId: number }) {
     clearDraft(convId);
     setPendingMedia([]);
     setReplyTo(null);
+    setEmojiOpen(false);
     if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
     typingStopTimer.current = null;
     lastTypingAt.current = 0;
@@ -182,6 +234,22 @@ export function Composer({ convId }: { convId: number }) {
           void onPickFiles(event.dataTransfer?.files ?? null);
         }}
       >
+        {emojiOpen ? (
+          <div className="uf-emoji" ref={emojiRef} role="dialog" aria-label={t('composer.emoji')}>
+            {EMOJIS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                className="uf-emoji__btn"
+                aria-label={emoji}
+                onClick={() => insertEmoji(emoji)}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
         {offline ? (
           <div className="uf-composer__offline" role="status">
             <Icon name="wifiOff" size="sm" />
@@ -203,6 +271,17 @@ export function Composer({ convId }: { convId: number }) {
               <span key={media.mediaId} className="uf-chip">
                 <Icon name={media.mtype === 1 ? 'image' : media.mtype === 2 ? 'mic' : 'file'} size="sm" />
                 <span className="truncate">{media.name ?? media.mediaId}</span>
+                <button
+                  type="button"
+                  className="uf-chip__remove"
+                  aria-label={`${t('composer.removeAttachment')}: ${media.name ?? media.mediaId}`}
+                  title={t('composer.removeAttachment')}
+                  onClick={() =>
+                    setPendingMedia((prev) => prev.filter((item) => item.mediaId !== media.mediaId))
+                  }
+                >
+                  <Icon name="close" size="sm" />
+                </button>
               </span>
             ))}
           </div>
@@ -231,6 +310,14 @@ export function Composer({ convId }: { convId: number }) {
             className="uf-composer__attach"
             onClick={() => fileRef.current?.click()}
             disabled={uploading}
+          />
+          <IconButton
+            icon="emoji"
+            label={t('composer.emoji')}
+            className="uf-emoji-toggle"
+            aria-haspopup="dialog"
+            aria-expanded={emojiOpen}
+            onClick={() => setEmojiOpen((v) => !v)}
           />
           <textarea
             ref={textareaRef}

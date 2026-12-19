@@ -15,6 +15,7 @@ interface ProfileState {
   /** 正在请求中的 userId */
   pending: Record<number, true>;
   ensure: (ids: readonly number[]) => void;
+  remember: (userId: number, displayName: string) => void;
   nameOf: (userId: number) => string | undefined;
 }
 
@@ -37,12 +38,15 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
       requestGetUser(id)
         .then((res) => {
           const body = (res.body ?? {}) as Record<string, unknown>;
+          // 服务端 store.User 无 json tag → 返回 Go 字段名 DisplayName（兼容其他写法）。
           const display =
-            typeof body.display_name === 'string'
-              ? body.display_name
-              : typeof body.displayName === 'string'
-                ? body.displayName
-                : '';
+            typeof body.DisplayName === 'string'
+              ? body.DisplayName
+              : typeof body.display_name === 'string'
+                ? body.display_name
+                : typeof body.displayName === 'string'
+                  ? body.displayName
+                  : '';
           set({ names: { ...get().names, [id]: display } });
         })
         .catch(() => {
@@ -54,6 +58,12 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
           set({ pending: next });
         });
     }
+  },
+
+  remember(userId, displayName) {
+    if (!Number.isInteger(userId) || userId <= 0 || !displayName) return;
+    if (get().names[userId] === displayName) return;
+    set({ names: { ...get().names, [userId]: displayName } });
   },
 
   nameOf(userId) {

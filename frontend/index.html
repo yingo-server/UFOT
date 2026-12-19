@@ -27,7 +27,7 @@
           var resolved = mode === 'system' ? (prefersLight ? 'light' : 'dark') : mode;
           document.documentElement.dataset.theme = resolved;
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', resolved === 'light' ? '#ffffff' : '#212121');
+          if (meta) meta.setAttribute('content', resolved === 'light' ? '#ffffff' : '#0b0c0e');
         } catch (e) {}
       })();
     </script>
