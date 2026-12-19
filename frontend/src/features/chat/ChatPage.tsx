@@ -191,7 +191,10 @@ export function ChatPage() {
   }
 
   const subtitleParts: string[] = [];
-  if (conv?.memberCount) subtitleParts.push(t('chat.memberCount', { n: conv.memberCount }));
+  const memberTotal = conv ? (conv.memberCount ?? conv.members?.length ?? 0) : 0;
+  if (conv?.convType === ConvType.GROUP && memberTotal > 0) {
+    subtitleParts.push(t('chat.memberCount', { n: memberTotal }));
+  }
   if (typing.length > 0) subtitleParts.push(t('chat.typing'));
   const subtitle = subtitleParts.join(' · ');
 
