@@ -429,6 +429,163 @@ func convKindToPipe(env *chatpb.Envelope) (uint32, []byte, bool) {
 			return 0, nil, false
 		}
 		return uint32(kinds.KindConvDataRequest), wrapConvReq(op, cid, env.GetRequestId(), body), true
+
+	case kinds.KindRoleSet:
+		cid := env.GetConvId()
+		var userIDs []uint64
+		var role uint32
+		if isJSONPayload(env.Payload) {
+			var raw struct {
+				ConvID       uint64   `json:"conv_id"`
+				ConvIDCamel  uint64   `json:"convId"`
+				UserIDs      []uint64 `json:"user_ids"`
+				UserIDsCamel []uint64 `json:"userIds"`
+				Role         uint32   `json:"role"`
+			}
+			if err := json.Unmarshal(env.Payload, &raw); err != nil {
+				return 0, nil, false
+			}
+			if cid == 0 {
+				cid = raw.ConvID
+				if cid == 0 {
+					cid = raw.ConvIDCamel
+				}
+			}
+			userIDs, role = raw.UserIDs, raw.Role
+			if len(userIDs) == 0 {
+				userIDs = raw.UserIDsCamel
+			}
+		} else {
+			var p chatpb.MemberOp
+			if err := p.Unmarshal(env.Payload); err != nil {
+				return 0, nil, false
+			}
+			if cid == 0 {
+				cid = p.GetConvId()
+			}
+			userIDs, role = p.GetUserIds(), p.GetRole()
+		}
+		body, err := wire.Marshal(wire.MemberOp{ConvID: cid, UserIDs: userIDs, Role: role})
+		if err != nil {
+			return 0, nil, false
+		}
+		return uint32(kinds.KindConvDataRequest), wrapConvReq(
+			convOpSetRole, cid, env.GetRequestId(), body), true
+
+	case kinds.KindMute:
+		cid := env.GetConvId()
+		var until int64
+		if isJSONPayload(env.Payload) {
+			var raw struct {
+				ConvID      uint64 `json:"conv_id"`
+				ConvIDCamel uint64 `json:"convId"`
+				Until       int64  `json:"until"`
+			}
+			if err := json.Unmarshal(env.Payload, &raw); err != nil {
+				return 0, nil, false
+			}
+			if cid == 0 {
+				cid = raw.ConvID
+				if cid == 0 {
+					cid = raw.ConvIDCamel
+				}
+			}
+			until = raw.Until
+		} else {
+			var p chatpb.MutePayload
+			if err := p.Unmarshal(env.Payload); err != nil {
+				return 0, nil, false
+			}
+			if cid == 0 {
+				cid = p.GetConvId()
+			}
+			until = int64(p.GetUntil())
+		}
+		body, err := wire.Marshal(wire.MutePayload{ConvID: cid, Until: until})
+		if err != nil {
+			return 0, nil, false
+		}
+		return uint32(kinds.KindConvDataRequest), wrapConvReq(
+			convOpMute, cid, env.GetRequestId(), body), true
+
+	case kinds.KindPin:
+		cid := env.GetConvId()
+		var msgID uint64
+		var pinned bool
+		if isJSONPayload(env.Payload) {
+			var raw struct {
+				ConvID      uint64 `json:"conv_id"`
+				ConvIDCamel uint64 `json:"convId"`
+				MsgID       uint64 `json:"msg_id"`
+				MsgIDCamel  uint64 `json:"msgId"`
+				Pinned      bool   `json:"pinned"`
+			}
+			if err := json.Unmarshal(env.Payload, &raw); err != nil {
+				return 0, nil, false
+			}
+			if cid == 0 {
+				cid = raw.ConvID
+				if cid == 0 {
+					cid = raw.ConvIDCamel
+				}
+			}
+			msgID = raw.MsgID
+			if msgID == 0 {
+				msgID = raw.MsgIDCamel
+			}
+			pinned = raw.Pinned
+		} else {
+			var p chatpb.PinPayload
+			if err := p.Unmarshal(env.Payload); err != nil {
+				return 0, nil, false
+			}
+			if cid == 0 {
+				cid = p.GetConvId()
+			}
+			msgID, pinned = p.GetMsgId(), p.GetPinned()
+		}
+		body, err := wire.Marshal(wire.PinPayload{ConvID: cid, MsgID: msgID, Pinned: pinned})
+		if err != nil {
+			return 0, nil, false
+		}
+		return uint32(kinds.KindConvDataRequest), wrapConvReq(
+			convOpPin, cid, env.GetRequestId(), body), true
+
+	case kinds.KindDraft:
+		cid := env.GetConvId()
+		var text string
+		if isJSONPayload(env.Payload) {
+			var raw struct {
+				ConvID      uint64 `json:"conv_id"`
+				ConvIDCamel uint64 `json:"convId"`
+				Text        string `json:"text"`
+			}
+			if err := json.Unmarshal(env.Payload, &raw); err != nil {
+				return 0, nil, false
+			}
+			if cid == 0 {
+				cid = raw.ConvID
+				if cid == 0 {
+					cid = raw.ConvIDCamel
+				}
+			}
+			text = raw.Text
+		} else {
+			var p chatpb.Draft
+			if err := p.Unmarshal(env.Payload); err != nil {
+				return 0, nil, false
+			}
+			if cid == 0 {
+				cid = p.GetConvId()
+			}
+			text = p.GetText()
+		}
+		body, err := wire.Marshal(wire.DraftPayload{ConvID: cid, Text: text})
+		if err != nil {
+			return 0, nil, false
+		}
+		return uint32(kinds.KindConvDataRequest), wrapConvReq(
+			convOpDraft, cid, env.GetRequestId(), body), true
 	}
 	return 0, nil, false
 }
@@ -437,7 +594,11 @@ const (
 	convOpCreate       = 1
 	convOpAddMember    = 2
 	convOpRemoveMember = 3
+	convOpSetRole      = 4
 	convOpGetMeta      = 5
+	convOpMute         = 8
+	convOpPin          = 9
+	convOpDraft        = 10
 )
 
 type convDataReq struct {

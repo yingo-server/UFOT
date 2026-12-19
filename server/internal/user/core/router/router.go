@@ -403,6 +403,16 @@ func (r *Router) HandleDownstream(fr *proto.Frame) {
 		r.executeKicked(env)
 		return
 	}
+	// 500-599 管理下行（500 ADMIN_BROADCAST / 501 ANNOUNCE / 502 MAINTENANCE）：
+	// 没有 user_id/conn_id 目标时是全局广播 → 投给全部在线连接。
+	if env.Kind >= 500 && env.Kind < 600 && env.GetUserId() == 0 && env.GetConvId() == 0 && connID == 0 {
+		if b, err := frame.Encode(env); err == nil {
+			if all, ok := r.sess.(interface{ BroadcastAll([]byte) int }); ok {
+				all.BroadcastAll(b)
+				return
+			}
+		}
+	}
 	r.deliver(env, connID, fr.PreEncoded)
 }
 

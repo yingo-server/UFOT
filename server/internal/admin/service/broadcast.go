@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -105,4 +106,80 @@ func validateBroadcast(in BroadcastInput) error {
 		}
 	}
 	return nil
+}
+
+// AnnounceInput is the POST /api/v1/announce body (kind 501).
+type AnnounceInput struct {
+	Title string `json:"title"`
+	Text  string `json:"text"`
+	Level string `json:"level,omitempty"` // info / warning / critical
+}
+
+// MaintenanceInput is the POST /api/v1/maintenance body (kind 502).
+type MaintenanceInput struct {
+	BeginAt int64  `json:"begin_at,omitempty"`
+	EndAt   int64  `json:"end_at,omitempty"`
+	Message string `json:"message"`
+}
+
+// NoticeResult is the send response for announce/maintenance.
+type NoticeResult struct {
+	Sent      bool   `json:"sent"`
+	FrameKind uint32 `json:"frame_kind"`
+}
+
+// SendAnnounce injects a 501 ANNOUNCE frame to all online clients.
+func (s *BroadcastService) SendAnnounce(ctx context.Context, actor *identity.Admin, in AnnounceInput) (NoticeResult, error) {
+	if strings.TrimSpace(in.Text) == "" {
+		return NoticeResult{}, fmt.Errorf("%w: text required", ErrInvalid)
+	}
+	if utf8.RuneCountInString(in.Text) > 2000 || utf8.RuneCountInString(in.Title) > 120 {
+		return NoticeResult{}, fmt.Errorf("%w: announce too long", ErrInvalid)
+	}
+	level := in.Level
+	switch level {
+	case "", "info":
+		level = "info"
+	case "warning", "critical":
+	default:
+		return NoticeResult{}, fmt.Errorf("%w: level must be info|warning|critical", ErrInvalid)
+	}
+	payload := map[string]any{"title": in.Title, "text": in.Text, "level": level,
+		"by": actorName(actor), "at": s.now().UnixMilli()}
+	res, err := auditshim.Do(ctx, s.audit, auditshim.Meta{
+		Actor: actorName(actor), Action: "announce.send", Subject: "announce",
+		Detail: map[string]any{"title": in.Title, "level": level, "text_len": utf8.RuneCountInString(in.Text)},
+	}, func(ctx context.Context) (NoticeResult, error) {
+		if _, err := injectJSON(ctx, s.dispatch, kinds.KindAnnounce, bridgeproxy.Target{}, payload); err != nil {
+			return NoticeResult{}, err
+		}
+		return NoticeResult{Sent: true, FrameKind: kinds.KindAnnounce}, nil
+	})
+	return res, err
+}
+
+// SendMaintenance injects a 502 MAINTENANCE frame to all online clients.
+func (s *BroadcastService) SendMaintenance(ctx context.Context, actor *identity.Admin, in MaintenanceInput) (NoticeResult, error) {
+	if strings.TrimSpace(in.Message) == "" {
+		return NoticeResult{}, fmt.Errorf("%w: message required", ErrInvalid)
+	}
+	if utf8.RuneCountInString(in.Message) > 500 {
+		return NoticeResult{}, fmt.Errorf("%w: message too long", ErrInvalid)
+	}
+	if in.BeginAt < 0 || in.EndAt < 0 || (in.EndAt != 0 && in.EndAt < in.BeginAt) {
+		return NoticeResult{}, fmt.Errorf("%w: invalid maintenance window", ErrInvalid)
+	}
+	payload := map[string]any{"begin_at": in.BeginAt, "end_at": in.EndAt,
+		"message": in.Message, "by": actorName(actor), "at": s.now().UnixMilli()}
+	res, err := auditshim.Do(ctx, s.audit, auditshim.Meta{
+		Actor: actorName(actor), Action: "maintenance.send", Subject: "maintenance",
+		Detail: map[string]any{"begin_at": in.BeginAt, "end_at": in.EndAt,
+			"message_len": utf8.RuneCountInString(in.Message)},
+	}, func(ctx context.Context) (NoticeResult, error) {
+		if _, err := injectJSON(ctx, s.dispatch, kinds.KindMaintenance, bridgeproxy.Target{}, payload); err != nil {
+			return NoticeResult{}, err
+		}
+		return NoticeResult{Sent: true, FrameKind: kinds.KindMaintenance}, nil
+	})
+	return res, err
 }

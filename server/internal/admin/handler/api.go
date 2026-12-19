@@ -140,6 +140,8 @@ func (a *API) Routes() []Route {
 		{Method: http.MethodPut, Pattern: "/api/v1/flags", Permission: middleware.PermFlagWrite, HighRisk: true, Handler: a.handleFlagSet},
 		// broadcast
 		{Method: http.MethodPost, Pattern: "/api/v1/broadcast", Permission: middleware.PermBroadcast, HighRisk: true, Handler: a.handleBroadcast},
+		{Method: http.MethodPost, Pattern: "/api/v1/announce", Permission: middleware.PermBroadcast, HighRisk: true, Handler: a.handleAnnounce},
+		{Method: http.MethodPost, Pattern: "/api/v1/maintenance", Permission: middleware.PermBroadcast, HighRisk: true, Handler: a.handleMaintenance},
 		// audit
 		{Method: http.MethodGet, Pattern: "/api/v1/audit", Permission: middleware.PermAuditRead, Handler: a.handleAudit},
 		// archive

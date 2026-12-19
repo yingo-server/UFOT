@@ -543,6 +543,16 @@ func (p *Pipe) dispatch(ctx context.Context, req Req) {
 			return
 		}
 		p.lg.Debug("pipe: unhandled kind", "kind", kinds.KindName(req.Kind))
+	case uint32(kinds.KindResume): // 6 → 7 RESUME_RESULT
+		p.onResume(ctx, req)
+	case uint32(kinds.KindMsgSync): // 110 会话内 SYNC（与 8 同一实现）
+		p.onSyncRequest(ctx, req)
+	case uint32(kinds.KindMsgSearch): // 111 会话内消息搜索
+		p.onMsgSearch(ctx, req)
+	case uint32(kinds.KindProfileUpdate): // 450 安全字段资料更新（→ 941）
+		p.onProfileUpdate(ctx, req)
+	case uint32(kinds.KindBlock), uint32(kinds.KindUnblock): // 451/452 → 941
+		p.onBlock(ctx, req)
 	case uint32(kinds.KindReport): // 453 report → sys_reports (FE-1a #4, flag-gated)
 		if p.msgDomainV2() {
 			p.onReport(ctx, req)
@@ -656,9 +666,29 @@ func (p *Pipe) onSyncRequest(ctx context.Context, req Req) {
 		p.reply(buildErrEnv(req, 500, "read failed"))
 		return
 	}
+	var toSeq uint64
 	for _, m := range rows {
 		pl := p.fl.buildMsgNewPayload(hotToPending(m))
 		p.reply(&env{Kind: uint32(kinds.KindMsgNew), ConvID: uint64(cid), UserID: req.UserID, Payload: pl})
+		if uint64(m.Seq) > toSeq {
+			toSeq = uint64(m.Seq)
+		}
+	}
+	// 9 SYNC_RESULT terminal frame: tells the client the replay is over and
+	// whether more pages remain (limit hit). Carries the original request_id.
+	limitHit := false
+	if int(r.Limit) > 0 && len(rows) >= int(r.Limit) {
+		limitHit = true
+	}
+	fromSeq := r.SinceSeq
+	if toSeq < fromSeq {
+		toSeq = fromSeq
+	}
+	if pl, err := wire.Marshal(wire.SyncResult{
+		ConvID: uint64(cid), FromSeq: fromSeq, ToSeq: toSeq, HasMore: limitHit,
+	}); err == nil {
+		p.reply(&env{Kind: uint32(kinds.KindSyncResult), UserID: req.UserID,
+			RequestID: req.RequestID, Payload: pl})
 	}
 }
 

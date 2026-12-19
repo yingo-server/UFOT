@@ -358,3 +358,84 @@ func Marshal(v any) ([]byte, error) { return json.Marshal(v) }
 
 // Unmarshal is json.Unmarshal with the error passed through.
 func Unmarshal(b []byte, v any) error { return json.Unmarshal(b, v) }
+
+// ---------------------------------------------------------------------------
+// 未实现 kinds 补齐（7/9/110/111/213/220/221/231/450/451/452）。
+// 字段名沿用既有契约的 camelCase（与浏览器 JSON payload 一致）。
+// ---------------------------------------------------------------------------
+
+// Resume / ResumeResult (6 → 7)：按会话补拉确认。
+type Resume struct {
+	SessionID string `json:"sessionId,omitempty"`
+	ConvID    uint64 `json:"convId,omitempty"`
+	LastSeq   uint64 `json:"lastSeq,omitempty"`
+}
+
+type ResumeResult struct {
+	ConvID    uint64 `json:"convId,omitempty"`
+	FromSeq   uint64 `json:"fromSeq,omitempty"`
+	Complete  bool   `json:"complete,omitempty"`
+	ServerSeq uint64 `json:"serverSeq,omitempty"`
+}
+
+// SyncResult (9)：SYNC 补拉回放结束的终态帧。
+type SyncResult struct {
+	ConvID  uint64 `json:"convId,omitempty"`
+	FromSeq uint64 `json:"fromSeq,omitempty"`
+	ToSeq   uint64 `json:"toSeq,omitempty"`
+	HasMore bool   `json:"hasMore,omitempty"`
+}
+
+// MsgSearchRequest / MsgSearchResult (111)：会话内明文搜索（成员校验后扫描最近消息）。
+type MsgSearchRequest struct {
+	ConvID uint64 `json:"convId,omitempty"`
+	Query  string `json:"query,omitempty"`
+	Limit  uint32 `json:"limit,omitempty"`
+}
+
+type MsgSearchHit struct {
+	MsgID    uint64 `json:"msgId,omitempty"`
+	Seq      uint64 `json:"seq,omitempty"`
+	SenderID uint64 `json:"senderId,omitempty"`
+	SentAt   int64  `json:"sentAt,omitempty"`
+	Text     string `json:"text,omitempty"`
+	Recalled bool   `json:"recalled,omitempty"`
+}
+
+type MsgSearchResult struct {
+	Items   []MsgSearchHit `json:"items,omitempty"`
+	HasMore bool           `json:"hasMore,omitempty"`
+}
+
+// MutePayload (220)：会话内禁言（muted_until，秒）。
+type MutePayload struct {
+	ConvID uint64 `json:"convId,omitempty"`
+	Until  int64  `json:"until,omitempty"`
+}
+
+// PinPayload (221)：置顶（msg_id=0 表示会话置顶，>0 表示置顶消息）。
+type PinPayload struct {
+	ConvID uint64 `json:"convId,omitempty"`
+	MsgID  uint64 `json:"msgId,omitempty"`
+	Pinned bool   `json:"pinned,omitempty"`
+}
+
+// DraftPayload (231)：会话草稿同步。
+type DraftPayload struct {
+	ConvID uint64 `json:"convId,omitempty"`
+	Text   string `json:"text,omitempty"`
+}
+
+// ProfileUpdate (450)：安全字段的自我资料更新。
+type ProfileUpdate struct {
+	DisplayName   string `json:"displayName,omitempty"`
+	AvatarMediaID string `json:"avatarMediaId,omitempty"`
+	Bio           string `json:"bio,omitempty"`
+}
+
+// BlockPayload (451/452)：拉黑/取消拉黑的目标用户。
+type BlockPayload struct {
+	UserID uint64 `json:"userId,omitempty"`
+}
+
+// RoleSetPayload (213)：与 MemberOp 同形（convId/userIds/role）。

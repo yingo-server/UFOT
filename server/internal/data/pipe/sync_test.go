@@ -51,6 +51,20 @@ func TestSyncRequestReplaysGap(t *testing.T) {
 		t.Fatalf("replayed seq = %d, want 5 (only the gap; 1,2 precede sinceSeq)", got.Seq)
 	}
 
+	// The replay ends with 9 SYNC_RESULT (new terminal frame) carrying the
+	// range and hasMore=false.
+	term := waitEnv(t, p.Outbound())
+	if term.Kind != uint32(kinds.KindSyncResult) {
+		t.Fatalf("terminal frame kind = %d, want SYNC_RESULT(%d)", term.Kind, kinds.KindSyncResult)
+	}
+	var sr wire.SyncResult
+	if err := wire.Unmarshal(term.Payload, &sr); err != nil {
+		t.Fatalf("SYNC_RESULT payload: %v (%s)", err, term.Payload)
+	}
+	if sr.ConvID != uint64(cid) || sr.FromSeq != 2 || sr.ToSeq != 5 || sr.HasMore {
+		t.Fatalf("SYNC_RESULT = %+v, want {conv:%d from:2 to:5 hasMore:false}", sr, cid)
+	}
+
 	// No extra frames: seq 1 and 2 must NOT be replayed.
 	select {
 	case extra := <-p.Outbound():

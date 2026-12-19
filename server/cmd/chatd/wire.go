@@ -127,6 +127,12 @@ func buildRoutes() map[uint32][]router.Target {
 
 	// Requests executed by the data layer.
 	rt[kinds.KindMsgSend] = toData("data.101")
+	// 6 RESUME → data 层回 7 RESUME_RESULT（带会话高水位）。
+	rt[kinds.KindResume] = toData("data.resume")
+	// 110 MSG_SYNC → 复用 SYNC 补拉实现；仅上行方向。
+	rt[kinds.KindMsgSync] = toData("data.sync")
+	// 111 MSG_SEARCH：上行 data.search，下行由 buildRoutesFromData 覆盖回 user。
+	rt[kinds.KindMsgSearch] = toData("data.search")
 	// SYNC_REQUEST (8): gap recovery (断线补拉); dispatched to pipe.onSyncRequest.
 	rt[kinds.KindSyncRequest] = toData("data.8")
 	// Conversation user kinds are translated to 930 by the FrameSource.
@@ -134,9 +140,17 @@ func buildRoutes() map[uint32][]router.Target {
 	rt[kinds.KindConvUpdate] = toData("data.conv.update")
 	rt[kinds.KindMemberAdd] = toData("data.conv.member.add")
 	rt[kinds.KindMemberRemove] = toData("data.conv.member.remove")
+	rt[kinds.KindRoleSet] = toData("data.conv.role.set")
+	rt[kinds.KindMute] = toData("data.conv.mute")
+	rt[kinds.KindPin] = toData("data.conv.pin")
+	rt[kinds.KindDraft] = toData("data.conv.draft")
 	rt[kinds.KindReadHistory] = toData("data.920")
 	rt[kinds.KindConvDataRequest] = toData("data.930")
 	rt[kinds.KindIdentityRequest] = toData("data.940")
+	// 450/451/452 直投 data pipe 的安全处理器（不经过可信的 940 op1）。
+	rt[kinds.KindProfileUpdate] = toData("data.profile.update")
+	rt[kinds.KindBlock] = toData("data.user.block")
+	rt[kinds.KindUnblock] = toData("data.user.unblock")
 	rt[kinds.KindSecurityRequest] = toData("data.960")
 	rt[kinds.KindFlagGet] = toData("data.970")
 	rt[kinds.KindFlagSet] = toData("data.971")
@@ -177,6 +191,9 @@ func buildRoutes() map[uint32][]router.Target {
 	rt[kinds.KindIdentityResult] = toUser("sys.data.result")
 	rt[kinds.KindFlagResult] = toUser("sys.data.result")
 	rt[kinds.KindJobStatus] = toData("data.981")
+	// 7 RESUME_RESULT / 9 SYNC_RESULT：仅数据层产生，按 user_id 回用户层。
+	rt[kinds.KindResumeResult] = toUser("sys.resume.result")
+	rt[kinds.KindSyncResult] = toUser("sys.sync.result")
 
 	// 910 SHUTDOWN_NOTICE: the default table also targets "admin"; embedded
 	// attaches no admin frame layer (management speaks HTTP AdminAPI), so keep
@@ -227,6 +244,8 @@ func buildRoutesFromData() map[uint32][]router.Target {
 		// 14 WATERMARK 只由数据层产生（客户端上行不可能出现），显式登记让
 		// 数据源层覆盖表也一致地指向 user 层，避免将来新增 14 号上行时回环。
 		kinds.KindWatermark: toUser("sys.watermark"),
+		// 111 MSG_SEARCH 的应答复用同一 kind（按来源层区分：上行→data，下行→user）。
+		kinds.KindMsgSearch: toUser("sys.search.result"),
 	}
 }
 

@@ -25,6 +25,11 @@ func defaultCaps() map[string][]kinds.Kind {
 			kinds.KindWatermark,
 			kinds.KindReadHistoryResult, kinds.KindConvDataResult, kinds.KindConvPayload,
 			kinds.KindIdentityResult, kinds.KindFlagResult, kinds.KindJobStatus,
+			// 未实现 kinds 补齐后数据层的收发能力（7/9/111 下行与 6/110/111/450/451/452 上行）。
+			kinds.KindResume, kinds.KindResumeResult, kinds.KindSyncResult,
+			kinds.KindMsgSync, kinds.KindMsgSearch, kinds.KindProfileUpdate,
+			kinds.KindBlock, kinds.KindUnblock, kinds.KindRoleSet,
+			kinds.KindMute, kinds.KindPin, kinds.KindDraft,
 			// 回执/输入中/presence/撤回：上行请求与下行事件共用这些 kind
 			// （能力表按层不按方向区分；回程帧 SrcLayer=data 也须通过）。
 			kinds.KindMsgRead, kinds.KindMsgDelivered, kinds.KindMsgDelete, kinds.KindMsgRecall,
@@ -55,6 +60,7 @@ func allUserKinds() []kinds.Kind {
 		// 14 WATERMARK：数据层 → 用户层 → 客户端的水位线下行（v1.2 §1.1）。
 		kinds.KindWatermark,
 		kinds.KindMsgEdit, kinds.KindMsgDelete, kinds.KindMsgRecall, kinds.KindMsgForward, kinds.KindMsgSync, kinds.KindMsgSearch,
+		kinds.KindResume, kinds.KindResumeResult, kinds.KindSyncResult,
 		kinds.KindConvCreate, kinds.KindConvUpdate, kinds.KindConvPayload, kinds.KindMemberAdd, kinds.KindMemberRemove,
 		kinds.KindMemberUpdate, kinds.KindRoleSet, kinds.KindMute, kinds.KindPin, kinds.KindTyping, kinds.KindDraft,
 		kinds.KindConvDataResult,

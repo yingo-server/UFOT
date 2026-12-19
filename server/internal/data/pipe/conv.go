@@ -36,7 +36,22 @@ const (
 	// 枚举自己的会话（用户面无 HTTP 列举端点，930 又不在用户层能力表内），
 	// 只能被动等 202 事件——新设备登录后会话列表是空的。
 	convOpListMine = 7
+	// 下列 op 是 930 数据通道内部号（不对应 chatpb 常量）：
+	//  8 = MUTE (220) 自禁言至 until（秒）
+	//  9 = PIN  (221) 置顶（msg_id=0 会话置顶 / >0 置顶消息）
+	// 10 = DRAFT(231) 会话草稿
+	convOpMute  = 8
+	convOpPin   = 9
+	convOpDraft = 10
 )
+
+// convPrefsStore 是未来 kinds 的可选存储扩展。sqlite.DB 实现了它；
+// 老的测试 fake 没有实现时按 "unsupported" 返回错误而不影响编译。
+type convPrefsStore interface {
+	SetMemberMutedUntil(ctx context.Context, cid, uid, until int64) error
+	SetMessagePin(ctx context.Context, cid, msgID, by int64, pinned bool) error
+	SetDraft(ctx context.Context, cid, uid int64, text string) error
+}
 
 // Conversation types (proto chat.v1: 1 direct, 2 group).
 const (
@@ -104,6 +119,12 @@ func (d *convDomain) handle(ctx context.Context, senderUID int64, op uint32, cid
 		return d.listMembers(ctx, senderUID, cid)
 	case convOpListMine:
 		return d.listMine(ctx, senderUID)
+	case convOpMute:
+		return d.setMute(ctx, senderUID, int64(cid), body)
+	case convOpPin:
+		return d.setPin(ctx, senderUID, int64(cid), body)
+	case convOpDraft:
+		return d.setDraft(ctx, senderUID, int64(cid), body)
 	}
 	return convResult{Op: op, Error: "unknown op"}
 }
@@ -337,6 +358,98 @@ func (d *convDomain) getMeta(ctx context.Context, actor int64, cid uint64) convR
 	out.LastSeq = d.lastSeqFor(ctx, int64(cid))
 	pl, _ := wire.Marshal(out)
 	return convResult{Op: convOpGetMeta, OK: true, Cid: int64(cid), Payload: pl}
+}
+
+// prefs 返回可选的存储扩展；未实现时返回 nil。
+func (d *convDomain) prefs() convPrefsStore {
+	if s, ok := d.conv.(convPrefsStore); ok {
+		return s
+	}
+	return nil
+}
+
+// setMute 处理 220 MUTE（经 930 op8）：把调用者自己的 muted_until 写进成员行。
+// 注意与客户端"通知静音"无关——muted_until 是发送禁言（msg.admit 会拒绝）。
+func (d *convDomain) setMute(ctx context.Context, actor, cid int64, body []byte) convResult {
+	var p wire.MutePayload
+	if err := wire.Unmarshal(body, &p); err != nil {
+		return convResult{Op: convOpMute, Error: "bad payload"}
+	}
+	if cid == 0 {
+		cid = int64(p.ConvID)
+	}
+	if cid == 0 || actor <= 0 {
+		return convResult{Op: convOpMute, Error: "missing conv"}
+	}
+	if _, err := d.conv.CheckMember(ctx, cid, actor); err != nil {
+		return convResult{Op: convOpMute, Error: "forbidden: not a member"}
+	}
+	if p.Until < 0 {
+		return convResult{Op: convOpMute, Error: "bad until"}
+	}
+	st := d.prefs()
+	if st == nil {
+		return convResult{Op: convOpMute, Error: "mute unsupported"}
+	}
+	if err := st.SetMemberMutedUntil(ctx, cid, actor, p.Until); err != nil {
+		return convResult{Op: convOpMute, Error: err.Error()}
+	}
+	d.cache.InvalidateMember(cache.MemberKey{Cid: cid, UID: actor})
+	return convResult{Op: convOpMute, OK: true, Cid: cid}
+}
+
+// setPin 处理 221 PIN（经 930 op9）：msg_id=0 记调用者会话置顶，
+// msg_id>0 记消息置顶（任意成员可置顶/取消，幂等）。
+func (d *convDomain) setPin(ctx context.Context, actor, cid int64, body []byte) convResult {
+	var p wire.PinPayload
+	if err := wire.Unmarshal(body, &p); err != nil {
+		return convResult{Op: convOpPin, Error: "bad payload"}
+	}
+	if cid == 0 {
+		cid = int64(p.ConvID)
+	}
+	if cid == 0 || actor <= 0 {
+		return convResult{Op: convOpPin, Error: "missing conv"}
+	}
+	if _, err := d.conv.CheckMember(ctx, cid, actor); err != nil {
+		return convResult{Op: convOpPin, Error: "forbidden: not a member"}
+	}
+	st := d.prefs()
+	if st == nil {
+		return convResult{Op: convOpPin, Error: "pin unsupported"}
+	}
+	if err := st.SetMessagePin(ctx, cid, int64(p.MsgID), actor, p.Pinned); err != nil {
+		return convResult{Op: convOpPin, Error: err.Error()}
+	}
+	return convResult{Op: convOpPin, OK: true, Cid: cid}
+}
+
+// setDraft 处理 231 DRAFT（经 930 op10）：保存调用者在该会话的草稿。
+func (d *convDomain) setDraft(ctx context.Context, actor, cid int64, body []byte) convResult {
+	var p wire.DraftPayload
+	if err := wire.Unmarshal(body, &p); err != nil {
+		return convResult{Op: convOpDraft, Error: "bad payload"}
+	}
+	if cid == 0 {
+		cid = int64(p.ConvID)
+	}
+	if cid == 0 || actor <= 0 {
+		return convResult{Op: convOpDraft, Error: "missing conv"}
+	}
+	if _, err := d.conv.CheckMember(ctx, cid, actor); err != nil {
+		return convResult{Op: convOpDraft, Error: "forbidden: not a member"}
+	}
+	if utf8.RuneCountInString(p.Text) > 2000 {
+		return convResult{Op: convOpDraft, Error: "draft too long"}
+	}
+	st := d.prefs()
+	if st == nil {
+		return convResult{Op: convOpDraft, Error: "draft unsupported"}
+	}
+	if err := st.SetDraft(ctx, cid, actor, p.Text); err != nil {
+		return convResult{Op: convOpDraft, Error: err.Error()}
+	}
+	return convResult{Op: convOpDraft, OK: true, Cid: cid}
 }
 
 func (d *convDomain) listMembers(ctx context.Context, actor int64, cid uint64) convResult {

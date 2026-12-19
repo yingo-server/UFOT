@@ -52,3 +52,35 @@ func (a *API) handleAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	middleware.WriteJSON(w, r, http.StatusOK, page)
 }
+
+// handleAnnounce injects 501 ANNOUNCE (owner/admin broadcast permission).
+func (a *API) handleAnnounce(w http.ResponseWriter, r *http.Request) {
+	var req service.AnnounceInput
+	if err := decodeJSON(w, r, &req); err != nil {
+		a.writeServiceError(w, r, err)
+		return
+	}
+	actor := middleware.IdentityFrom(r.Context())
+	res, err := a.deps.Broadcast.SendAnnounce(r.Context(), actor, req)
+	if err != nil {
+		a.writeServiceError(w, r, err)
+		return
+	}
+	middleware.WriteJSON(w, r, http.StatusOK, res)
+}
+
+// handleMaintenance injects 502 MAINTENANCE.
+func (a *API) handleMaintenance(w http.ResponseWriter, r *http.Request) {
+	var req service.MaintenanceInput
+	if err := decodeJSON(w, r, &req); err != nil {
+		a.writeServiceError(w, r, err)
+		return
+	}
+	actor := middleware.IdentityFrom(r.Context())
+	res, err := a.deps.Broadcast.SendMaintenance(r.Context(), actor, req)
+	if err != nil {
+		a.writeServiceError(w, r, err)
+		return
+	}
+	middleware.WriteJSON(w, r, http.StatusOK, res)
+}

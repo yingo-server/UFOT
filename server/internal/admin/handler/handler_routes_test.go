@@ -34,6 +34,10 @@ func bodyOf(rt handler.Route) string {
 		return `{"key":"registration.enabled","value":"false"}`
 	case "/api/v1/broadcast":
 		return `{"text":"hello everyone"}`
+	case "/api/v1/announce":
+		return `{"title":"notice","text":"hello everyone","level":"info"}`
+	case "/api/v1/maintenance":
+		return `{"message":"maintenance soon","begin_at":1,"end_at":2}`
 	default:
 		return ""
 	}

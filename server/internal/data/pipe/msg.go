@@ -56,6 +56,26 @@ func (d *msgDomain) admit(ctx context.Context, cid, sender int64, p wire.Message
 	if m.MutedUntil != 0 && m.MutedUntil > sentAt/1000 {
 		return msgAdmit{Code: 403, Reason: "muted"}
 	}
+	// 451 BLOCK enforcement (direct chats): if the peer has blocked the
+	// sender, reject the send. Groups are unaffected. Optional capability so
+	// older test fakes without identity_blocks stay valid.
+	if meta, err := d.conv.GetConvMeta(ctx, cid); err == nil && meta != nil && meta.CType == 1 {
+		if members, err := d.conv.ListMembers(ctx, cid); err == nil {
+			type blocker interface {
+				IsBlocked(ctx context.Context, uid, target int64) (bool, error)
+			}
+			if bs, ok := d.conv.(blocker); ok {
+				for _, other := range members {
+					if other.UID == sender {
+						continue
+					}
+					if blocked, err := bs.IsBlocked(ctx, other.UID, sender); err == nil && blocked {
+						return msgAdmit{Code: 403, Reason: "blocked"}
+					}
+				}
+			}
+		}
+	}
 
 	// 3. admitted: payload stored verbatim (store never parses content).
 	pm := &store.PendingMsg{
