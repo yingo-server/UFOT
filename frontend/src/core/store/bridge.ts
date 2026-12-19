@@ -447,6 +447,13 @@ function handleFrame(frame: {
         : appliedList[appliedList.length - 1];
       if (applied?.forwardFrom) settleForwards(applied.forwardFrom.convId, applied.forwardFrom.msgId);
       if (applied) conv.touch(convId, applied as ChatMessage);
+      // 未在读这个会话（或页面在后台）时累计未读；静音会话不计数。
+      const selfId = useAuthStore.getState().session?.user_id ?? 0;
+      const hash = typeof location !== 'undefined' ? location.hash : '';
+      const viewing = hash.includes(`/chats/${convId}`) && typeof document !== 'undefined' && !document.hidden;
+      if (applied && applied.senderId !== selfId && !viewing) {
+        useConvStore.getState().bumpUnread(convId);
+      }
       break;
     }
     case Kind.MSG_ACK: {

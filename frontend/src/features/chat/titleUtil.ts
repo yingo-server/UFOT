@@ -43,6 +43,7 @@ export function previewText(text: string): string {
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s{0,3}(?:[-*+]|\d+\.)\s+/gm, '')
     .replace(/[*_~>#]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
