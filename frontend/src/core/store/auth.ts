@@ -20,11 +20,14 @@ interface AuthState {
   methodsError: string | null;
   busy: boolean;
   error: string | null;
+  /** 最近一次失败的机器码（如 EMAIL_TAKEN）——仅用于 UI 分支（如引导去登录），不展示。 */
+  errorCode: string | null;
   notice: string | null;
 
   loadMethods: (signal?: AbortSignal) => Promise<void>;
   restore: () => Promise<void>;
-  login: (input: LoginInput) => Promise<void>;
+  register: (input: RegisterInput) => Promise<boolean>;
+  loginWithPassword: (input: LoginInput) => Promise<boolean>;
   logout: () => Promise<void>;
   setPassword: (password: string) => Promise<void>;
   updateProfile: (patch: { display_name?: string }) => void;
@@ -32,10 +35,16 @@ interface AuthState {
   setNotice: (notice: string | null) => void;
 }
 
-/** 唯一登录输入：email + username + password。 */
-export interface LoginInput {
+/** 注册输入：email + username + password（POST /api/auth/register）。 */
+export interface RegisterInput {
   email: string;
   username: string;
+  password: string;
+}
+
+/** 密码登录输入：email + password（POST /api/auth/password）。 */
+export interface LoginInput {
+  email: string;
   password: string;
 }
 
@@ -126,6 +135,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   methodsError: null,
   busy: false,
   error: null,
+  errorCode: null,
   notice: null,
 
   async loadMethods(signal) {
@@ -166,28 +176,41 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  async login(input) {
-    set({ busy: true, error: null, notice: null });
+  async register(input) {
+    set({ busy: true, error: null, errorCode: null, notice: null });
     try {
-      // 先尝试注册（新用户）；邮箱已存在（409 EMAIL_TAKEN）则降级为
-      // 密码登录（老用户）。两种路径都返回一致的 Session。
-      let session: Session;
-      try {
-        session = await authApi.register({
-          email: input.email,
-          username: input.username,
-          password: input.password,
-        });
-      } catch (err) {
-        const code = (err as { code?: string }).code ?? '';
-        if (code !== 'EMAIL_TAKEN' && code !== 'USERNAME_TAKEN') throw err;
-        session = await authApi.loginPassword(input.email, input.password);
-      }
+      const session = await authApi.register(input);
       persist(session);
       set({ session, status: 'authenticated', busy: false });
       armRefresh(session);
+      return true;
     } catch (error) {
-      set({ error: userMessage(error, 'auth.loginFailed'), busy: false });
+      const code = error instanceof ApiError ? error.code : null;
+      set({
+        error: userMessage(error, 'auth.registerFailed'),
+        errorCode: code,
+        busy: false,
+      });
+      return false;
+    }
+  },
+
+  async loginWithPassword(input) {
+    set({ busy: true, error: null, errorCode: null, notice: null });
+    try {
+      const session = await authApi.loginPassword(input.email, input.password);
+      persist(session);
+      set({ session, status: 'authenticated', busy: false });
+      armRefresh(session);
+      return true;
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : null;
+      set({
+        error: userMessage(error, 'auth.loginFailed'),
+        errorCode: code,
+        busy: false,
+      });
+      return false;
     }
   },
 
@@ -226,7 +249,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   clearError() {
-    set({ error: null });
+    set({ error: null, errorCode: null });
   },
 
   setNotice(notice) {
