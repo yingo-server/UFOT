@@ -63,6 +63,9 @@ export function ChatPage() {
   const readWatermark = useRef<Record<number, number>>({});
   useEffect(() => {
     if (!convId || !list.length) return;
+    // 打开会话后把最新一条同步到会话列表（侧边栏预览/时间即时更新）。
+    const latest = list[list.length - 1];
+    if (latest) useConvStore.getState().touch(convId, latest);
     const maxMsgId = list.reduce((max, m) => Math.max(max, m.msgId), 0);
     if (!maxMsgId) return;
     const since = readWatermark.current[convId] ?? 0;
