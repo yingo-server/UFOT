@@ -360,6 +360,10 @@ func (p *Pipeline) sweepLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tk.C:
+			// 流水线的 peer 是进程内链路（embedded），没有对端心跳发送者：
+			// 自身存活即代表 peer 存活，续期豁免 60s 心跳判死（否则上线 60s
+			// 后 OnDead 关掉 busPeer → Bridge.Close → 泵全退 → 流水线失聪）。
+			p.sess.TouchAll()
 			p.sess.Sweep()
 			for _, tr := range p.tracks {
 				tr.Tick()
@@ -370,6 +374,11 @@ func (p *Pipeline) sweepLoop(ctx context.Context) {
 
 // Drain 优雅排空。
 func (p *Pipeline) Drain(ctx context.Context) { p.sup.Drain(ctx) }
+
+// SetSessionTTLs 覆盖连接表的心跳/订阅 TTL（测试用：把 60s 心跳判死缩写到
+// 毫秒级以快速回归「进程内 peer 被 Sweep 判死 → pipeline 失聪」缺陷）。
+// 生产路径不调用。
+func (p *Pipeline) SetSessionTTLs(hb, sub time.Duration) { p.sess.SetTTLs(hb, sub) }
 
 // SetRoute 覆盖/追加一条 kind 的投递规则（SIGHUP 白名单：路由表热更）。
 // 装配层用它补齐 101→data、103→user 这类精确路由。

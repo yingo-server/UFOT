@@ -13,7 +13,7 @@
   background: var(--surface); border: 1px solid var(--border-default);
 }
 .uf-login__brand { margin-bottom: var(--sp-6); text-align: center; }
-.uf-login__mark { color: var(--text-primary); margin-bottom: var(--sp-3); }
+.uf-login__mark { display: block; margin: 0 auto var(--sp-3); color: var(--text-primary); }
 .uf-login__logo { display: block; color: var(--text-primary); font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -0.03em; line-height: var(--lh-title); }
 .uf-login__tagline { display: block; margin-top: var(--sp-1); color: var(--text-tertiary); font-size: var(--fs-xs); font-weight: 500; letter-spacing: 0.08em; }
 .uf-login__form { display: flex; flex-direction: column; gap: var(--sp-4); }

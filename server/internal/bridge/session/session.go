@@ -183,6 +183,24 @@ func (m *Manager) touch(connID uint64) {
 	m.mu.Unlock()
 }
 
+// TouchAll 刷新所有已注册连接的心跳时间（装配层对无需对端心跳的
+// 进程内 peer 续期用）。
+//
+// 背景（P0，2026-12-19）：embedded 部署下 bridge 的 peer 是进程内 channel
+// 链路（embedded.busPeer），没有也不会发 HELLO/PING 等控制帧。60s 无心跳
+// 后被 Sweep 判死 → OnDead → peer.Close() → Bridge.Close() → 所有 embedded
+// 泵退出：服务仍"活着"（HTTP 与 user 层本地帧正常），但桥接流水线不再
+// 接收任何帧，所有 930/200/101 业务请求永久超时。流水线自身存活即代表
+// 其进程内 peer 存活，故 sweepLoop 每 tick 调本方法续期。
+func (m *Manager) TouchAll() {
+	now := m.nowFn()()
+	m.mu.Lock()
+	for _, s := range m.sessions {
+		s.LastHB = now
+	}
+	m.mu.Unlock()
+}
+
 // Sweep 周期维护：心跳超时判死 + 订阅租约过期退订。返回死亡连接数。
 func (m *Manager) Sweep() int {
 	now := m.nowFn()()
