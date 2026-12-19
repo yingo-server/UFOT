@@ -1,0 +1,94 @@
+/* 根首页（宣传页）：从仓库根 index.html 移植而来——夜空雪山 + 衬线英文 + 宋体中文，
+   整页可点，进入 # 分页应用（/chats，未登录时由路由守卫转 #/login）。 */
+
+@font-face {
+  font-family: 'Song Subset';
+  src: url('/landing/notoserif-subset.woff2') format('woff2');
+  font-display: swap;
+}
+
+.uf-landing {
+  --uf-glow: 0 0 30px rgba(255, 255, 255, 0.35), 0 0 60px rgba(255, 255, 255, 0.15);
+  --uf-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  position: fixed;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.uf-landing__bg {
+  position: absolute;
+  inset: 0;
+  background: url('/landing/night-bg.jpg') center / cover no-repeat;
+}
+.uf-landing__vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 0%, rgba(0, 0, 0, 0.5) 100%);
+}
+
+.uf-landing__content {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(1.5rem, 4vw, 3rem);
+  padding: 0 1.5rem;
+  text-align: center;
+  color: #fff;
+}
+
+.uf-landing__en {
+  font-family: 'New York', 'Times New Roman', 'Palatino', Georgia, serif;
+  font-size: clamp(2rem, 5vw, 4rem);
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  text-shadow: var(--uf-glow);
+  opacity: 0;
+  animation: uf-landing-fadein 2s var(--uf-ease) 0.3s forwards;
+}
+
+.uf-landing__zh {
+  font-family: 'Song Subset', 'Noto Serif SC', 'Songti SC', serif;
+  font-size: clamp(1rem, 2.2vw, 1.75rem);
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.88);
+  text-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
+  opacity: 0;
+  animation: uf-landing-fadein 2s var(--uf-ease) 0.6s forwards;
+}
+
+@keyframes uf-landing-fadein {
+  to { opacity: 1; }
+}
+
+@media (max-width: 600px) {
+  .uf-landing__en { font-size: 1.5rem; max-width: 90vw; }
+  .uf-landing__zh { font-size: 0.95rem; }
+}
+@media (min-width: 601px) and (max-width: 1024px) {
+  .uf-landing__en { font-size: 2.5rem; max-width: 70vw; }
+  .uf-landing__zh { font-size: 1.25rem; }
+}
+@media (min-width: 1025px) {
+  .uf-landing__en { font-size: 3.5rem; max-width: 60vw; }
+  .uf-landing__zh { font-size: 1.5rem; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .uf-landing__content { gap: 1rem; }
+  .uf-landing__en { font-size: clamp(1.5rem, 4.2vw, 2.5rem); }
+  .uf-landing__zh { font-size: clamp(0.9rem, 1.8vw, 1.15rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .uf-landing__en,
+  .uf-landing__zh { opacity: 1; animation: none; }
+}

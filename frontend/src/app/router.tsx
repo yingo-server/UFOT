@@ -26,6 +26,9 @@ const DebugPage = lazy(() =>
 const LegalPage = lazy(() =>
   import('@/features/auth/LegalPage').then((m) => ({ default: m.LegalPage })),
 );
+const LandingPage = lazy(() =>
+  import('@/features/landing/LandingPage').then((m) => ({ default: m.LandingPage })),
+);
 
 function RouteFallback() {
   return <div className="uf-boot" aria-busy="true" />;
@@ -38,6 +41,11 @@ function lazyEl(node: ReactElement) {
 function RouteEffects() {
   const { pathname } = useLocation();
   useEffect(() => {
+    if (pathname === '/') {
+      // 根首页（宣传页）：用品牌全称做标题，不抢焦点（焦点留给整页链接自身）。
+      document.title = 'UFOT — Unfettered Freedom Of Thought';
+      return;
+    }
     const title = pathname.startsWith('/chats')
       ? t('nav.chats')
       : pathname.startsWith('/me')
@@ -76,8 +84,23 @@ export function AppRoutes() {
   return (
     <>
       <RouteEffects />
-      <a className="uf-skip" href="#main">{t('app.skipToMain')}</a>
+      <a
+        className="uf-skip"
+        href="#main"
+        onClick={(event) => {
+          // HashRouter 下 href="#main" 会把路由 hash 改成 #main；改为直接聚焦主内容。
+          event.preventDefault();
+          const main = document.getElementById('main');
+          if (main) {
+            main.setAttribute('tabindex', '-1');
+            main.focus();
+          }
+        }}
+      >
+        {t('app.skipToMain')}
+      </a>
       <Routes>
+        <Route path="/" element={lazyEl(<LandingPage />)} />
         <Route path="/login" element={lazyEl(<LoginPage />)} />
         <Route path="/terms" element={lazyEl(<LegalPage kind="terms" />)} />
         <Route path="/privacy" element={lazyEl(<LegalPage kind="privacy" />)} />
@@ -88,7 +111,6 @@ export function AppRoutes() {
             </RequireAuth>
           }
         >
-          <Route path="/" element={<Navigate to="/chats" replace />} />
           <Route path="/chats" element={lazyEl(<ChatHome />)} />
           <Route path="/chats/:convId" element={lazyEl(<ChatPage />)} />
           <Route path="/me" element={lazyEl(<SettingsPage />)} />

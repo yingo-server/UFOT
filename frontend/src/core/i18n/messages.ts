@@ -34,6 +34,7 @@ export function useLang(): Lang {
 
 export const MESSAGES = {
   'app.skipToMain': { zh: '跳到主要内容', en: 'Skip to main content' },
+  'landing.enter': { zh: '进入 UFOT', en: 'Enter UFOT' },
   'app.emptyConversations': { zh: '选择一个会话', en: 'Select a conversation' },
   'app.emptyConversationsHint': { zh: '从左侧会话列表进入，或粘贴会话 ID。', en: 'Choose from the list on the left, or paste a conversation ID.' },
   'app.rootMissing': { zh: '缺少 #root 容器', en: 'Missing #root container' },
