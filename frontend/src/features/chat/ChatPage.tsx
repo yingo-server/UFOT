@@ -17,7 +17,7 @@ import { useConvStore } from '@/core/store/conv';
 import { useMsgStore } from '@/core/store/msg';
 import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
-import { requestSync, sendReceipt, sendMutation, sendForward, sendMessage, sendEdit } from '@/core/store/bridge';
+import { requestSync, sendReceipt, sendMutation, sendForward, sendMessage, sendEdit, useConnStore } from '@/core/store/bridge';
 import type { ChatMessage } from '@/core/domain/types';
 
 const NO_TYPING: readonly number[] = [];
@@ -39,13 +39,20 @@ export function ChatPage() {
 
   const list = messages ?? [];
 
-  // 首次进入：拉一次历史（sinceSeq=0，服务端按 seq 升序逐条回 102）。
+  // 首次进入 / 重连后：拉历史（sinceSeq=0 全量；已拉过则按本地 lastSeq 增量补拉）。
+  // 必须等 WS open：连接未就绪时 sendFrame 会静默失败，之前只在挂载时发一次，
+  // 登录后立刻进入会话（WS 尚未 open）会导致历史永远空白。
+  const connState = useConnStore((s) => s.state);
   useEffect(() => {
-    if (!convId) return;
-    if (historyLoaded.current.has(convId)) return;
+    if (!convId || connState !== 'open') return;
+    if (historyLoaded.current.has(convId)) {
+      const lastSeq = useMsgStore.getState().lastSeq[convId] ?? 0;
+      requestSync(convId, lastSeq, 200);
+      return;
+    }
     historyLoaded.current.add(convId);
     requestSync(convId, 0, 200);
-  }, [convId]);
+  }, [convId, connState]);
 
   // 进入会话 + 收到新消息：只对「本次新增」的他人消息补发已读回执。
   // 用 msgId 水位避免每来一条新消息就把整屏历史回执重发一遍。

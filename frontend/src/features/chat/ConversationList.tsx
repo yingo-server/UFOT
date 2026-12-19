@@ -50,8 +50,11 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
   const [railMenu, setRailMenu] = useState<{ x: number; y: number } | null>(null);
   const menuReturn = useRef<HTMLElement | null>(null);
 
-  // 首次加载：拉一次"我的会话"列表（930 op7，跨页常驻，只在挂载时拉）。
+  // 连接打开时（含首次登录后、断线重连后）拉"我的会话"列表（930 op7）。
+  // 不能只在挂载时拉一次：挂载瞬间 WS 可能尚未 open，requestWithReply 会以
+  // requestNotReady 立即失败且不会重试 → 侧边栏永远空。
   useEffect(() => {
+    if (connState !== 'open') return;
     const refresh = async () => {
       useConvStore.setState({ loading: true });
       try {
@@ -70,7 +73,7 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
     };
     void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [connState]);
 
   const connLabel =
     connState === 'open'
