@@ -6,6 +6,7 @@ import { Button, Field, IconButton, Tabs, TextInput } from '@/ui/primitives/cont
 import { useConfirm } from '@/ui/primitives/confirm';
 import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
+import { useProfileStore } from '@/core/store/profiles';
 import { useConnStore } from '@/core/store/bridge';
 import { env } from '@/core/config/env';
 import { request, userMessage } from '@/core/net/http';
@@ -44,8 +45,11 @@ export function SettingsPage() {
   const saveProfile = async () => {
     setProfileBusy(true);
     try {
-      await requestUpdateProfile(displayName.trim());
-      auth.updateProfile({ display_name: displayName.trim() });
+      const name = displayName.trim();
+      await requestUpdateProfile(name);
+      auth.updateProfile({ display_name: name });
+      const uid = auth.session?.user_id ?? 0;
+      if (uid) useProfileStore.getState().remember(uid, name);
       pushToast(t('settings.nicknameSaved'), 'info');
     } catch (error) {
       pushToast(userMessage(error, 'settings.saveFailed'), 'error');

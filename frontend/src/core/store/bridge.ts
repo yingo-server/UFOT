@@ -391,9 +391,33 @@ export function sendMemberOp(convId: number, userIds: number[], add: boolean): b
   return sendFrame(add ? Kind.MEMBER_ADD : Kind.MEMBER_REMOVE, { convId, userIds }, { convId });
 }
 
-/** 更新自己的资料（kind 940 op1）。 */
-export function requestUpdateProfile(displayName: string): Promise<{ ok: boolean; body?: unknown }> {
-  return requestWithReply(Kind.IDENTITY_REQUEST, { op: 1, displayName });
+/**
+ * 更新自己的资料（kind 940 op1）。
+ * 后端 OpUpsertUser 把 body 直接当 store.User 做整行 upsert（不读 envelope 的
+ * actor uid，字段名是 Go 导出名），所以必须先读一次自己的资料，再只改
+ * DisplayName 回写，避免 UID=0 插脏行 / 清掉状态与头像字段。
+ */
+export async function requestUpdateProfile(
+  displayName: string,
+): Promise<{ ok: boolean; body?: unknown }> {
+  const uid = useAuthStore.getState().session?.user_id ?? 0;
+  if (!uid) throw new Error(tx('error.requestFailed'));
+  let current: Record<string, unknown> = {};
+  try {
+    const me = await requestGetUser(uid);
+    if (me.body && typeof me.body === 'object') current = me.body as Record<string, unknown>;
+  } catch {
+    /* 读取失败仍可提交基本资料（字段兜底 0/空） */
+  }
+  const user = {
+    UID: uid,
+    DisplayName: displayName,
+    AvatarMediaID: Number(current.AvatarMediaID ?? current.avatar_media_id ?? 0) || 0,
+    Status: Number(current.Status ?? current.status ?? 0) || 0,
+    CreatedAt: Number(current.CreatedAt ?? current.created_at ?? 0) || 0,
+    AnonymousAt: 0,
+  };
+  return requestWithReply(Kind.IDENTITY_REQUEST, { op: 1, body: encodeBody(user) });
 }
 
 /** 读取用户资料（kind 940 op2）。 */

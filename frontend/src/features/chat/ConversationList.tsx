@@ -40,6 +40,7 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
   const togglePinned = useConvStore((s) => s.togglePinned);
   const toggleMuted = useConvStore((s) => s.toggleMuted);
   const pushToast = useUiStore((s) => s.pushToast);
+  const listLoading = useConvStore((s) => s.loading);
   const connState = useConnStore((s) => s.state);
   const latency = useConnStore((s) => s.latencyMs);
   const selfId = useAuthStore((s) => s.session?.user_id ?? 0);
@@ -270,7 +271,11 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
         </div>
 
         <nav className="uf-sb__list" aria-label={t('chat.layoutList')}>
-          {items.length === 0 ? (
+          {items.length === 0 && listLoading ? (
+            <div className="uf-sb__empty" aria-label={t('chat.listTitle')}>
+              <Icon name="spinner" size="sm" spin />
+            </div>
+          ) : items.length === 0 ? (
             query.trim() ? (
               <div className="uf-sb__empty">
                 <span>{t('chat.searchEmpty', { query: query.trim() })}</span>
