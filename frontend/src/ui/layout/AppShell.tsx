@@ -1,20 +1,31 @@
 /**
- * 应用外壳：侧边导航（桌面）、底部标签栏（手机）、连接状态指示。
- * 只保留会话与设置两个真实可用的页面。
+ * 应用外壳（ChatGPT Web 复刻版）：260px 侧边栏 + 主区。
+ * - >1024：侧边栏固定展开（可手动折叠；折叠后悬停屏幕左缘 18px，延迟 100ms 展开；离开 250ms 收起）
+ * - 768–1024：默认折叠为图标栏（同上悬停展开）
+ * - <768：侧边栏隐藏；汉堡按钮或左缘手势拉出全屏场景（共享背景、进度驱动、可反向拖动打断）
  */
 
-import { useEffect } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
-import { Icon } from '@/ui/primitives/Icon';
-import { BrandMark } from '@/ui/primitives/BrandMark';
-import { useConnStore } from '@/core/store/bridge';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Outlet, useLocation } from 'react-router-dom';
+import { ConversationList } from '@/features/chat/ConversationList';
 import { useUiStore } from '@/core/store/ui';
-import { t } from '@/core/i18n/messages';
 
-/**
- * 软键盘遮挡修正：iOS 上 visualViewport 缩小但 100dvh 不变，
- * 输入框会被键盘盖住。把差值写进 --kb，由 .uf-shell 扣减高度。
- */
+function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(
+    () => typeof matchMedia === 'function' && matchMedia(query).matches,
+  );
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const mq = matchMedia(query);
+    const onChange = () => setMatches(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [query]);
+  return matches;
+}
+
+/** 软键盘遮挡修正：iOS 上 visualViewport 缩小但 100dvh 不变，把差值写进 --kb。 */
 function useKeyboardInset(): void {
   useEffect(() => {
     const vv = window.visualViewport;
@@ -36,64 +47,176 @@ function useKeyboardInset(): void {
 
 export function AppShell() {
   useKeyboardInset();
-  const state = useConnStore((s) => s.state);
-  const latency = useConnStore((s) => s.latencyMs);
-  const pushToast = useUiStore((s) => s.pushToast);
+  const isMobile = useMedia('(max-width: 767px)');
+  const isTablet = useMedia('(min-width: 768px) and (max-width: 1024px)');
+  const location = useLocation();
 
-  const connLabel =
-    state === 'open'
-      ? t('conn.connected')
-      : state === 'connecting'
-        ? t('conn.connecting')
-        : state === 'reconnecting'
-          ? t('conn.reconnecting')
-          : state === 'failed'
-            ? t('conn.failed')
-            : t('conn.disconnected');
+  // 桌面手动折叠 / 折叠后悬停展开（peek）
+  const [collapsed, setCollapsed] = useState(false);
+  const [peek, setPeek] = useState(false);
+
+  // 手机全屏场景
+  const mobileOpen = useUiStore((s) => s.sidebarOpen);
+  const setMobileOpen = useUiStore((s) => s.setSidebarOpen);
+  const [dragP, setDragP] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const sidebarRef = useRef<HTMLElement | null>(null);
+
+  const baseCollapsed = isTablet || collapsed;
+  const collapsedEff = !isMobile && baseCollapsed && !peek;
+
+  // 路由变化：关闭移动场景
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname, setMobileOpen]);
+
+  // Esc 关闭移动场景
+  useEffect(() => {
+    if (!isMobile || !mobileOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isMobile, mobileOpen, setMobileOpen]);
+
+  // 折叠态：鼠标进入屏幕最左 18px 区域，延迟 100ms 展开
+  useEffect(() => {
+    if (isMobile || !baseCollapsed || peek) return;
+    let timer: number | undefined;
+    const onMove = (event: MouseEvent) => {
+      if (event.clientX <= 18) {
+        if (timer === undefined) {
+          timer = window.setTimeout(() => {
+            timer = undefined;
+            setPeek(true);
+          }, 100);
+        }
+      } else if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [isMobile, baseCollapsed, peek]);
+
+  // 展开后的收起：鼠标离开侧边栏，延迟 250ms 收起
+  useEffect(() => {
+    if (!peek) return;
+    const el = sidebarRef.current;
+    if (!el) return;
+    let timer: number | undefined;
+    const onEnter = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+    const onLeave = () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        setPeek(false);
+      }, 250);
+    };
+    el.addEventListener('mouseenter', onEnter);
+    el.addEventListener('mouseleave', onLeave);
+    return () => {
+      el.removeEventListener('mouseenter', onEnter);
+      el.removeEventListener('mouseleave', onLeave);
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [peek]);
+
+  const expand = useCallback(() => {
+    if (isTablet) setPeek(true);
+    else setCollapsed(false);
+  }, [isTablet]);
+
+  const collapse = useCallback(() => {
+    setPeek(false);
+    if (!isTablet) setCollapsed(true);
+  }, [isTablet]);
+
+  // ---- 移动端全屏场景：进度驱动 p ∈ [0,1]，手势可反向拖动打断 ----
+  const startMobileDrag = useCallback(
+    (mode: 'open' | 'close', startX: number) => {
+      let moved = false;
+      const compute = (clientX: number) => {
+        const span = window.innerWidth * 0.8;
+        const dx = clientX - startX;
+        const raw = mode === 'open' ? dx / span : 1 + dx / span;
+        return Math.min(1, Math.max(0, raw));
+      };
+      const move = (ev: PointerEvent) => {
+        if (!moved && Math.abs(ev.clientX - startX) < 8) return;
+        moved = true;
+        setDragging(true);
+        setDragP(compute(ev.clientX));
+      };
+      const up = (ev: PointerEvent) => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
+        if (!moved) {
+          setDragP(null);
+          setDragging(false);
+          return;
+        }
+        const p = compute(ev.clientX);
+        setDragP(null);
+        setDragging(false);
+        setMobileOpen(mode === 'open' ? p > 0.3 : p > 0.7);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+    },
+    [setMobileOpen],
+  );
+
+  const p = dragP ?? (mobileOpen ? 1 : 0);
 
   return (
-    <div className="uf-shell">
-      <nav className="uf-rail" aria-label={t('nav.mainNavigation')}>
-        <span className="uf-rail__logo" title="UFOT">
-          <BrandMark size={30} />
-        </span>
-        <NavLink to="/chats" className={({ isActive }) => `uf-rail__item${isActive ? ' uf-rail__item--active' : ''}`} aria-label={t('nav.chats')}>
-          <Icon name="chat" />
-        </NavLink>
-        <NavLink to="/me" className={({ isActive }) => `uf-rail__item${isActive ? ' uf-rail__item--active' : ''}`} aria-label={t('nav.me')}>
-          <Icon name="user" />
-        </NavLink>
-        <div className="uf-grow" />
-        <button
-          type="button"
-          className="uf-rail__item"
-          aria-label={t('conn.statusLabel', { label: connLabel })}
-          title={`${connLabel}${latency ? ` · ${latency}ms` : ''}`}
-          onClick={() =>
-            pushToast(
-              state === 'open'
-                ? t('conn.connectedLatency', { n: latency ?? 0 })
-                : connLabel,
-              state === 'open' ? 'info' : 'warn',
-            )
-          }
-        >
-          <Icon name="online" />
-        </button>
-      </nav>
+    <div
+      className="uf-shell"
+      data-collapsed={baseCollapsed ? 'true' : 'false'}
+      data-peek={peek ? 'true' : 'false'}
+      data-mobile-open={mobileOpen ? 'true' : 'false'}
+      data-dragging={dragging ? 'true' : 'false'}
+      style={{ ['--sb-p' as string]: isMobile ? p : 0 }}
+    >
+      <aside
+        className="uf-sidebar"
+        ref={sidebarRef}
+        aria-hidden={isMobile && !mobileOpen ? true : undefined}
+        inert={isMobile && !mobileOpen ? true : undefined}
+        onPointerDown={(event) => {
+          if (isMobile && mobileOpen) startMobileDrag('close', event.clientX);
+        }}
+      >
+        <ConversationList
+          collapsed={collapsedEff}
+          onExpand={isMobile ? undefined : expand}
+          onCollapse={isMobile ? undefined : collapse}
+        />
+      </aside>
 
-      <main id="main" className="uf-main"><Outlet /></main>
+      <main id="main" className="uf-main" aria-hidden={isMobile && mobileOpen ? true : undefined} inert={isMobile && mobileOpen ? true : undefined}>
+        <Outlet />
+      </main>
 
-      <nav className="uf-bottomtabs" aria-label={t('nav.bottom')}>
-        <NavLink to="/chats" className={({ isActive }) => `uf-bottomtabs__item${isActive ? ' uf-bottomtabs__item--active' : ''}`}>
-          <Icon name="chat" />
-          <span>{t('nav.chats')}</span>
-        </NavLink>
-        <NavLink to="/me" className={({ isActive }) => `uf-bottomtabs__item${isActive ? ' uf-bottomtabs__item--active' : ''}`}>
-          <Icon name="user" />
-          <span>{t('nav.me')}</span>
-        </NavLink>
-      </nav>
+      {isMobile && !mobileOpen ? (
+        <div
+          className="uf-edge"
+          aria-hidden="true"
+          onPointerDown={(event) => startMobileDrag('open', event.clientX)}
+        />
+      ) : null}
     </div>
   );
 }

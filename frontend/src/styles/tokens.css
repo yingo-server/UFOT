@@ -1,134 +1,209 @@
 /*
- * UFOT 视觉语言：冷调深灰层次 + 余烬橙（ember）单一品牌强调 + 自绘几何标记。
- * 层次只靠 surface 色阶（bg → surface → surface-2），不用渐变、不用玻璃拟态；
- * 阴影仅保留 Dialog 一处；圆角 8px（控件）/ 12px（卡片）/ 16px（弹窗）。
- * 品牌标记（开环 + 逃逸点）见 ui/primitives/BrandMark.tsx，登录页 / rail / favicon 同源。
+ * UFOT Web 视觉系统（ChatGPT Web 复刻 · 近单色）
+ * 色板单一真相源：
+ *   浅色：白/灰表面 + 近黑文字 + 黑色主操作（--action-primary #000）
+ *   深色：bg #212121 / surface #2f2f2f / text #ececec / border rgba(255,255,255,.15)
+ * 禁用渐变、玻璃拟态、紫蓝 AI 风。绿色只用于品牌标识（本系统不设绿色动作色）。
+ * 间距只用 4px 网格：4/8/12/16/20/24/32；圆角只用 2/4/6/8/10/12/16/9999。
  */
 
 :root {
-  /* 间距：8dp 网格（局部放宽到 4 级） */
+  /* 间距（4px 网格） */
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
-  --sp-5: 24px;
-  --sp-6: 32px;
-  --sp-7: 48px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-7: 32px;
 
-  /* 字号：可解释的模数阶梯（≈1.25），禁半像素字号 */
+  /* 字号阶梯 */
   --fs-xs: 12px;
   --fs-sm: 14px;
   --fs-md: 16px;
   --fs-lg: 20px;
   --fs-xl: 24px;
   --fs-2xl: 32px;
-  /* 行高契约：正文 1.5，标题收紧 1.25，说明文字 1.4 */
+  /* 行高：正文 1.5 / 标题 1.25 / 说明 1.4 / 代码 1.6 */
   --lh-body: 1.5;
   --lh-title: 1.25;
   --lh-caption: 1.4;
+  --lh-code: 1.6;
 
-  /* 圆角：控件 8px，卡片 12px，弹窗 16px；--r-full 仅 Tabs 分段控件 */
-  --r-s: 8px;
-  --r-m: 8px;
-  --r-l: 12px;
-  --r-xl: 16px;
-  --r-full: 999px;
+  /* 圆角刻度：2 / 4 / 6 / 8 / 10 / 12 / 16 / 9999 */
+  --r-2: 2px;
+  --r-4: 4px;
+  --r-6: 6px;
+  --r-8: 8px;
+  --r-10: 10px;
+  --r-12: 12px;
+  --r-16: 16px;
+  --r-pill: 9999px;
+  /* 语义别名（旧代码沿用） */
+  --r-s: var(--r-8);
+  --r-m: var(--r-10);
+  --r-l: var(--r-12);
+  --r-xl: var(--r-16);
+  --r-full: 9999px;
 
-  --icon-sm: 18px;
-  --icon-md: 22px;
-  --icon-lg: 26px;
+  --icon-sm: 16px;
+  --icon-md: 20px;
+  --icon-lg: 24px;
 
-  --hit-min: 40px;
-  --hit-min-mobile: 48px;
+  --hit-min: 36px;
+  --hit-min-mobile: 44px;
 
-  --rail-w: 68px;
-  --list-w: 340px;
-  --topbar-h: 60px;
-  --composer-min-h: 48px;
+  /* 布局尺寸 */
+  --sidebar-w: 260px;
+  --rail-w: 56px;
+  --read-max: 768px;
+  --topbar-h: 52px;
+  --composer-min-h: 36px;
+  --composer-max: 200px;
 
-  --dur-fast: 120ms;
+  /* 过渡 */
+  --t-fast: 150ms ease;
+  --t-normal: 200ms ease;
+  --dur-fast: 150ms;
   --dur-base: 200ms;
-  --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ease: ease;
 
-  /* 品牌强调：余烬橙（ember）。
-     --primary 作按钮/气泡底色（白字 4.75:1，#C24E2A）；
-     --primary-text 是表面上的图标/文字强调（暗态 #E85D2A on surface-2 4.74:1）；
-     危险红 #dc2626 色相更纯红，与偏橙的 ember 可区分。 */
-  --primary: #c24e2a;
-  --primary-dark: #a83a1e;
-  --accent: #dc2626;
-  --accent-dark: #b91c1c;
-  --warn: #b45309;  /* HIG：承载白字 5.02:1 */
-  --success: #34d399;
-  --blue: var(--primary);
-  --red: var(--accent);
-  --yellow: var(--warn);
-
-  /* 阴影：唯一一处留给 Dialog */
-  --shadow-dialog: 0 20px 48px rgba(0, 0, 0, 0.28);
-
-  /* z-index 契约：所有定位层级从这里取，禁止散落字面量。
-     顺序 = 视觉上下文：topbar(内容内) < bottomtabs(全局导航) < overlay < sheet < toast < lightbox < skip */
+  /* 层叠契约 */
   --z-topbar: 3;
-  --z-bottomtabs: 40;
+  --z-sidebar: 40;
   --z-overlay: 60;
   --z-sheet: 70;
   --z-toast: 80;
   --z-lightbox: 90;
   --z-skip: 100;
+
+  --shadow-dialog: 0 20px 48px rgba(0, 0, 0, 0.28);
 }
 
-/* 亮色：中性纸面，层次靠 #f5f5f5 → #ffffff → #ececec */
+/* 浅色（默认）：近单色 */
 :root,
 [data-theme='light'] {
-  --bg: #f5f5f5;
+  --bg: #ffffff;
   --surface: #ffffff;
-  --surface-2: #ececec;
-  --appbar: var(--surface);
-  --appbar-text: var(--text);
-  --text: #111111;          /* on #fff 18.88:1, on #ececec 15.98:1 */
-  --text-dim: #5c5c5c;      /* on #fff 6.69:1, on #ececec 5.66:1 */
-  --text-faint: #5c5c5c;    /* on #fff 6.69:1（≥ 4.5:1） */
-  --border: rgba(17, 17, 17, 0.12);
-  --input-border: rgba(17, 17, 17, 0.16);
-  --input-border-hover: rgba(17, 17, 17, 0.3);
-  --primary-soft: rgba(194, 78, 42, 0.1);
-  /* 亮态品牌文字色：深余烬，on #ececec ≥ 4.5:1 */
-  --primary-text: #8f3517;
-  --accent-text: #c92c2c;
+  --surface-soft: #f3f3f3;   /* 侧边栏、hover 填充 */
+  --surface-softer: #f5f5f5; /* 卡片、输入框底 */
+  --surface-2: #f3f3f3;      /* 旧别名 */
+  --sidebar-bg: #f3f3f3;
+
+  --text-primary: #0d0d0d;   /* never pure #000 */
+  --text-secondary: #5d5d5d;
+  --text-tertiary: #8f8f8f;
+  /* 旧别名 */
+  --text: var(--text-primary);
+  --text-dim: var(--text-secondary);
+  --text-faint: var(--text-tertiary);
+  --appbar-text: var(--text-primary);
+
+  --border-default: rgba(0, 0, 0, 0.10);
+  --border-emphasis: rgba(0, 0, 0, 0.20);
+  --border: var(--border-default);
+  --input-border: var(--border-default);
+  --input-border-hover: var(--border-emphasis);
+
+  --action-primary: #000000;
+  --action-primary-text: #ffffff;
+  --primary: var(--action-primary);
+  --primary-dark: #1a1a1a;
+  --primary-text: var(--text-primary);
+  --primary-soft: rgba(0, 0, 0, 0.06);
+  --hover-bg: rgba(0, 0, 0, 0.05);
+  --active-bg: rgba(0, 0, 0, 0.08);
+
+  --own-bubble: #f3f3f3;
+  --own-bubble-fg: #0d0d0d;
+  --other-bubble: transparent;
+
+  --composer-bg: #ffffff;
+  --composer-border: #e5e5e5;
+  --shadow-composer: 0 2px 12px rgba(0, 0, 0, 0.06), 0 0 1px rgba(0, 0, 0, 0.08);
+
+  --error: #dc2626;
+  --accent: var(--error);
+  --accent-dark: #b91c1c;
+  --accent-text: var(--error);
+  --warn: #b45309;
   --warn-text: #9a3412;
-  --success-text: #0f766e;
-  --own-bubble: var(--primary);
-  --own-bubble-fg: #ffffff;
-  --other-bubble: var(--surface);
+  --success: #16a34a;
+  --success-text: #15803d;
+  --blue: var(--action-primary);
+  --red: var(--accent);
+  --yellow: var(--warn);
+
+  /* 代码块 */
+  --code-bg: #f7f7f8;
+  --code-border: #ececf1;
+  --code-head: #ececf1;
+  --inline-code-bg: #f7f7f8;
+  --inline-code-fg: #7c3aed;
+
+  --shimmer-mask: #ffffff;
   color-scheme: light;
 }
 
-/* 暗色：冷调深灰四阶（#0b0c0f → #14161a → #1c1f26），层次拉得开 */
+/* 深色 */
 [data-theme='dark'] {
-  --bg: #0b0c0f;
-  --surface: #14161a;
-  --surface-2: #1c1f26;
-  --primary-soft: rgba(232, 93, 42, 0.16);
-  --appbar: var(--surface);
-  --appbar-text: var(--text);
-  --text: #f4f5f7;          /* on #0b0c0f 17.93:1 */
-  --text-dim: #a8adb8;      /* on #0b0c0f 8.69:1 */
-  --text-faint: #8b93a1;    /* on #1c1f26 6.32:1 */
-  /* 暗态品牌色：亮余烬橙，on #1c1f26 4.74:1 */
-  --primary-text: #e85d2a;
-  --accent-text: #f87171;
+  --bg: #212121;
+  --surface: #2f2f2f;
+  --surface-soft: #2f2f2f;
+  --surface-softer: #2a2a2a;
+  --surface-2: #2f2f2f;
+  --sidebar-bg: #171717;
+
+  --text-primary: #ececec;
+  --text-secondary: #b4b4b4;
+  --text-tertiary: #8f8f8f;
+  --text: var(--text-primary);
+  --text-dim: var(--text-secondary);
+  --text-faint: var(--text-tertiary);
+  --appbar-text: var(--text-primary);
+
+  --border-default: rgba(255, 255, 255, 0.15);
+  --border-emphasis: rgba(255, 255, 255, 0.25);
+  --border: var(--border-default);
+  --input-border: var(--border-default);
+  --input-border-hover: var(--border-emphasis);
+
+  --action-primary: #ffffff;
+  --action-primary-text: #0d0d0d;
+  --primary: var(--action-primary);
+  --primary-dark: #d9d9d9;
+  --primary-text: var(--text-primary);
+  --primary-soft: rgba(255, 255, 255, 0.08);
+  --hover-bg: rgba(255, 255, 255, 0.08);
+  --active-bg: rgba(255, 255, 255, 0.12);
+
+  --own-bubble: #2f2f2f;
+  --own-bubble-fg: #ececec;
+  --other-bubble: transparent;
+
+  --composer-bg: #212121;
+  --composer-border: rgba(255, 255, 255, 0.15);
+  --shadow-composer: 0 2px 12px rgba(0, 0, 0, 0.3), 0 0 1px rgba(255, 255, 255, 0.06);
+
+  --error: #f87171;
+  --accent: var(--error);
+  --accent-dark: #ef4444;
+  --accent-text: var(--error);
+  --warn: #b45309;
   --warn-text: #fbbf24;
+  --success: #34d399;
   --success-text: var(--success);
-  --border: rgba(226, 232, 240, 0.14);
-  --input-border: rgba(226, 232, 240, 0.14);
-  --input-border-hover: rgba(226, 232, 240, 0.28);
-  --own-bubble: var(--primary);
-  --own-bubble-fg: #ffffff;
-  --other-bubble: #1c1f26;
+
+  --code-bg: #1e1e1e;
+  --code-border: #3a3a3a;
+  --code-head: #2d2d2d;
+  --inline-code-bg: #2a2a2a;
+  --inline-code-fg: #c4b5fd;
+
+  --shimmer-mask: #000000;
   color-scheme: dark;
 }
 
 @media (max-width: 1023px) {
-  :root { --list-w: 300px; }
+  :root { --sidebar-w: 260px; }
 }

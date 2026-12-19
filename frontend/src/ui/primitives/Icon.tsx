@@ -1,110 +1,115 @@
 /**
- * 图标：Font Awesome 6 Free（npm 自托管，不走 CDN），禁 emoji。
- * 这里维护一张**受控图标清单**，避免各业务直接 import 图标库导致体积失控。
+ * 图标：lucide-react（受控图标清单，避免各业务随意 import）。
+ * 全部图标 aria-hidden（装饰性）；可交互按钮另用 aria-label。
  */
 
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import type { CSSProperties } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import {
-  faArrowLeft,
-  faArrowRight,
-  faArrowUpRightFromSquare,
-  faBan,
-  faBell,
-  faChartLine,
-  faCheck,
-  faCheckDouble,
-  faCircleInfo,
-  faCopy,
-  faClock,
-  faComments,
-  faEllipsis,
-  faEllipsisVertical,
-  faEye,
-  faEyeSlash,
-  faFile,
-  faGear,
-  faImage,
-  faLink,
-  faListUl,
-  faLock,
-  faMagnifyingGlass,
-  faMicrophone,
-  faPaperPlane,
-  faPaperclip,
-  faPen,
-  faPhone,
-  faPlus,
-  faReply,
-  faRotateRight,
-  faShieldHalved,
-  faSignOutAlt,
-  faSpinner,
-  faSun,
-  faMoon,
-  faTriangleExclamation,
-  faTrash,
-  faUser,
-  faUserPlus,
-  faUsers,
-  faWifi,
-  faXmark,
-  faFlag,
-  faBroadcastTower,
-  faDatabase,
-  faScroll,
-} from '@fortawesome/free-solid-svg-icons';
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Ban,
+  Bell,
+  ChartLine,
+  Check,
+  CheckCheck,
+  Clock,
+  Copy,
+  Database,
+  Ellipsis,
+  EllipsisVertical,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  File,
+  Flag,
+  Image as ImageIcon,
+  Info,
+  Link as LinkIcon,
+  List,
+  LoaderCircle,
+  Lock,
+  LogOut,
+  Menu as MenuIcon,
+  MessageSquare,
+  Mic,
+  Moon,
+  PanelLeft,
+  Paperclip,
+  Pencil,
+  Phone,
+  Plus,
+  Radio,
+  Reply,
+  RotateCw,
+  ScrollText,
+  Search,
+  Settings,
+  ShieldCheck,
+  SquarePen,
+  Sun,
+  Trash2,
+  TriangleAlert,
+  User,
+  UserPlus,
+  Users,
+  Wifi,
+  X,
+} from 'lucide-react';
 
 const ICONS = {
-  back: faArrowLeft,
-  forward: faArrowRight,
-  open: faArrowUpRightFromSquare,
-  ban: faBan,
-  bell: faBell,
-  metrics: faChartLine,
-  check: faCheck,
-  checkDouble: faCheckDouble,
-  info: faCircleInfo,
-  clock: faClock,
-  chat: faComments,
-  more: faEllipsis,
-  moreVertical: faEllipsisVertical,
-  eye: faEye,
-  eyeOff: faEyeSlash,
-  file: faFile,
-  settings: faGear,
-  image: faImage,
-  link: faLink,
-  list: faListUl,
-  lock: faLock,
-  search: faMagnifyingGlass,
-  mic: faMicrophone,
-  send: faPaperPlane,
-  attach: faPaperclip,
-  edit: faPen,
-  call: faPhone,
-  plus: faPlus,
-  reply: faReply,
-  refresh: faRotateRight,
-  shield: faShieldHalved,
-  logout: faSignOutAlt,
-  spinner: faSpinner,
-  sun: faSun,
-  moon: faMoon,
-  warning: faTriangleExclamation,
-  trash: faTrash,
-  user: faUser,
-  userPlus: faUserPlus,
-  group: faUsers,
-  online: faWifi,
-  close: faXmark,
-  copy: faCopy,
-  report: faFlag,
-  broadcast: faBroadcastTower,
-  archive: faDatabase,
-  audit: faScroll,
-} satisfies Record<string, IconDefinition>;
+  back: ArrowLeft,
+  forward: ArrowRight,
+  open: ExternalLink,
+  ban: Ban,
+  bell: Bell,
+  metrics: ChartLine,
+  check: Check,
+  checkDouble: CheckCheck,
+  info: Info,
+  clock: Clock,
+  chat: MessageSquare,
+  more: Ellipsis,
+  moreVertical: EllipsisVertical,
+  eye: Eye,
+  eyeOff: EyeOff,
+  file: File,
+  settings: Settings,
+  image: ImageIcon,
+  link: LinkIcon,
+  list: List,
+  lock: Lock,
+  search: Search,
+  mic: Mic,
+  send: ArrowUp,
+  attach: Paperclip,
+  edit: Pencil,
+  call: Phone,
+  plus: Plus,
+  reply: Reply,
+  refresh: RotateCw,
+  shield: ShieldCheck,
+  logout: LogOut,
+  spinner: LoaderCircle,
+  sun: Sun,
+  moon: Moon,
+  warning: TriangleAlert,
+  trash: Trash2,
+  user: User,
+  userPlus: UserPlus,
+  group: Users,
+  online: Wifi,
+  close: X,
+  copy: Copy,
+  report: Flag,
+  broadcast: Radio,
+  archive: Database,
+  audit: ScrollText,
+  panel: PanelLeft,
+  menu: MenuIcon,
+  compose: SquarePen,
+} satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
 
@@ -117,19 +122,20 @@ export interface IconProps {
   spin?: boolean;
 }
 
-const SIZE_MAP = { sm: 'var(--icon-sm)', md: 'var(--icon-md)', lg: 'var(--icon-lg)' } as const;
+const SIZE_PX: Record<NonNullable<IconProps['size']>, number> = { sm: 16, md: 18, lg: 22 };
 
 export function Icon({ name, size = 'md', className, style, title, spin }: IconProps) {
-  const definition = ICONS[name];
-  if (!definition) return null;
+  const Def = ICONS[name];
+  if (!Def) return null;
+  const classes = [spin ? 'uf-spin' : '', className ?? ''].filter(Boolean).join(' ');
   return (
-    <FontAwesomeIcon
-      icon={definition}
-      className={className}
-      style={{ fontSize: SIZE_MAP[size], ...style }}
-      title={title}
-      spin={spin}
-      fixedWidth
+    <Def
+      size={SIZE_PX[size]}
+      strokeWidth={1.75}
+      className={classes || undefined}
+      style={style}
+      aria-hidden={title ? undefined : true}
+      aria-label={title}
     />
   );
 }

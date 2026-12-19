@@ -1,19 +1,17 @@
-/** 会话详情：顶栏、消息流、多选复制、输入区。 */
+/** 会话详情（ChatGPT Web 复刻版）：顶栏 + 消息流 + 输入区。 */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '@/core/i18n/messages';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { Avatar, Button, EmptyState, IconButton } from '@/ui/primitives/controls';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useConfirm } from '@/ui/primitives/confirm';
-import { MessageList, messageKey } from './MessageList';
+import { MessageList } from './MessageList';
 import { MessageActionSheet } from './MessageActionSheet';
 import { EditDialog } from './EditDialog';
 import { ForwardDialog } from './ForwardDialog';
 import { Composer } from './Composer';
-import { copyText } from './clipboard';
 import { useReplyStore } from './replyStore';
-import { formatTime } from './timeUtil';
 import { conversationTitle } from './titleUtil';
 import { useConvStore } from '@/core/store/conv';
 import { useMsgStore } from '@/core/store/msg';
@@ -27,7 +25,6 @@ const NO_TYPING: readonly number[] = [];
 export function ChatPage() {
   const { convId: rawConvId } = useParams();
   const convId = Number(rawConvId ?? 0);
-  const navigate = useNavigate();
   const conv = useConvStore((s) => s.conversations[convId]);
   const allConversations = useConvStore((s) => s.conversations);
   const messages = useMsgStore((s) => s.messages[convId]);
@@ -38,7 +35,6 @@ export function ChatPage() {
   const confirm = useConfirm();
   const historyLoaded = useRef<Set<number>>(new Set());
   const [infoOpen, setInfoOpen] = useState(false);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [sheetMsg, setSheetMsg] = useState<ChatMessage | null>(null);
 
   const list = messages ?? [];
@@ -68,9 +64,8 @@ export function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list.length, convId, userId]);
 
-  // 切会话清空选中，避免把上一个会话的消息带进复制结果。
+  // 切会话清空长按面板。
   useEffect(() => {
-    setSelected(new Set());
     setSheetMsg(null);
   }, [convId]);
 
@@ -167,100 +162,27 @@ export function ChatPage() {
     if (!ok) useMsgStore.getState().setStatus(convId, msgId, 'failed');
   };
 
-  const toggleSelect = useCallback((key: string, additive: boolean) => {
-    setSelected((prev) => {
-      const next = new Set(additive ? prev : []);
-      if (prev.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  }, []);
-
-  // 复制选中消息：`[HH:mm] 发送者: 正文`，与参考实现的多选复制格式一致。
-  const copySelected = useCallback(async () => {
-    const chosen = list.filter((m) => selected.has(messageKey(m)));
-    if (!chosen.length) return;
-    const lines = chosen.map((m) => {
-      const who = m.senderId === userId ? t('msg.you') : t('msg.senderN', { id: m.senderId });
-      const body = m.tombstone
-        ? t('msg.tombstone')
-        : m.text || (m.media?.length ? t('msg.mediaPlaceholder') : '');
-      return `[${formatTime(m.sentAt)}] ${who}: ${body}`;
-    });
-    const ok = await copyText(lines.join('\n'));
-    pushToast(
-      ok ? t('msg.copiedCount', { n: chosen.length }) : t('msg.copyFailed'),
-      ok ? 'info' : 'error',
-    );
-    if (ok) setSelected(new Set());
-  }, [list, selected, userId, pushToast]);
-
-  // 多选键盘协议（借鉴参考实现）：Esc 取消、Ctrl/Cmd+C 复制、↑/↓ 在消息间移动。
-  useEffect(() => {
-    if (!selected.size) return;
-    const onKey = (event: KeyboardEvent) => {
-      const active = document.activeElement as HTMLElement | null;
-      const typing =
-        !!active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable);
-      if (event.key === 'Escape') {
-        setSelected(new Set());
-        return;
-      }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && !typing) {
-        event.preventDefault();
-        void copySelected();
-        return;
-      }
-      if (!typing && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
-        const keys = list.map(messageKey);
-        if (!keys.length) return;
-        event.preventDefault();
-        const current = keys.find((key) => selected.has(key));
-        const index = current ? keys.indexOf(current) : -1;
-        const nextIndex =
-          event.key === 'ArrowUp'
-            ? Math.max(0, index - 1)
-            : Math.min(keys.length - 1, index + 1);
-        const targetKey = keys[nextIndex];
-        if (!targetKey) return;
-        setSelected(new Set([targetKey]));
-        const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-        document
-          .querySelector(`[data-mkey="${CSS.escape(targetKey)}"]`)
-          ?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [selected, list, copySelected]);
-
-  const selectedCount = useMemo(
-    () => list.reduce((n, m) => (selected.has(messageKey(m)) ? n + 1 : n), 0),
-    [list, selected],
-  );
-
-  // 转发目标在 ForwardDialog 内部订阅派生，这里无需缓存。
-
   if (!convId) {
     return <EmptyState icon="chat" title={t('chat.notFoundTitle')} description={t('chat.notFoundDescription')} />;
   }
 
+  const subtitleParts: string[] = [];
+  if (conv?.memberCount) subtitleParts.push(t('chat.memberCount', { n: conv.memberCount }));
+  if (typing.length > 0) subtitleParts.push(t('chat.typing'));
+  const subtitle = subtitleParts.join(' · ');
+
   return (
-    <>
-      <header className="uf-topbar">
+    <div className="uf-chat">
+      <header className="uf-chatbar">
         <IconButton
-          icon="back"
-          label={t('chat.backToList')}
+          icon="menu"
+          label={t('chat.openSidebar')}
           className="uf-only-mobile"
-          onClick={() => navigate('/chats')}
+          onClick={() => useUiStore.getState().setSidebarOpen(true)}
         />
-        <Avatar name={title} size="sm" />
-        <div className="uf-col uf-grow">
-          <span className="uf-topbar__title truncate">{title}</span>
-          <span className="uf-topbar__sub">
-            {conv?.memberCount ? t('chat.memberCount', { n: conv.memberCount }) : ''}
-            {typing.length > 0 ? ` · ${t('chat.typing')}` : ''}
-          </span>
+        <div className="uf-chatbar__main">
+          <span className="uf-chatbar__title truncate">{title}</span>
+          {subtitle ? <span className="uf-chatbar__sub truncate">{subtitle}</span> : null}
         </div>
         <IconButton icon="info" label={t('chat.infoAria')} onClick={() => setInfoOpen(true)} />
       </header>
@@ -271,8 +193,7 @@ export function ChatPage() {
         key={convId}
         messages={list}
         currentUserId={userId}
-        selectedKeys={selected}
-        onToggleSelect={toggleSelect}
+        typing={typing}
         onOpenActions={setSheetMsg}
         onRecall={handleRecall}
         onDelete={handleDelete}
@@ -280,16 +201,6 @@ export function ChatPage() {
         onEdit={handleEdit}
         onRetry={handleRetry}
       />
-
-      {selectedCount > 0 ? (
-        <div className="uf-selbar" role="toolbar" aria-label={t('msg.selection')}>
-          <span className="uf-selbar__count">{t('msg.selectedCount', { n: selectedCount })}</span>
-          <Button small onClick={() => void copySelected()}>
-            {t('msg.copy')}
-          </Button>
-          <IconButton icon="close" label={t('msg.clearSelection')} onClick={() => setSelected(new Set())} />
-        </div>
-      ) : null}
 
       {sheetMsg ? (
         <MessageActionSheet
@@ -321,11 +232,11 @@ export function ChatPage() {
       />
 
       <Composer key={convId} convId={convId} />
-    </>
+    </div>
   );
 }
 
-/** 会话信息占位弹窗（成员、置顶、静音等操作入口）。 */
+/** 会话信息弹窗（成员、置顶、静音等操作入口）。 */
 export function ConversationInfoDialog({
   convId,
   open,

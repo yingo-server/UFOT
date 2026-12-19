@@ -4,7 +4,6 @@ import { lazy, Suspense, useEffect } from 'react';
 import { t } from '@/core/i18n/messages';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/ui/layout/AppShell';
-import { EmptyState } from '@/ui/primitives/controls';
 import { useAuthStore } from '@/core/store/auth';
 import type { ReactElement } from 'react';
 
@@ -12,8 +11,8 @@ import type { ReactElement } from 'react';
 const LoginPage = lazy(() =>
   import('@/features/auth/LoginPage').then((m) => ({ default: m.LoginPage })),
 );
-const ChatLayout = lazy(() =>
-  import('@/features/chat/ChatLayout').then((m) => ({ default: m.ChatLayout })),
+const ChatHome = lazy(() =>
+  import('@/features/chat/ChatHome').then((m) => ({ default: m.ChatHome })),
 );
 const ChatPage = lazy(() =>
   import('@/features/chat/ChatPage').then((m) => ({ default: m.ChatPage })),
@@ -73,12 +72,6 @@ function RequireAuth({ children }: { children: ReactElement }) {
   return children;
 }
 
-function ChatPlaceholder() {
-  return (
-    <EmptyState icon="chat" title={t('app.emptyConversations')} description={t('app.emptyConversationsHint')} />
-  );
-}
-
 export function AppRoutes() {
   return (
     <>
@@ -96,10 +89,8 @@ export function AppRoutes() {
           }
         >
           <Route path="/" element={<Navigate to="/chats" replace />} />
-          <Route path="/chats" element={lazyEl(<ChatLayout />)}>
-            <Route index element={<ChatPlaceholder />} />
-            <Route path=":convId" element={lazyEl(<ChatPage />)} />
-          </Route>
+          <Route path="/chats" element={lazyEl(<ChatHome />)} />
+          <Route path="/chats/:convId" element={lazyEl(<ChatPage />)} />
           <Route path="/me" element={lazyEl(<SettingsPage />)} />
           <Route path="/debug" element={lazyEl(<DebugPage />)} />
           <Route path="*" element={<Navigate to="/chats" replace />} />

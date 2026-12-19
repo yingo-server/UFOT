@@ -5,7 +5,6 @@ import { t } from '@/core/i18n/messages';
 import { Icon } from '@/ui/primitives/Icon';
 import { IconButton, Spinner } from '@/ui/primitives/controls';
 import { useMsgStore, nextLocalId } from '@/core/store/msg';
-import { useConvStore } from '@/core/store/conv';
 import { useUiStore } from '@/core/store/ui';
 import { useAuthStore } from '@/core/store/auth';
 import { sendMessage, sendTyping } from '@/core/store/bridge';
@@ -31,7 +30,6 @@ export function Composer({ convId }: { convId: number }) {
   const pushToast = useUiStore((s) => s.pushToast);
   const replyTo = useReplyStore((s) => s.replyTo);
   const setReplyTo = useReplyStore((s) => s.setReplyTo);
-  const conv = useConvStore((s) => s.conversations[convId]);
   const userId = useAuthStore((s) => s.session?.user_id ?? 0);
 
   // 停止输入 3s 后发 typing=false，避免死分支（bridge.ts:165）。
@@ -163,133 +161,119 @@ export function Composer({ convId }: { convId: number }) {
     }
   };
 
-  const insertMention = (memberId: number) => {
-    setText((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}@${memberId} `);
-    textareaRef.current?.focus();
-  };
-
   const showCounter = text.length >= COUNTER_THRESHOLD;
 
   return (
-    <div
-      className={`uf-composer${dragging ? ' uf-composer--drop' : ''}`}
-      onDragOver={(event) => {
-        if (event.dataTransfer?.types.includes('Files')) {
+    <div className="uf-composer-dock">
+      <div
+        className={`uf-composer${dragging ? ' uf-composer--drop' : ''}`}
+        onDragOver={(event) => {
+          if (event.dataTransfer?.types.includes('Files')) {
+            event.preventDefault();
+            setDragging(true);
+          }
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
           event.preventDefault();
-          setDragging(true);
-        }
-      }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={(event) => {
-        event.preventDefault();
-        setDragging(false);
-        void onPickFiles(event.dataTransfer?.files ?? null);
-      }}
-    >
-      {replyTo ? (
-        <div className="uf-composer__reply">
-          <Icon name="reply" size="sm" />
-          <span className="truncate uf-grow">{replyTo.text || t('common.imagePlaceholder')}</span>
-          <IconButton icon="close" label={t('msg.cancelReply')} size="sm" onClick={() => setReplyTo(null)} />
-        </div>
-      ) : null}
+          setDragging(false);
+          void onPickFiles(event.dataTransfer?.files ?? null);
+        }}
+      >
+        {replyTo ? (
+          <div className="uf-composer__reply">
+            <Icon name="reply" size="sm" />
+            <span className="truncate uf-grow">{replyTo.text || t('common.imagePlaceholder')}</span>
+            <IconButton icon="close" label={t('msg.cancelReply')} size="sm" onClick={() => setReplyTo(null)} />
+          </div>
+        ) : null}
 
-      {pendingMedia.length > 0 ? (
-        <div className="uf-composer__attachments">
-          {pendingMedia.map((media) => (
-            <span key={media.mediaId} className="uf-chip">
-              <Icon name={media.mtype === 1 ? 'image' : media.mtype === 2 ? 'mic' : 'file'} size="sm" />
-              <span className="truncate">{media.name ?? media.mediaId}</span>
+        {pendingMedia.length > 0 ? (
+          <div className="uf-composer__attachments">
+            {pendingMedia.map((media) => (
+              <span key={media.mediaId} className="uf-chip">
+                <Icon name={media.mtype === 1 ? 'image' : media.mtype === 2 ? 'mic' : 'file'} size="sm" />
+                <span className="truncate">{media.name ?? media.mediaId}</span>
+              </span>
+            ))}
+          </div>
+        ) : null}
+
+        {showCounter ? (
+          <div className="uf-composer__meta">
+            <span className="uf-faint">
+              {text.length}/{MAX_TEXT}
             </span>
-          ))}
-        </div>
-      ) : null}
+          </div>
+        ) : null}
 
-      {showCounter ? (
-        <div className="uf-composer__meta">
-          <span className="uf-faint">
-            {text.length}/{MAX_TEXT}
-          </span>
+        <div className="uf-composer__row">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif,audio/ogg,audio/mpeg"
+            hidden
+            multiple
+            onChange={(event) => void onPickFiles(event.target.files)}
+          />
+          <IconButton
+            icon="attach"
+            label={t('composer.attach')}
+            className="uf-composer__attach"
+            onClick={() => fileRef.current?.click()}
+            disabled={uploading}
+          />
+          <textarea
+            ref={textareaRef}
+            className="uf-composer__input"
+            rows={1}
+            value={text}
+            maxLength={MAX_TEXT}
+            placeholder={t('composer.inputPlaceholder')}
+            aria-label={t('composer.inputAria')}
+            enterKeyHint="send"
+            onChange={(event) => {
+              setText(event.target.value);
+              reportTyping();
+            }}
+            onPaste={(event) => {
+              const files = event.clipboardData?.files;
+              if (files && files.length > 0) {
+                event.preventDefault();
+                void onPickFiles(files);
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                setText('');
+                clearDraft(convId);
+                if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
+                typingStopTimer.current = null;
+                sendTyping(convId, false);
+                event.currentTarget.blur();
+                return;
+              }
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                submit();
+              }
+            }}
+          />
+          {uploading ? <Spinner /> : null}
+          <button
+            type="button"
+            className="uf-sendbtn"
+            aria-label={t('common.send')}
+            title={t('common.send')}
+            onClick={submit}
+            disabled={!text.trim() && pendingMedia.length === 0}
+          >
+            <Icon name="send" size="sm" />
+          </button>
         </div>
-      ) : null}
-
-      <div className="uf-composer__row">
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/gif,audio/ogg,audio/mpeg"
-          hidden
-          multiple
-          onChange={(event) => void onPickFiles(event.target.files)}
-        />
-        <IconButton
-          icon="attach"
-          label={t('composer.attach')}
-          onClick={() => fileRef.current?.click()}
-          disabled={uploading}
-        />
-        <textarea
-          ref={textareaRef}
-          className="uf-textarea uf-composer__input"
-          rows={1}
-          value={text}
-          maxLength={MAX_TEXT}
-          placeholder={t('composer.inputPlaceholder')}
-          aria-label={t('composer.inputAria')}
-          enterKeyHint="send"
-          onChange={(event) => {
-            setText(event.target.value);
-            reportTyping();
-          }}
-          onPaste={(event) => {
-            const files = event.clipboardData?.files;
-            if (files && files.length > 0) {
-              event.preventDefault();
-              void onPickFiles(files);
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              setText('');
-              clearDraft(convId);
-              if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
-              typingStopTimer.current = null;
-              sendTyping(convId, false);
-              event.currentTarget.blur();
-              return;
-            }
-            if (event.key === 'Enter' && !event.shiftKey) {
-              event.preventDefault();
-              submit();
-            }
-          }}
-        />
-        {uploading ? <Spinner /> : null}
-        <IconButton
-          icon="send"
-          label={t('common.send')}
-          className="uf-fab"
-          onClick={submit}
-          disabled={!text.trim() && pendingMedia.length === 0}
-        />
       </div>
-
-      {conv?.members?.length ? (
-        <div className="uf-composer__mentions">
-          {conv.members.slice(0, 6).map((member) => (
-            <button
-              key={member.userId}
-              type="button"
-              className="uf-chip uf-chip--btn"
-              onClick={() => insertMention(member.userId)}
-            >
-              @{member.userId}
-            </button>
-          ))}
-        </div>
-      ) : null}
     </div>
   );
 }

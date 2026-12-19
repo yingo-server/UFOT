@@ -370,6 +370,22 @@ export function sendCreateConversation(input: {
   });
 }
 
+/**
+ * 创建会话并等待 931 回执（带 request_id 配对）。
+ * 成功时 body 是 ConvPayload（含 convId）——供新建会话对话框随后跳转。
+ */
+export function createConversation(input: {
+  title?: string;
+  convType: number;
+  memberIds: number[];
+}): Promise<{ ok: boolean; body?: unknown }> {
+  return requestWithReply(Kind.CONV_CREATE, {
+    title: input.title ?? '',
+    convType: input.convType,
+    memberIds: input.memberIds,
+  });
+}
+
 /** 成员增删（kind 210 / 211）。 */
 export function sendMemberOp(convId: number, userIds: number[], add: boolean): boolean {
   return sendFrame(add ? Kind.MEMBER_ADD : Kind.MEMBER_REMOVE, { convId, userIds }, { convId });

@@ -14,7 +14,7 @@ function loadTheme(): ThemeMode {
   } catch {
     /* 忽略 */
   }
-  return 'dark';
+  return 'light';
 }
 
 function applyTheme(mode: ThemeMode): void {
@@ -24,11 +24,14 @@ function applyTheme(mode: ThemeMode): void {
   document.documentElement.dataset.theme = resolved;
   // 同步移动端浏览器地址栏/状态栏配色。
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', resolved === 'light' ? '#f5f5f5' : '#0b0c0f');
+  if (meta) meta.setAttribute('content', resolved === 'light' ? '#ffffff' : '#212121');
 }
 
 interface UiState {
   theme: ThemeMode;
+  /** 移动端侧边栏场景是否展开（<768px 时使用；桌面无影响）。 */
+  sidebarOpen: boolean;
+  setSidebarOpen: (open: boolean) => void;
   toasts: ToastItem[];
   setTheme: (mode: ThemeMode) => void;
   pushToast: (text: string, tone?: ToastTone) => void;
@@ -39,6 +42,10 @@ let toastSeed = 1;
 
 export const useUiStore = create<UiState>((set, get) => ({
   theme: loadTheme(),
+  sidebarOpen: false,
+  setSidebarOpen(open) {
+    set({ sidebarOpen: open });
+  },
   toasts: [],
   setTheme(mode) {
     try {

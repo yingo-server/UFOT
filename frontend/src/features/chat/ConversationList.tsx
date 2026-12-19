@@ -1,186 +1,322 @@
-/** 会话列表：搜索、置顶、静音、未读、最后一条预览；底部保留“现有会话 ID”入口。 */
+/**
+ * 侧边栏（ChatGPT Web 复刻版）：新会话按钮、搜索、会话列表（hover ⋯ 菜单 / 右键同一菜单）、
+ * 底部设置与连接状态。折叠态（图标栏）：新会话 / 菜单（aria-haspopup=menu，键盘可达）/ 会话首字母。
+ */
 
-import { useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from '@/ui/primitives/Icon';
-import { Avatar, Badge, Button, EmptyState, IconButton, TextInput } from '@/ui/primitives/controls';
-import { useConvStore } from '@/core/store/conv';
-import { conversationFromPayload } from '@/core/store/conv';
+import { IconButton, TextInput } from '@/ui/primitives/controls';
+import { Menu, type MenuItem } from '@/ui/primitives/Menu';
+import { NewConversationDialog } from './NewConversationDialog';
+import { copyText } from './clipboard';
+import { useConvStore, conversationFromPayload } from '@/core/store/conv';
 import { useUiStore } from '@/core/store/ui';
-import { requestListMyConversations } from '@/core/store/bridge';
+import { useConnStore, requestListMyConversations } from '@/core/store/bridge';
 import { t } from '@/core/i18n/messages';
-import { formatTime } from './timeUtil';
-
 import { conversationTitle } from './titleUtil';
 
-export function ConversationList() {
+export interface ConversationListProps {
+  /** 是否处于折叠图标栏（平板 768–1024 默认；桌面手动折叠）。 */
+  collapsed?: boolean;
+  onExpand?: () => void;
+  onCollapse?: () => void;
+}
+
+export function ConversationList({ collapsed = false, onExpand, onCollapse }: ConversationListProps) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const activeConv = /^\/chats\/([^/]+)/.exec(pathname)?.[1] ?? '';
+
   const query = useConvStore((s) => s.query);
   const setQuery = useConvStore((s) => s.setQuery);
   const replaceAll = useConvStore((s) => s.replaceAll);
-  const loading = useConvStore((s) => s.loading);
-  const pushToast = useUiStore((s) => s.pushToast);
-  // 用 store 的 visible() 接通搜索（含 query 过滤 + 置顶/活跃度排序）。
-  // zustand v5：订阅稳定的原始引用，通过 useMemo 派生，避免 getState() 不触发渲染。
   const conversations = useConvStore((s) => s.conversations);
   const order = useConvStore((s) => s.order);
+  const togglePinned = useConvStore((s) => s.togglePinned);
+  const toggleMuted = useConvStore((s) => s.toggleMuted);
+  const pushToast = useUiStore((s) => s.pushToast);
+  const connState = useConnStore((s) => s.state);
+  const latency = useConnStore((s) => s.latencyMs);
+
   const items = useMemo(
     () => useConvStore.getState().visible(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [query, order, conversations],
   );
-  const [manualId, setManualId] = useState('');
-  const joinInputId = 'uf-join-id-input';
-  const focusJoin = () => {
-    const el = document.getElementById(joinInputId) as HTMLInputElement | null;
-    el?.focus();
-    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  };
 
-  const refresh = async () => {
-    useConvStore.setState({ loading: true });
-    try {
-      const result = await requestListMyConversations();
-      const body = result.body as { items?: Record<string, unknown>[] } | undefined;
-      const items = (body?.items ?? [])
-        .map((item) => conversationFromPayload(item))
-        .filter((c): c is NonNullable<typeof c> => Boolean(c));
-      replaceAll(items);
-    } catch (error) {
-      error instanceof Error ? console.error(error) : undefined;
-      pushToast(t('chat.listFailed'), 'error');
-    } finally {
-      useConvStore.setState({ loading: false });
-    }
-  };
+  const [newOpen, setNewOpen] = useState(false);
+  const [menu, setMenu] = useState<{ convId: number; x: number; y: number } | null>(null);
+  const [railMenu, setRailMenu] = useState<{ x: number; y: number } | null>(null);
+  const menuReturn = useRef<HTMLElement | null>(null);
 
+  // 首次加载：拉一次"我的会话"列表（930 op7，跨页常驻，只在挂载时拉）。
   useEffect(() => {
+    const refresh = async () => {
+      useConvStore.setState({ loading: true });
+      try {
+        const result = await requestListMyConversations();
+        const body = result.body as { items?: Record<string, unknown>[] } | undefined;
+        const list = (body?.items ?? [])
+          .map((item) => conversationFromPayload(item))
+          .filter((c): c is NonNullable<typeof c> => Boolean(c));
+        replaceAll(list);
+      } catch (error) {
+        if (error instanceof Error) console.debug('[ufot] conversation list failed', error.message);
+        pushToast(t('chat.listFailed'), 'error');
+      } finally {
+        useConvStore.setState({ loading: false });
+      }
+    };
     void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const pinned = useMemo(() => items.filter((c) => c.pinned), [items]);
-  const others = useMemo(() => items.filter((c) => !c.pinned), [items]);
+  const connLabel =
+    connState === 'open'
+      ? t('conn.connected')
+      : connState === 'connecting'
+        ? t('conn.connecting')
+        : connState === 'reconnecting'
+          ? t('conn.reconnecting')
+          : connState === 'failed'
+            ? t('conn.failed')
+            : t('conn.disconnected');
 
-  const renderItem = (
-    convId: number,
-    title: string,
-    lastText: string,
-    time: number,
-    unread: number,
-    muted: boolean,
-    isPinned: boolean,
-  ) => (
-    <button
-      key={convId}
-      type="button"
-      className={`uf-conv${String(convId) === activeConv ? ' uf-conv--active' : ''}`}
-      aria-current={String(convId) === activeConv ? 'true' : undefined}
-      onClick={() => navigate(`/chats/${convId}`)}
-    >
-      <Avatar name={title || t('chat.fallbackTitlePlain')} />
-      <span className="uf-conv__body">
-        <span className="uf-conv__row">
-          <span className="uf-conv__title truncate">{title || t('chat.fallbackTitlePlain')}</span>
-          <span className="uf-faint">{time ? formatTime(time) : ''}</span>
-        </span>
-        <span className="uf-conv__row">
-          <span className="uf-conv__preview truncate">{lastText || t('msg.empty')}</span>
-          {muted ? <Icon name="bell" size="sm" className="uf-faint" /> : null}
-          {isPinned ? <Icon name="list" size="sm" className="uf-faint" /> : null}
-          {unread > 0 ? <Badge count={unread} tone="blue" /> : null}
-        </span>
-      </span>
-    </button>
-  );
+  const convMenuItems = (convId: number): MenuItem[] => {
+    const conv = conversations[convId];
+    return [
+      {
+        key: 'pin',
+        label: conv?.pinned ? t('chat.unpin') : t('chat.pin'),
+        icon: 'list',
+        onSelect: () => togglePinned(convId),
+      },
+      {
+        key: 'mute',
+        label: conv?.muted ? t('chat.unmute') : t('chat.mute'),
+        icon: 'bell',
+        onSelect: () => toggleMuted(convId),
+      },
+      {
+        key: 'copy',
+        label: t('chat.copyId'),
+        icon: 'copy',
+        onSelect: () => {
+          void copyText(String(convId)).then((ok) =>
+            pushToast(ok ? t('chat.idCopied') : t('msg.copyFailed'), ok ? 'info' : 'error'),
+          );
+        },
+      },
+      {
+        key: 'newtab',
+        label: t('chat.openNewWindow'),
+        icon: 'open',
+        onSelect: () => window.open(`#/chats/${convId}`, '_blank', 'noopener'),
+      },
+    ];
+  };
 
-  return (
-    <>
-      <div className="uf-list__top">
-        <span className="uf-grow uf-topbar__title">{t('nav.chats')}</span>
-        <IconButton icon="refresh" label={t('chat.refreshAria')} onClick={() => void refresh()} />
-      </div>
-      <div className="uf-list__search uf-affix">
-        <TextInput
-          value={query}
-          type="search"
-          placeholder={t('chat.searchPlaceholder')}
-          onChange={(event) => setQuery(event.target.value)}
-          aria-label={t('chat.searchPlaceholder')}
-          className="uf-affix__input"
-        />
-        {query ? (
-          <IconButton
-            icon="close"
-            label={t('chat.clearSearch')}
-            size="sm"
-            className="uf-affix__btn"
-            onClick={() => setQuery('')}
+  // ---------- 折叠态：仅图标 ----------
+  if (collapsed) {
+    return (
+      <>
+        <nav className="uf-sb uf-sb--rail" aria-label={t('chat.layoutList')}>
+          {onExpand ? (
+            <button
+              type="button"
+              className="uf-sb__railbtn"
+              aria-label={t('chat.expandSidebar')}
+              title={t('chat.expandSidebar')}
+              onClick={onExpand}
+            >
+              <Icon name="panel" />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="uf-sb__railbtn"
+            aria-label={t('chat.newChat')}
+            title={t('chat.newChat')}
+            onClick={() => setNewOpen(true)}
+          >
+            <Icon name="compose" />
+          </button>
+          <button
+            type="button"
+            className="uf-sb__railbtn"
+            aria-label={t('chat.more')}
+            title={t('chat.more')}
+            aria-haspopup="menu"
+            aria-expanded={railMenu !== null}
+            onClick={(event) => {
+              menuReturn.current = event.currentTarget;
+              const rect = event.currentTarget.getBoundingClientRect();
+              setRailMenu({ x: rect.right + 4, y: rect.top });
+            }}
+          >
+            <Icon name="moreVertical" />
+          </button>
+          <div className="uf-sb__rail-list">
+            {items.map((conv) => {
+              const title = conversationTitle(conv, conv.convId);
+              const active = String(conv.convId) === activeConv;
+              return (
+                <button
+                  key={conv.convId}
+                  type="button"
+                  className={`uf-sb__rail-item${active ? ' is-active' : ''}`}
+                  title={title}
+                  aria-label={title}
+                  aria-current={active ? 'true' : undefined}
+                  onClick={() => navigate(`/chats/${conv.convId}`)}
+                >
+                  {(title || '?').trim().slice(0, 1).toUpperCase()}
+                </button>
+              );
+            })}
+          </div>
+          <NavLink to="/me" className="uf-sb__railbtn" aria-label={t('nav.me')} title={t('nav.me')}>
+            <Icon name="settings" />
+          </NavLink>
+        </nav>
+
+        <NewConversationDialog open={newOpen} onClose={() => setNewOpen(false)} />
+
+        {railMenu ? (
+          <Menu
+            items={[
+              { key: 'new', label: t('chat.newChat'), icon: 'compose', onSelect: () => setNewOpen(true) },
+              ...(onExpand
+                ? [{ key: 'expand', label: t('chat.expandSidebar'), icon: 'panel' as const, onSelect: onExpand }]
+                : []),
+              { key: 'me', label: t('nav.me'), icon: 'settings', onSelect: () => navigate('/me') },
+              { key: 'debug', label: t('debug.title'), icon: 'audit', onSelect: () => navigate('/debug') },
+            ]}
+            x={railMenu.x}
+            y={railMenu.y}
+            onClose={() => setRailMenu(null)}
+            returnFocusTo={menuReturn.current}
+            ariaLabel={t('chat.menu')}
           />
         ) : null}
-      </div>
+      </>
+    );
+  }
 
-      <div className="uf-list__scroll">
-        {items.length === 0 ? (
-          query.trim() ? (
-            <EmptyState
-              icon="search"
-              title={t('chat.searchEmpty', { query: query.trim() })}
-              action={<Button small onClick={() => setQuery('')}>{t('chat.clearSearch')}</Button>}
-            />
+  // ---------- 展开态 ----------
+  return (
+    <>
+      <div className="uf-sb">
+        <div className="uf-sb__top">
+          <button type="button" className="uf-sb__new" onClick={() => setNewOpen(true)}>
+            <Icon name="compose" size="sm" />
+            <span>{t('chat.newChat')}</span>
+          </button>
+          {onCollapse ? (
+            <IconButton icon="panel" label={t('chat.collapseSidebar')} onClick={onCollapse} />
+          ) : null}
+        </div>
+
+        <div className="uf-sb__search">
+          <TextInput
+            value={query}
+            type="search"
+            placeholder={t('chat.searchPlaceholder')}
+            aria-label={t('chat.searchPlaceholder')}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+
+        <nav className="uf-sb__list" aria-label={t('chat.layoutList')}>
+          {items.length === 0 ? (
+            <div className="uf-sb__empty">
+              {query.trim() ? t('chat.searchEmpty', { query: query.trim() }) : t('chat.emptyTitle')}
+            </div>
           ) : (
-            <EmptyState
-              mark
-              title={t('chat.emptyTitle')}
-              description={t('chat.emptyDescription')}
-              action={
-                <Button small onClick={focusJoin} icon="link">
-                  {t('chat.emptyAction')}
-                </Button>
-              }
-            />
-          )
-        ) : (
-          <>
-            {pinned.length > 0 ? (
-              <>
-                <div className="uf-list__section">{t('chat.pin')}</div>
-                {pinned.map((conv) =>
-                  renderItem(conv.convId, conversationTitle(conv, conv.convId), conv.lastMessage?.text ?? '', conv.lastActivity ?? conv.lastSeq ?? 0, conv.unread ?? 0, Boolean(conv.muted), true),
-                )}
-              </>
-            ) : null}
-            {others.length > 0 ? (
-              <>
-                {pinned.length > 0 ? <div className="uf-list__section">{t('chat.other')}</div> : null}
-                {others.map((conv) =>
-                  renderItem(conv.convId, conversationTitle(conv, conv.convId), conv.lastMessage?.text ?? '', conv.lastActivity ?? conv.lastSeq ?? 0, conv.unread ?? 0, Boolean(conv.muted), false),
-                )}
-              </>
-            ) : null}
-          </>
-        )}
-        {loading && items.length > 0 ? (
-          <div className="uf-faint" style={{ padding: 'var(--sp-2) var(--sp-3)' }}>{t('chat.refreshing')}</div>
-        ) : null}
+            items.map((conv) => {
+              const title = conversationTitle(conv, conv.convId);
+              const active = String(conv.convId) === activeConv;
+              const menuOpen = menu?.convId === conv.convId;
+              return (
+                <div
+                  key={conv.convId}
+                  className={`uf-sb__item${active ? ' uf-sb__item--active' : ''}`}
+                  data-menu-open={menuOpen ? 'true' : undefined}
+                >
+                  <button
+                    type="button"
+                    className="uf-sb__item-btn"
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => navigate(`/chats/${conv.convId}`)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      menuReturn.current = null;
+                      setMenu({ convId: conv.convId, x: event.clientX, y: event.clientY });
+                    }}
+                  >
+                    <span className="uf-sb__title truncate">{title}</span>
+                    {conv.unread ? (
+                      <span className="uf-sb__count">{conv.unread > 99 ? '99+' : conv.unread}</span>
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    className="uf-sb__more"
+                    aria-label={t('chat.more')}
+                    title={t('chat.more')}
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen ? 'true' : 'false'}
+                    onClick={(event) => {
+                      menuReturn.current = event.currentTarget;
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      setMenu({ convId: conv.convId, x: rect.left - 128, y: rect.bottom + 4 });
+                    }}
+                  >
+                    <Icon name="more" size="sm" />
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </nav>
+
+        <div className="uf-sb__foot">
+          <NavLink to="/me" className={({ isActive }) => `uf-sb__link${isActive ? ' is-active' : ''}`}>
+            <Icon name="settings" size="sm" />
+            <span>{t('nav.me')}</span>
+          </NavLink>
+          <button
+            type="button"
+            className="uf-sb__link"
+            title={`${connLabel}${latency ? ` · ${latency}ms` : ''}`}
+            onClick={() =>
+              pushToast(
+                connState === 'open'
+                  ? t('conn.connectedLatency', { n: latency ?? 0 })
+                  : connLabel,
+                connState === 'open' ? 'info' : 'warn',
+              )
+            }
+          >
+            <span className={`uf-sb__dot${connState === 'open' ? ' uf-sb__dot--open' : ''}`} aria-hidden="true" />
+            <span>{connLabel}</span>
+          </button>
+        </div>
       </div>
 
-      <div className="uf-list__footer" style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'center', flexWrap: 'wrap' }}>
-        <TextInput
-          id={joinInputId}
-          value={manualId}
-          inputMode="numeric"
-          placeholder={t('chat.manualIdPlaceholder')}
-          aria-label={t('chat.manualIdPlaceholder')}
-          onChange={(event) => setManualId(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && manualId.trim()) navigate(`/chats/${manualId.trim()}`);
-          }}
+      <NewConversationDialog open={newOpen} onClose={() => setNewOpen(false)} />
+
+      {menu ? (
+        <Menu
+          items={convMenuItems(menu.convId)}
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          returnFocusTo={menuReturn.current}
+          ariaLabel={t('chat.menu')}
         />
-        <Button small style={{ flex: 'none', whiteSpace: 'nowrap' }} disabled={!manualId.trim()} onClick={() => navigate(`/chats/${manualId.trim()}`)}>{t("common.join")}</Button>
-      </div>
+      ) : null}
     </>
   );
 }

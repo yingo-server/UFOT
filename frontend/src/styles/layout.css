@@ -1,108 +1,136 @@
-/* 布局：无边框、无彩色条、无玻璃；层次完全靠背景明度差 + 留白。 */
+/* 布局层：260px 侧边栏 + 主区；桌面 hover 展开 / 平板图标栏 / 手机全屏场景过渡。 */
 
 .uf-shell {
+  --sb-p: 0;
   display: grid;
-  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   height: calc(100dvh - var(--kb, 0px));
   background: var(--bg);
+  color: var(--text-primary);
 }
 
-/* 左侧窄导航：与背景同色，选中态用 surface-2 色块 */
-.uf-rail {
-  display: flex; flex-direction: column; align-items: center;
-  gap: var(--sp-1); padding: var(--sp-3) 0;
+/* ---------- 侧边栏 ---------- */
+.uf-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--sp-2);
+  background: var(--sidebar-bg);
+  overflow: hidden;
+}
+
+/* 折叠成图标栏（平板 768–1024 或桌面手动折叠） */
+.uf-shell[data-collapsed='true'] {
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+}
+
+/* 折叠态下悬停左缘 18px：以浮层形式展开（宽 260，不挤压主区） */
+.uf-shell[data-collapsed='true'][data-peek='true'] .uf-sidebar {
+  position: fixed;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--sidebar-w);
+  z-index: var(--z-sidebar);
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.12);
+}
+
+/* ---------- 主区 ---------- */
+.uf-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   background: var(--bg);
-}
-.uf-rail__logo {
-  display: flex; align-items: center; justify-content: center;
-  width: 40px; height: 40px; margin-bottom: var(--sp-3);
-  color: var(--text-dim);
-}
-.uf-rail__item {
   position: relative;
-  display: flex; align-items: center; justify-content: center;
-  width: 48px; height: 48px; border: none; border-radius: var(--r-s);
-  background: transparent; color: var(--text-dim);
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  transition: opacity var(--t-normal), filter var(--t-normal);
 }
-.uf-rail__item:hover { background: var(--surface-2); color: var(--text); }
-.uf-rail__item--active { color: var(--primary-text); background: var(--surface-2); }
 
-.uf-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-
-/* 顶栏：透明融入背景，无阴影无边框 */
+/* 通用顶栏（设置 / 调试等次级页） */
 .uf-topbar {
   display: flex; align-items: center; gap: var(--sp-2);
-  min-height: var(--topbar-h); padding: 0 var(--sp-5);
-  background: transparent; color: var(--appbar-text);
+  min-height: var(--topbar-h);
+  padding: 0 var(--sp-5);
+  background: transparent;
+  color: var(--text-primary);
   position: relative; z-index: var(--z-topbar);
 }
-.uf-topbar__title { font-size: var(--fs-lg); font-weight: 600; line-height: var(--lh-title); letter-spacing: -0.02em; }
-.uf-topbar__sub { font-size: var(--fs-xs); color: var(--text-faint); }
-.uf-topbar .uf-iconbtn { color: var(--text-dim); }
-.uf-topbar .uf-iconbtn:hover { background: var(--surface-2); color: var(--text); }
-.uf-topbar .uf-avatar { background: var(--surface-2); color: var(--text); }
+.uf-topbar__title {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  line-height: var(--lh-title);
+}
+.uf-topbar__sub { font-size: var(--fs-xs); color: var(--text-tertiary); }
 
-/* 会话区：左列面板（surface 提亮）+ 右详情（背景色），无分隔线 */
-.uf-chats {
-  display: grid; grid-template-columns: var(--list-w) minmax(0, 1fr);
-  height: 100%; min-height: 0;
+/* 页面容器（设置 / 调试 / 法律页） */
+.uf-page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.uf-page__body {
+  flex: 1; overflow-y: auto;
+  padding: var(--sp-5);
+  display: flex; flex-direction: column; gap: var(--sp-4);
+  max-width: 768px; width: 100%; margin: 0 auto;
 }
-.uf-list {
-  display: flex; flex-direction: column; min-width: 0; min-height: 0;
-  background: var(--surface);
+.uf-card { padding: var(--sp-5); border-radius: var(--r-12); background: var(--surface); border: 1px solid var(--border-default); }
+.uf-card__title { margin: 0 0 var(--sp-3); font-size: var(--fs-lg); line-height: var(--lh-title); font-weight: 600; }
+.uf-pre {
+  margin: 0; padding: var(--sp-3);
+  background: var(--code-bg); border: 1px solid var(--code-border); border-radius: var(--r-8);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px; line-height: var(--lh-code);
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow: auto;
 }
-.uf-list__top {
-  display: flex; align-items: center; gap: var(--sp-2);
-  padding: var(--sp-4) var(--sp-4) var(--sp-2);
-  background: transparent;
-}
-.uf-list__top .uf-topbar__title { color: var(--text); }
-.uf-list__search { padding: var(--sp-1) var(--sp-4) var(--sp-3); }
-.uf-list__scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
-.uf-list__footer {
-  padding: var(--sp-2) var(--sp-4) calc(var(--sp-3) + env(safe-area-inset-bottom));
-  background: transparent;
-}
-.uf-list__section { padding: var(--sp-3) var(--sp-4) var(--sp-1); font-size: var(--fs-xs); color: var(--text-faint); }
+.uf-legal__para { margin: 0 0 var(--sp-3); font-size: var(--fs-md); line-height: var(--lh-body); color: var(--text-secondary); }
+.uf-boot { height: 100dvh; background: var(--bg); }
 
-/* 底部 Tab 栏（手机）：纯色表面，无毛玻璃、无 hairline */
-.uf-bottomtabs {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-bottomtabs);
-  display: none; align-items: stretch; justify-content: center;
-  padding: 8px var(--sp-5) calc(var(--sp-1) + env(safe-area-inset-bottom));
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-}
-.uf-bottomtabs__item {
-  position: relative;
-  display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 2px;
-  max-width: 240px; flex: 1;
-  min-height: 44px; border: none; background: transparent;
-  color: var(--text-faint); font-size: var(--fs-xs); font-weight: 500; text-decoration: none;
-}
-.uf-bottomtabs__item--active { color: var(--primary-text); font-weight: 600; }
+/* ---------- 响应式 ---------- */
 
-@media (max-width: 1023px) {
-  .uf-chats { grid-template-columns: minmax(0, 1fr); }
-  .uf-chats[data-pane='list'] .uf-list { display: flex; }
-  .uf-chats[data-pane='list'] .uf-detail { display: none; }
-  .uf-chats[data-pane='chat'] .uf-list { display: none; }
-}
+/* 平板 768–1024：侧边栏折叠为图标栏（JS 默认 data-collapsed=true） */
+
+/* 手机 <768：侧边栏是全屏场景过渡（不是 Drawer / 不是独立不透明面板） */
 @media (max-width: 767px) {
-  .uf-shell { grid-template-columns: minmax(0, 1fr); padding-bottom: calc(var(--hit-min-mobile) + env(safe-area-inset-bottom)); }
-  .uf-rail { display: none; }
-  .uf-bottomtabs { display: flex; }
+  .uf-shell { grid-template-columns: minmax(0, 1fr); }
+
+  .uf-sidebar {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: calc(var(--sp-2) + env(safe-area-inset-top)) var(--sp-2) calc(var(--sp-2) + env(safe-area-inset-bottom));
+    z-index: 60;
+    background: var(--bg);            /* 与对话区共享同一纯色背景 */
+    opacity: var(--sb-p);
+    transform: translateX(calc((1 - var(--sb-p)) * -24px));
+    pointer-events: none;
+    transition: opacity var(--t-normal), transform var(--t-normal);
+    overflow: hidden;
+  }
+  .uf-shell[data-mobile-open='true'] .uf-sidebar { pointer-events: auto; }
+  .uf-shell[data-dragging='true'] .uf-sidebar { transition: none; }
+
+  .uf-main {
+    filter: blur(calc(var(--sb-p) * 8px));
+    opacity: calc(1 - var(--sb-p) * 0.55);
+    transition: opacity var(--t-normal), filter var(--t-normal);
+  }
+  .uf-shell[data-dragging='true'] .uf-main { transition: none; }
+
+  /* 左缘手势区（关着时）：拖动拉出场景 */
+  .uf-edge {
+    position: fixed;
+    left: 0; top: 0; bottom: 0;
+    width: 20px;
+    z-index: 45;
+    touch-action: pan-y;
+  }
+  .uf-shell[data-mobile-open='true'] .uf-edge { display: none; }
+}
+@media (min-width: 768px) {
+  .uf-edge { display: none; }
 }
 
-/* HIG layout.md › Size classes / Adaptability：按「可用空间」而非设备/朝向决定布局。
-   横屏矮屏（compact height）时底部 Tab 隐藏（见 tailwind.css 的 ls 断点），
-   导航退回左侧 rail，避免功能不可达；同时收紧纵向留白以适配紧凑高度。 */
-@media (orientation: landscape) and (max-height: 500px) and (min-width: 768px) {
-  .uf-shell { grid-template-columns: var(--rail-w) minmax(0, 1fr); padding-bottom: 0; }
-  .uf-rail { display: flex; }
-  .uf-bottomtabs { display: none; }
+/* 横屏矮屏收紧 */
+@media (orientation: landscape) and (max-height: 500px) {
   .uf-topbar { min-height: 44px; }
   .uf-page__body { padding-top: var(--sp-3); padding-bottom: var(--sp-3); }
 }

@@ -1,53 +1,32 @@
-/** 消息流：按天分组、气泡、媒体预览、状态标记、消息操作、多选与长按面板。 */
+/**
+ * 消息流（ChatGPT Web 复刻版）
+ * - 对方消息：裸文本（无气泡 / 无头像 / 无名字行），支持 Markdown + 代码块
+ * - 自己消息：右对齐，12px 圆角气泡（#f3f3f3 / #2f2f2f），最大 85%，>3 行折叠可展开
+ * - 自动贴底仅当用户已在底部附近（阈值 80px）；上翻阅读时不强制拉回
+ */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { t } from '@/core/i18n/messages';
 import { fetchMediaBlob } from '@/core/domain/media';
-import type { MediaItem } from '@/core/domain/types';
+import type { ChatMessage, MediaItem } from '@/core/domain/types';
 import { Icon } from '@/ui/primitives/Icon';
-import { IconButton } from '@/ui/primitives/controls';
+import { Markdown } from '@/ui/primitives/Markdown';
 import { useReplyStore } from './replyStore';
 import { ImageLightbox } from './ImageLightbox';
+import { copyText } from './clipboard';
 import { formatDay, formatTime } from './timeUtil';
-import type { ChatMessage } from '@/core/domain/types';
 
-/** 稳定的消息键：乐观消息用 clientMsgId，ACK 后 msgId 变化也不重建 DOM / 丢失选中态。 */
+/** 稳定的消息键：乐观消息用 clientMsgId，ACK 后 msgId 变化也不重建 DOM。 */
 export function messageKey(message: ChatMessage): string {
   return message.clientMsgId || `m-${message.msgId}`;
 }
 
 function statusIcon(status: ChatMessage['status']) {
-  if (status === 'failed') return <Icon name="warning" size="sm" style={{ color: 'var(--red)' }} />;
+  if (status === 'failed') return <Icon name="warning" size="sm" style={{ color: 'var(--error)' }} />;
   if (status === 'pending') return <Icon name="clock" size="sm" />;
   if (status === 'delivered') return <Icon name="check" size="sm" />;
   if (status === 'read') return <Icon name="checkDouble" size="sm" />;
   return null;
-}
-
-/** URL 识别（http/https；行内渲染为可点链接，外链新开标签，rel 防止 reverse tabnabbing）。 */
-const URL_RE = /https?:\/\/[^\s<>"']+/g;
-
-function renderTextWithLinks(text: string): React.ReactNode[] {
-  const nodes: React.ReactNode[] = [];
-  let last = 0;
-  for (const match of text.matchAll(URL_RE)) {
-    const index = match.index ?? 0;
-    if (index > last) nodes.push(text.slice(last, index));
-    nodes.push(
-      <a
-        key={`${index}-${match[0]}`}
-        href={match[0]}
-        target="_blank"
-        rel="noopener noreferrer nofollow"
-        onClick={(event) => event.stopPropagation()}
-      >
-        {match[0]}
-      </a>,
-    );
-    last = index + match[0].length;
-  }
-  if (last < text.length) nodes.push(text.slice(last));
-  return nodes;
 }
 
 /** 图片消息：fetch + blob URL（跨源部署必须带 Authorization），加载中骨架，失败降级文件名。 */
@@ -119,56 +98,66 @@ function MediaPreview({ media }: { media: MediaItem }) {
   );
 }
 
-/** 消息操作条：桌面 hover / 键盘聚焦展开；触屏由长按面板承担。 */
-function MessageActions({
-  mine,
-  onReply,
-  onEdit,
-  onForward,
-  onDelete,
-  onRecall,
-}: {
-  mine: boolean;
-  onReply: () => void;
-  onEdit: () => void;
-  onForward: () => void;
-  onDelete: () => void;
-  onRecall: () => void;
-}) {
+/** 复制按钮：点一下变为"已复制"，2000ms 后恢复。消息任意时刻可用（无流式等待）。 */
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) window.clearTimeout(timer.current);
+    },
+    [],
+  );
+  const onCopy = async (event: React.MouseEvent) => {
+    event.stopPropagation();
+    const ok = await copyText(text);
+    if (!ok) return;
+    setCopied(true);
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setCopied(false), 2000);
+  };
   return (
-    <span className="uf-bubble__actions" role="toolbar" aria-label={t('msg.actions')}>
-      <IconButton icon="reply" label={t('msg.action.reply')} size="sm" onClick={onReply} />
-      <IconButton icon="forward" label={t('msg.action.forward')} size="sm" onClick={onForward} />
-      {mine ? (
-        <>
-          <IconButton icon="edit" label={t('msg.action.edit')} size="sm" onClick={onEdit} />
-          <IconButton icon="trash" label={t('msg.action.delete')} size="sm" danger onClick={onDelete} />
-          <IconButton icon="warning" label={t('msg.action.recall')} size="sm" danger onClick={onRecall} />
-        </>
-      ) : null}
-    </span>
+    <button
+      type="button"
+      className={`uf-msg__act${copied ? ' is-copied' : ''}`}
+      aria-label={t('msg.copy')}
+      title={copied ? t('msg.copied') : t('msg.copy')}
+      onClick={(event) => void onCopy(event)}
+    >
+      <Icon name={copied ? 'check' : 'copy'} size="sm" />
+      <span aria-live="polite">{copied ? t('msg.copied') : ''}</span>
+    </button>
   );
 }
 
-export interface MessageListProps {
-  messages: ChatMessage[];
-  currentUserId: number;
-  selectedKeys?: ReadonlySet<string>;
-  onToggleSelect?: (key: string, additive: boolean) => void;
-  onOpenActions?: (message: ChatMessage) => void;
-  onRecall: (msgId: number) => void;
-  onDelete: (msgId: number) => void;
-  onForward: (msgId: number) => void;
-  onEdit: (msgId: number) => void;
-  onRetry: (msgId: number) => void;
+/** 自己的消息超过 3 行时折叠，带"展开/收起"。 */
+function Clamped({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [clamped, setClamped] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || expanded) return;
+    setClamped(el.scrollHeight > el.clientHeight + 1);
+  }, [children, expanded]);
+  return (
+    <>
+      <div ref={ref} className={`uf-msg__clamp${expanded ? '' : ' is-clamped'}`}>
+        {children}
+      </div>
+      {clamped || expanded ? (
+        <button type="button" className="uf-expand" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? t('msg.collapse') : t('msg.expand')}
+        </button>
+      ) : null}
+    </>
+  );
 }
 
 interface MessageRowProps {
   message: ChatMessage;
   mine: boolean;
   reply?: ChatMessage;
-  selected: boolean;
-  onToggleSelect?: (key: string, additive: boolean) => void;
   onOpenActions?: (message: ChatMessage) => void;
   onReply: () => void;
   onEdit: () => void;
@@ -182,8 +171,6 @@ function MessageRow({
   message,
   mine,
   reply,
-  selected,
-  onToggleSelect,
   onOpenActions,
   onReply,
   onEdit,
@@ -204,7 +191,7 @@ function MessageRow({
   };
   useEffect(() => cancelPress, []);
 
-  // 长按 500ms 打开操作面板；手指移动超过 10px 视为滚动，取消。
+  // 移动端长按 500ms 打开操作面板；移动 > 10px 视为滚动，取消。
   const startPress = (event: React.PointerEvent) => {
     if (event.pointerType === 'mouse') return;
     const target = event.target as HTMLElement;
@@ -219,7 +206,6 @@ function MessageRow({
       onOpenActions?.(message);
     }, 500);
   };
-
   const movePress = (event: React.PointerEvent) => {
     if (!pressTimer.current) return;
     if (
@@ -230,84 +216,145 @@ function MessageRow({
     }
   };
 
-  const clickBubble = (event: React.MouseEvent) => {
-    const target = event.target as HTMLElement;
-    if (target.closest('button, a, input, textarea')) return;
-    const selection = window.getSelection();
-    if (selection && !selection.isCollapsed) return;
-    onToggleSelect?.(key, event.shiftKey);
-  };
-
   return (
-    <div className="uf-bubble-row-group" data-mkey={key}>
-      <div className={`uf-bubble-row ${mine ? 'uf-bubble-row--mine' : ''}`}>
-        {!mine ? <span className="uf-bubble-row__spacer" /> : null}
-        <div
-          className={`uf-bubble ${mine ? 'uf-bubble--mine' : ''} ${message.tombstone ? 'uf-bubble--tomb' : ''} ${selected ? 'uf-bubble--selected' : ''}`}
-          onClick={clickBubble}
-          onPointerDown={startPress}
-          onPointerMove={movePress}
-          onPointerUp={cancelPress}
-          onPointerCancel={cancelPress}
-          onPointerLeave={cancelPress}
-        >
-          {selected ? (
-            <span className="uf-bubble__selected-mark" aria-hidden="true">
-              <Icon name="check" size="sm" />
-            </span>
-          ) : null}
-          {reply ? (
-            <div className="uf-quote">
-              <span className="uf-quote__text truncate">{reply.text || t('common.imagePlaceholder')}</span>
-            </div>
-          ) : null}
+    <div
+      className={`uf-msg ${mine ? 'uf-msg--mine' : 'uf-msg--incoming'}`}
+      data-mkey={key}
+      onPointerDown={startPress}
+      onPointerMove={movePress}
+      onPointerUp={cancelPress}
+      onPointerCancel={cancelPress}
+      onPointerLeave={cancelPress}
+    >
+      <div className="uf-msg__body">
+        {reply ? (
+          <div className="uf-quote">
+            <span className="uf-quote__text truncate">{reply.text || t('common.imagePlaceholder')}</span>
+          </div>
+        ) : null}
 
-          {message.media?.length ? (
-            <div className="uf-media">
-              {message.media.map((media) => (
-                <MediaPreview key={media.mediaId} media={media} />
-              ))}
-            </div>
-          ) : null}
+        {message.media?.length ? (
+          <div className="uf-media">
+            {message.media.map((media) => (
+              <MediaPreview key={media.mediaId} media={media} />
+            ))}
+          </div>
+        ) : null}
 
-          {message.text ? (
-            <span className="uf-bubble__text break-anywhere">{renderTextWithLinks(message.text)}</span>
-          ) : null}
+        {message.tombstone ? (
+          <span className="uf-msg__tomb">{t('msg.tombstone')}</span>
+        ) : message.text ? (
+          <div className="uf-msg__content">
+            {mine ? (
+              <Clamped>
+                <Markdown text={message.text} />
+              </Clamped>
+            ) : (
+              <Markdown text={message.text} />
+            )}
+          </div>
+        ) : null}
+      </div>
 
-          {message.tombstone ? <span className="uf-faint">{t('msg.tombstone')}</span> : null}
+      <div className="uf-msg__meta">
+        <span>{formatTime(message.sentAt)}</span>
+        {mine ? statusIcon(message.status) : null}
+      </div>
 
-          <span className="uf-bubble__meta">
-            {formatTime(message.sentAt)}
-            {mine ? statusIcon(message.status) : null}
-          </span>
-
-          {!message.tombstone ? (
-            <MessageActions
-              mine={mine}
-              onReply={onReply}
-              onEdit={onEdit}
-              onForward={onForward}
-              onDelete={onDelete}
-              onRecall={onRecall}
-            />
-          ) : null}
-          {mine && message.status === 'failed' ? (
-            <button type="button" className="uf-retry" onClick={onRetry}>
-              {t('msg.retryHint')}
+      {!message.tombstone ? (
+        <div className="uf-msg__actions" role="toolbar" aria-label={t('msg.actions')}>
+          {message.text ? <CopyButton text={message.text} /> : null}
+          <button
+            type="button"
+            className="uf-msg__act"
+            aria-label={t('msg.action.reply')}
+            title={t('msg.action.reply')}
+            onClick={onReply}
+          >
+            <Icon name="reply" size="sm" />
+          </button>
+          <button
+            type="button"
+            className="uf-msg__act"
+            aria-label={t('msg.action.forward')}
+            title={t('msg.action.forward')}
+            onClick={onForward}
+          >
+            <Icon name="forward" size="sm" />
+          </button>
+          {mine && message.text ? (
+            <button
+              type="button"
+              className="uf-msg__act"
+              aria-label={t('msg.action.edit')}
+              title={t('msg.action.edit')}
+              onClick={onEdit}
+            >
+              <Icon name="edit" size="sm" />
             </button>
           ) : null}
+          {mine ? (
+            <>
+              <button
+                type="button"
+                className="uf-msg__act"
+                aria-label={t('msg.action.delete')}
+                title={t('msg.action.delete')}
+                onClick={onDelete}
+              >
+                <Icon name="trash" size="sm" />
+              </button>
+              <button
+                type="button"
+                className="uf-msg__act"
+                aria-label={t('msg.action.recall')}
+                title={t('msg.action.recall')}
+                onClick={onRecall}
+              >
+                <Icon name="warning" size="sm" />
+              </button>
+            </>
+          ) : null}
         </div>
-        {mine ? <span className="uf-bubble-row__spacer" /> : null}
-      </div>
+      ) : null}
+
+      {mine && message.status === 'failed' ? (
+        <button type="button" className="uf-retry" onClick={onRetry}>
+          {t('msg.retryHint')}
+        </button>
+      ) : null}
     </div>
   );
+}
+
+function Shimmer({ text }: { text: string }) {
+  return (
+    <span className="uf-shimmer">
+      <span>{text}</span>
+      <span className="uf-shimmer__glint" aria-hidden="true">
+        {text}
+      </span>
+    </span>
+  );
+}
+
+export interface MessageListProps {
+  messages: ChatMessage[];
+  currentUserId: number;
+  /** 正在输入的用户 ID 列表（TYPING 帧驱动，6s 超时自动清除）。 */
+  typing?: readonly number[];
+  onOpenActions?: (message: ChatMessage) => void;
+  onRecall: (msgId: number) => void;
+  onDelete: (msgId: number) => void;
+  onForward: (msgId: number) => void;
+  onEdit: (msgId: number) => void;
+  onRetry: (msgId: number) => void;
 }
 
 export function MessageList({
   messages,
   currentUserId,
-  selectedKeys,
-  onToggleSelect,
+  typing = [],
   onOpenActions,
   onRecall,
   onDelete,
@@ -323,7 +370,7 @@ export function MessageList({
   const reduceMotion =
     typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // 首次贴底瞬时完成；之后新消息平滑滚动（reduce-motion 下不自动滚动）。
+  // 首次贴底瞬时完成；之后仅在底部附近跟随新消息（平滑）。
   useLayoutEffect(() => {
     const node = scrollRef.current;
     if (!node || !atBottom || reduceMotion) return;
@@ -354,7 +401,7 @@ export function MessageList({
     if (!node) return;
     const onScroll = () => {
       const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-      const next = distance < 80;
+      const next = distance < 80; // 阈值 80px：仅"已在底部附近"才跟随
       setAtBottom(next);
       if (next) setNewCount(0);
     };
@@ -363,7 +410,6 @@ export function MessageList({
   }, []);
 
   const setReplyTo = useReplyStore((s) => s.setReplyTo);
-  // msgId 索引：替代 map 内 O(n²) find；随 messages 引用变化才重建。
   const byId = useMemo(() => new Map(messages.map((m) => [m.msgId, m])), [messages]);
   let lastDay = '';
 
@@ -378,6 +424,7 @@ export function MessageList({
   const liveAnnouncement = latestIncoming
     ? t('msg.newIncoming', { text: latestIncoming.tombstone ? t('msg.tombstone') : latestIncoming.text })
     : '';
+  const typingOthers = typing.filter((uid) => uid !== currentUserId);
 
   const jumpToLatest = () => {
     const node = scrollRef.current;
@@ -393,54 +440,51 @@ export function MessageList({
         {liveAnnouncement}
       </div>
 
-      {messages.length === 0 ? (
-        <div className="uf-empty">
-          <Icon name="chat" size="lg" className="uf-empty__icon" />
-          <span className="uf-faint">{t('msg.empty')}</span>
-        </div>
-      ) : null}
+      <div className="uf-thread">
+        {messages.length === 0 ? (
+          <div className="uf-thread__empty">{t('msg.empty')}</div>
+        ) : null}
 
-      {messages.map((message, index) => {
-        const day = formatDay(message.sentAt);
-        const showDay = day !== lastDay;
-        lastDay = day;
-        const mine = message.senderId === currentUserId;
-        const reply = message.replyTo !== undefined ? byId.get(message.replyTo) : undefined;
-        const key = messageKey(message);
-        // 同一发送者、同一天、间隔 5 分钟内的连续消息收紧间距，降低视觉噪声。
-        const prev = messages[index - 1];
-        const groupStart =
-          !prev ||
-          showDay ||
-          prev.senderId !== message.senderId ||
-          message.sentAt - prev.sentAt > 5 * 60 * 1000;
+        {messages.map((message) => {
+          const day = formatDay(message.sentAt);
+          const showDay = day !== lastDay;
+          lastDay = day;
+          const mine = message.senderId === currentUserId;
+          const reply = message.replyTo !== undefined ? byId.get(message.replyTo) : undefined;
+          const key = messageKey(message);
+          return (
+            <div key={key} className={showDay ? 'uf-msg-group uf-msg-group--day' : 'uf-msg-group'}>
+              {showDay ? <div className="uf-daysep">{day}</div> : null}
+              <MessageRow
+                message={message}
+                mine={mine}
+                reply={reply}
+                onOpenActions={onOpenActions}
+                onReply={() => setReplyTo(message)}
+                onEdit={() => onEdit(message.msgId)}
+                onForward={() => onForward(message.msgId)}
+                onDelete={() => onDelete(message.msgId)}
+                onRecall={() => onRecall(message.msgId)}
+                onRetry={() => onRetry(message.msgId)}
+              />
+            </div>
+          );
+        })}
 
-        return (
-          <div key={key} className={groupStart ? undefined : 'uf-msg-tight'}>
-            {showDay ? <div className="uf-daysep">{day}</div> : null}
-            <MessageRow
-              message={message}
-              mine={mine}
-              reply={reply}
-              selected={selectedKeys?.has(key) ?? false}
-              onToggleSelect={onToggleSelect}
-              onOpenActions={onOpenActions}
-              onReply={() => setReplyTo(message)}
-              onEdit={() => onEdit(message.msgId)}
-              onForward={() => onForward(message.msgId)}
-              onDelete={() => onDelete(message.msgId)}
-              onRecall={() => onRecall(message.msgId)}
-              onRetry={() => onRetry(message.msgId)}
-            />
+        {typingOthers.length > 0 ? (
+          <div className="uf-typing" aria-live="polite">
+            <Shimmer text={t('chat.typing')} />
           </div>
-        );
-      })}
+        ) : null}
+      </div>
 
       {!atBottom ? (
-        <button type="button" className="uf-jump" onClick={jumpToLatest}>
-          <Icon name="back" size="sm" />
-          {newCount > 0 ? t('msg.newMessages', { n: newCount }) : t('msg.jumpToLatest')}
-        </button>
+        <div className="uf-jumpwrap">
+          <button type="button" className="uf-jump" onClick={jumpToLatest}>
+            <Icon name="back" size="sm" />
+            {newCount > 0 ? t('msg.newMessages', { n: newCount }) : t('msg.jumpToLatest')}
+          </button>
+        </div>
       ) : null}
     </div>
   );
