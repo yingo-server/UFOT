@@ -119,12 +119,22 @@ export const useConvStore = create<ConvState>((set, get) => {
       const parsed = conversationFromPayload(payload);
       if (!parsed) return;
       const current = get().conversations[parsed.convId];
+      // 只覆盖「本次载荷实际带了」的字段：202 的 memberUpdate 快照只有
+      // convId/members/version/lastSeq，不带 convType/title；若直接展开
+      // 会把 convType 覆盖成 0、memberCount 覆盖成 undefined（群聊被看成单聊）。
+      const patch: Partial<Conversation> = {};
+      for (const [key, value] of Object.entries(parsed)) {
+        if (value !== undefined) (patch as Record<string, unknown>)[key] = value;
+      }
       const merged = applyPrefs({
-        ...current,
-        ...parsed,
-        members: parsed.members.length > 0 ? parsed.members : (current?.members ?? []),
-        // 标题不覆盖已有的非空标题（增量事件可能不带标题）
+        ...(current ?? ({} as Conversation)),
+        ...patch,
+        convId: parsed.convId,
+        convType: parsed.convType || current?.convType || 0,
+        createdAt: parsed.createdAt || current?.createdAt || 0,
+        // 标题/成员列表不因增量事件变空
         title: parsed.title || current?.title || '',
+        members: parsed.members.length > 0 ? parsed.members : (current?.members ?? []),
       });
       const order = get().order.includes(merged.convId)
         ? get().order
