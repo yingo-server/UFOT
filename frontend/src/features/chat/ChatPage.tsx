@@ -14,12 +14,12 @@ import { Composer } from './Composer';
 import { useReplyStore } from './replyStore';
 import { conversationTitle, userLabel } from './titleUtil';
 import { ConvType } from '@/core/domain/conv';
-import { useConvStore } from '@/core/store/conv';
+import { useConvStore, conversationFromPayload } from '@/core/store/conv';
 import { useProfileStore } from '@/core/store/profiles';
 import { useMsgStore } from '@/core/store/msg';
 import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
-import { requestSync, requestMemberOp, sendReceipt, sendMutation, sendForward, sendMessage, sendEdit, useConnStore } from '@/core/store/bridge';
+import { requestSync, requestMemberOp, requestListMembers, requestSetRole, sendReceipt, sendMutation, sendForward, sendMessage, sendEdit, useConnStore } from '@/core/store/bridge';
 import { UserSearchBox } from './UserSearchBox';
 import type { UserHit } from './userSearch';
 import type { ChatMessage } from '@/core/domain/types';
@@ -42,8 +42,19 @@ export function ChatPage() {
   useProfileStore((s) => s.names);
   const [infoOpen, setInfoOpen] = useState(false);
   const [sheetMsg, setSheetMsg] = useState<ChatMessage | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(true);
 
   const list = messages ?? [];
+
+  // 首次历史到达前显示「正在同步消息…」而不是误导性的「还没有消息」。
+  useEffect(() => {
+    setHistoryLoading(true);
+    const timer = window.setTimeout(() => setHistoryLoading(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [convId]);
+  useEffect(() => {
+    if (list.length > 0) setHistoryLoading(false);
+  }, [list.length]);
 
   // 首次进入 / 重连后：拉历史（sinceSeq=0 全量；已拉过则按本地 lastSeq 增量补拉）。
   // 必须等 WS open：连接未就绪时 sendFrame 会静默失败，之前只在挂载时发一次，
@@ -64,19 +75,32 @@ export function ChatPage() {
   // 用 msgId 水位避免每来一条新消息就把整屏历史回执重发一遍。
   const readWatermark = useRef<Record<number, number>>({});
   useEffect(() => {
-    if (!convId || !list.length) return;
-    // 打开会话后把最新一条同步到会话列表（侧边栏预览/时间即时更新）。
-    const latest = list[list.length - 1];
-    if (latest) useConvStore.getState().touch(convId, latest);
-    const maxMsgId = list.reduce((max, m) => Math.max(max, m.msgId), 0);
-    if (!maxMsgId) return;
-    const since = readWatermark.current[convId] ?? 0;
-    const targets = list.filter((m) => m.senderId !== userId && m.msgId > since);
-    if (!targets.length) return;
-    for (const m of targets) sendReceipt(convId, m.msgId, 0);
-    readWatermark.current[convId] = Math.max(since, maxMsgId);
-    useMsgStore.getState().markRead(convId, maxMsgId);
-    useConvStore.getState().clearUnread(convId);
+    if (!convId) return;
+    // 只在页面可见时确认已读：后台标签页收到消息不该被标已读（会吞掉通知/未读）。
+    const acknowledge = () => {
+      if (document.hidden) return;
+      const current = useMsgStore.getState().messages[convId] ?? [];
+      if (!current.length) return;
+      // 打开会话后把最新一条同步到会话列表（侧边栏预览/时间即时更新）。
+      const latest = current[current.length - 1];
+      if (latest) useConvStore.getState().touch(convId, latest);
+      const maxMsgId = current.reduce((max, m) => Math.max(max, m.msgId), 0);
+      if (!maxMsgId) return;
+      const since = readWatermark.current[convId] ?? 0;
+      for (const m of current) {
+        if (m.senderId !== userId && m.msgId > since) sendReceipt(convId, m.msgId, 0);
+      }
+      readWatermark.current[convId] = Math.max(since, maxMsgId);
+      useMsgStore.getState().markRead(convId, maxMsgId);
+      useConvStore.getState().clearUnread(convId);
+    };
+    acknowledge();
+    document.addEventListener('visibilitychange', acknowledge);
+    window.addEventListener('focus', acknowledge);
+    return () => {
+      document.removeEventListener('visibilitychange', acknowledge);
+      window.removeEventListener('focus', acknowledge);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list.length, convId, userId]);
 
@@ -102,18 +126,6 @@ export function ChatPage() {
       await sendMutation(convId, msgId, true);
       useMsgStore.getState().applyTombstone(convId, msgId, true);
       pushToast(t('msg.recalling'), 'info');
-    } catch {
-      pushToast(t('error.requestFailed'), 'error');
-    }
-  };
-
-  const handleDelete = async (msgId: number) => {
-    const ok = await confirm({ message: t('msg.deleteConfirm'), confirmText: t('common.delete'), danger: true });
-    if (!ok) return;
-    try {
-      await sendMutation(convId, msgId, false);
-      useMsgStore.getState().applyTombstone(convId, msgId, true);
-      pushToast(t('msg.deleted'), 'info');
     } catch {
       pushToast(t('error.requestFailed'), 'error');
     }
@@ -223,9 +235,9 @@ export function ChatPage() {
         showSenders={showSenders}
         senderName={userLabel}
         typing={typing}
+        loading={historyLoading}
         onOpenActions={setSheetMsg}
         onRecall={handleRecall}
-        onDelete={handleDelete}
         onForward={handleForward}
         onEdit={handleEdit}
         onRetry={handleRetry}
@@ -241,7 +253,6 @@ export function ChatPage() {
           }}
           onEdit={() => handleEdit(sheetMsg.msgId)}
           onForward={() => handleForward(sheetMsg.msgId)}
-          onDelete={() => void handleDelete(sheetMsg.msgId)}
           onRecall={() => void handleRecall(sheetMsg.msgId)}
         />
       ) : null}
@@ -293,14 +304,44 @@ export function ConversationInfoDialog({
   const [addOpen, setAddOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [removingId, setRemovingId] = useState(0);
+  const [roleBusyId, setRoleBusyId] = useState(0);
+  const [membersLoading, setMembersLoading] = useState(false);
 
   useEffect(() => {
     if (open) {
       setAddOpen(false);
       setAdding(false);
       setRemovingId(0);
+      setRoleBusyId(0);
     }
   }, [open]);
+
+  // 大群（>100 人）的 202 快照不带成员：打开弹窗时走 930 op6 拉一次全量成员。
+  useEffect(() => {
+    if (!open) return;
+    const current = useConvStore.getState().conversations[convId];
+    if (!current || current.convType !== ConvType.GROUP) return;
+    const needsFetch = current.members.length === 0 || Boolean(current.membersOmitted);
+    if (!needsFetch) return;
+    let cancelled = false;
+    setMembersLoading(true);
+    requestListMembers(convId)
+      .then((res) => {
+        if (cancelled || !res.body || typeof res.body !== 'object') return;
+        const body = res.body as Record<string, unknown>;
+        const parsed = conversationFromPayload(body);
+        if (!parsed) return;
+        useConvStore.getState().upsertFromPayload(body);
+        useProfileStore.getState().ensure(parsed.members.map((m) => m.userId));
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setMembersLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, convId]);
 
   const members = useMemo(
     () => [...(conv?.members ?? [])].sort((a, b) => b.role - a.role || a.userId - b.userId),
@@ -340,6 +381,19 @@ export function ConversationInfoDialog({
       pushToast(t('chat.removeMemberFailed'), 'error');
     } finally {
       setRemovingId(0);
+    }
+  };
+
+  const changeRole = async (userId: number, role: number) => {
+    setRoleBusyId(userId);
+    try {
+      await requestSetRole(convId, [userId], role);
+      useConvStore.getState().applyMemberRole(convId, [userId], role);
+      pushToast(role >= 1 ? t('chat.promoteDone') : t('chat.demoteDone'), 'info');
+    } catch {
+      pushToast(t('chat.roleChangeFailed'), 'error');
+    } finally {
+      setRoleBusyId(0);
     }
   };
 
@@ -407,12 +461,17 @@ export function ConversationInfoDialog({
             ) : null}
 
             <div className="uf-memberlist">
-              {members.length === 0 ? (
+              {membersLoading && members.length === 0 ? (
+                <p className="uf-faint" style={{ margin: 0 }}>{t('chat.membersLoading')}</p>
+              ) : members.length === 0 ? (
                 <p className="uf-faint" style={{ margin: 0 }}>{t('chat.membersEmpty')}</p>
               ) : (
                 members.map((member) => {
-                  const removable =
-                    canManage && member.userId !== selfId && member.role < myRole;
+                  const other = member.userId !== selfId;
+                  const removable = canManage && other && member.role < myRole;
+                  const canPromote = canManage && other && member.role === 0;
+                  const canDemote = canManage && other && member.role === 1 && myRole >= 2;
+                  const busy = roleBusyId === member.userId || removingId === member.userId;
                   return (
                     <div key={member.userId} className="uf-row uf-memberrow">
                       <Avatar name={userLabel(member.userId)} size="sm" />
@@ -421,13 +480,31 @@ export function ConversationInfoDialog({
                         {member.userId === selfId ? ` (${t('msg.you')})` : ''}
                       </span>
                       <span className="uf-faint uf-memberrole">{roleLabel(member.role)}</span>
+                      {canDemote ? (
+                        <IconButton
+                          icon="shield"
+                          label={`${t('chat.demoteAdmin')}: ${userLabel(member.userId)}`}
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => void changeRole(member.userId, 0)}
+                        />
+                      ) : null}
+                      {canPromote ? (
+                        <IconButton
+                          icon="shield"
+                          label={`${t('chat.promoteAdmin')}: ${userLabel(member.userId)}`}
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => void changeRole(member.userId, 1)}
+                        />
+                      ) : null}
                       {removable ? (
                         <IconButton
                           icon="trash"
                           label={`${t('chat.removeMember')}: ${userLabel(member.userId)}`}
                           size="sm"
                           danger
-                          disabled={removingId === member.userId}
+                          disabled={busy}
                           onClick={() => void removeMember(member.userId)}
                         />
                       ) : null}

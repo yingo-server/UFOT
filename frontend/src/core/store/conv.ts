@@ -83,6 +83,7 @@ interface ConvState {
   bumpUnread: (convId: number) => void;
   applyMemberAdd: (convId: number, userIds: number[], role: number) => void;
   applyMemberRemove: (convId: number, userIds: number[]) => void;
+  applyMemberRole: (convId: number, userIds: number[], role: number) => void;
   visible: () => Conversation[];
 }
 
@@ -265,6 +266,21 @@ export const useConvStore = create<ConvState>((set, get) => {
             members: next,
             memberCount: Math.max(next.length, (current.memberCount ?? current.members.length) - (current.members.length - next.length)),
           },
+        },
+      });
+    },
+
+    applyMemberRole(convId, userIds, role) {
+      const current = get().conversations[convId];
+      if (!current) return;
+      const targets = new Set(userIds);
+      const next = current.members.map((m) =>
+        targets.has(m.userId) ? { ...m, role } : m,
+      );
+      set({
+        conversations: {
+          ...get().conversations,
+          [convId]: { ...current, members: next },
         },
       });
     },

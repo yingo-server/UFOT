@@ -47,13 +47,31 @@
   transition: opacity var(--t-normal), filter var(--t-normal);
 }
 
+/* 连接中断横幅（重连中 / 失败 / 已断开） */
+.uf-connbar {
+  flex: none; display: flex; align-items: center; gap: var(--sp-2);
+  padding: 6px var(--sp-4);
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--border-default);
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+}
+.uf-connbar__retry {
+  flex: none; padding: 2px 10px; min-height: 26px;
+  border: 1px solid var(--border-emphasis); border-radius: var(--r-pill);
+  background: transparent; color: var(--text-primary); font-size: var(--fs-xs);
+}
+.uf-connbar__retry:hover { background: var(--hover-bg); }
+
 /* 通用顶栏（设置 / 调试等次级页） */
 .uf-topbar {
   display: flex; align-items: center; gap: var(--sp-2);
+  flex: none;
   min-height: var(--topbar-h);
   padding: 0 var(--sp-5);
-  background: transparent;
+  background: var(--bg);
   color: var(--text-primary);
+  border-bottom: 1px solid var(--border-default);
   position: relative; z-index: var(--z-topbar);
 }
 .uf-topbar__title {
@@ -64,7 +82,7 @@
 .uf-topbar__sub { font-size: var(--fs-xs); color: var(--text-tertiary); }
 
 /* 页面容器（设置 / 调试 / 法律页） */
-.uf-page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.uf-page { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .uf-page__body {
   flex: 1; overflow-y: auto;
   padding: var(--sp-5);

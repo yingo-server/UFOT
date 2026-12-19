@@ -9,6 +9,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { ConversationList } from '@/features/chat/ConversationList';
 import { useUiStore } from '@/core/store/ui';
+import { useAuthStore } from '@/core/store/auth';
+import { useConnStore, connectWs } from '@/core/store/bridge';
+import { t, useLang } from '@/core/i18n/messages';
 
 function useMedia(query: string): boolean {
   const [matches, setMatches] = useState(
@@ -45,7 +48,32 @@ function useKeyboardInset(): void {
   }, []);
 }
 
+/** 连接中断横幅：重连中 / 连接失败 / 已断开，带重试按钮（自动重连仍在跑）。 */
+function ConnectionBanner() {
+  const state = useConnStore((s) => s.state);
+  if (state !== 'reconnecting' && state !== 'failed' && state !== 'closed') return null;
+  const label =
+    state === 'reconnecting'
+      ? t('conn.banner.reconnecting')
+      : state === 'failed'
+        ? t('conn.banner.failed')
+        : t('conn.banner.closed');
+  const retry = () => {
+    const token = useAuthStore.getState().session?.access_token ?? null;
+    if (token) connectWs(token);
+  };
+  return (
+    <div className="uf-connbar" role="status" aria-live="polite">
+      <span className="uf-grow">{label}</span>
+      <button type="button" className="uf-connbar__retry" onClick={retry}>
+        {t('conn.retry')}
+      </button>
+    </div>
+  );
+}
+
 export function AppShell() {
+  useLang();
   useKeyboardInset();
   const isMobile = useMedia('(max-width: 767px)');
   const isTablet = useMedia('(min-width: 768px) and (max-width: 1024px)');
@@ -207,6 +235,7 @@ export function AppShell() {
       </aside>
 
       <main id="main" className="uf-main" aria-hidden={isMobile && mobileOpen ? true : undefined} inert={isMobile && mobileOpen ? true : undefined}>
+        <ConnectionBanner />
         <Outlet />
       </main>
 

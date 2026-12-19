@@ -29,7 +29,6 @@ export interface MessageActionSheetProps {
   onReply: () => void;
   onEdit: () => void;
   onForward: () => void;
-  onDelete: () => void;
   onRecall: () => void;
 }
 
@@ -40,7 +39,6 @@ export function MessageActionSheet({
   onReply,
   onEdit,
   onForward,
-  onDelete,
   onRecall,
 }: MessageActionSheetProps) {
   const firstRef = useRef<HTMLButtonElement | null>(null);
@@ -98,8 +96,7 @@ export function MessageActionSheet({
   }
   if (mine && !message.tombstone) {
     if (message.text) actions.push({ key: 'edit', icon: 'edit', label: t('msg.action.edit'), run: onEdit });
-    actions.push({ key: 'delete', icon: 'trash', label: t('msg.action.delete'), danger: true, run: onDelete });
-    actions.push({ key: 'recall', icon: 'warning', label: t('msg.action.recall'), danger: true, run: onRecall });
+    actions.push({ key: 'recall', icon: 'undo', label: t('msg.action.recall'), danger: true, run: onRecall });
   }
   actions.push({ key: 'cancel', icon: 'close', label: t('common.cancel'), run: () => undefined });
 

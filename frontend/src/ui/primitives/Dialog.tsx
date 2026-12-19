@@ -26,6 +26,9 @@ export function Dialog({ open, title, onClose, children, actions, dismissable = 
   useEffect(() => {
     if (!open) return;
     previousFocus.current = document.activeElement as HTMLElement | null;
+    // 弹窗期间锁住背景滚动（移动端尤其明显）。
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const dialog = dialogRef.current;
     // 优先聚焦输入控件（编辑/表单对话框），其次第一个可聚焦元素。
     const input = dialog?.querySelector<HTMLElement>(
@@ -55,6 +58,7 @@ export function Dialog({ open, title, onClose, children, actions, dismissable = 
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
       previousFocus.current?.focus();
     };
   }, [open, onClose]);

@@ -37,6 +37,9 @@ export function SettingsPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const [passwordBusy, setPasswordBusy] = useState(false);
+  const [notifyPerm, setNotifyPerm] = useState<NotificationPermission | 'unsupported'>(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
+  );
 
   const saveProfile = async () => {
     setProfileBusy(true);
@@ -60,6 +63,7 @@ export function SettingsPage() {
     try {
       await auth.setPassword(password);
       setPassword('');
+      pushToast(t('auth.passwordUpdated'), 'info');
     } catch (error) {
       pushToast(userMessage(error, 'settings.updateFailed'), 'error');
     } finally {
@@ -110,6 +114,32 @@ export function SettingsPage() {
       pushToast(userMessage(error, 'settings.pushFailed'), 'error');
     }
   };
+
+  const requestNotify = async () => {
+    if (typeof Notification === 'undefined') {
+      pushToast(t('settings.browserNotifyUnsupported'), 'warn');
+      return;
+    }
+    try {
+      const result = await Notification.requestPermission();
+      setNotifyPerm(result);
+      pushToast(
+        result === 'granted' ? t('settings.browserNotifyEnabled') : t('settings.browserNotifyDenied'),
+        result === 'granted' ? 'info' : 'warn',
+      );
+    } catch {
+      pushToast(t('settings.browserNotifyUnsupported'), 'warn');
+    }
+  };
+
+  const notifyPermLabel =
+    notifyPerm === 'granted'
+      ? t('settings.notifyGranted')
+      : notifyPerm === 'denied'
+        ? t('settings.notifyDenied')
+        : notifyPerm === 'unsupported'
+          ? t('settings.browserNotifyUnsupported')
+          : t('settings.notifyDefault');
 
   const currentName = auth.session?.profile?.display_name ?? '';
 
@@ -263,6 +293,19 @@ export function SettingsPage() {
 
         <section className="uf-card">
           <h3 className="uf-card__title">{t('settings.card.notifications')}</h3>
+          <div className="uf-row">
+            <Icon name="bell" />
+            <span className="uf-grow">{t('settings.browserNotify')}</span>
+            <span className="uf-faint">{notifyPermLabel}</span>
+            <Button
+              small
+              onClick={() => void requestNotify()}
+              disabled={notifyPerm === 'granted' || notifyPerm === 'unsupported'}
+            >
+              {t('settings.enableBrowserNotify')}
+            </Button>
+          </div>
+          <hr className="uf-divider" />
           <div className="uf-row">
             <Icon name="bell" />
             <span className="uf-grow">{t('settings.pushLabel')}</span>

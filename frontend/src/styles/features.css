@@ -130,11 +130,12 @@
 @media (hover: none) { .uf-sb__more { opacity: 1; pointer-events: auto; } }
 
 /* ---------- 聊天页 ---------- */
-.uf-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.uf-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .uf-chatbar {
   display: flex; align-items: center; gap: var(--sp-2);
   min-height: var(--topbar-h); padding: 0 var(--sp-4);
   flex: none;
+  border-bottom: 1px solid var(--border-default);
 }
 .uf-chatbar__main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); }
 .uf-chatbar__title { font-size: var(--fs-md); font-weight: 600; line-height: var(--lh-title); }
@@ -150,13 +151,22 @@
   display: flex; flex-direction: column; gap: var(--sp-4);
   padding: var(--sp-4) 0 var(--sp-6);
 }
-.uf-thread__empty { display: flex; align-items: center; justify-content: center; min-height: 30vh; color: var(--text-tertiary); font-size: var(--fs-sm); text-align: center; }
+.uf-thread__empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--sp-2); min-height: 30vh; padding: var(--sp-4) 0;
+  color: var(--text-tertiary); font-size: var(--fs-sm); text-align: center;
+}
 .uf-daysep { align-self: center; font-size: var(--fs-xs); color: var(--text-tertiary); padding: var(--sp-1) 0; }
 
 /* 一条消息：对方 = 裸文本（无气泡/无头像/无名字行）；自己 = 右对齐 12px 圆角气泡（max 85%） */
 .uf-msg { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .uf-msg--mine { align-items: flex-end; }
-.uf-msg__body { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; max-width: 100%; }
+.uf-msg__body {
+  display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; max-width: 100%;
+  transition: box-shadow 220ms ease;
+}
+/* 点击引用条跳转后原消息的余烬描边 */
+.uf-msg--flash .uf-msg__body { box-shadow: 0 0 0 2px var(--brand-ember); }
 .uf-msg--mine .uf-msg__body {
   max-width: 85%;
   padding: var(--sp-2) var(--sp-4);
@@ -228,12 +238,17 @@
 
 /* 引用 */
 .uf-quote {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  width: 100%; max-width: 100%;
   padding: var(--sp-1) var(--sp-2);
-  border-left: 2px solid var(--border-emphasis);
+  border: none; border-left: 2px solid var(--border-emphasis);
   border-radius: var(--r-4);
-  color: var(--text-secondary); font-size: var(--fs-sm);
+  background: transparent; text-align: left;
+  color: var(--text-secondary); font-size: var(--fs-sm); cursor: pointer;
 }
-.uf-quote__text { display: block; color: inherit; }
+.uf-quote:hover { background: var(--hover-bg); }
+.uf-quote__who { font-size: 11px; font-weight: 600; color: inherit; }
+.uf-quote__text { display: block; color: inherit; max-width: 100%; }
 .uf-msg--mine .uf-quote { border-left-color: currentColor; opacity: 0.75; }
 
 /* 媒体 */

@@ -1,7 +1,7 @@
 /** 路由表：只保留可用的登录、聊天、设置三块。 */
 
 import { lazy, Suspense, useEffect } from 'react';
-import { t } from '@/core/i18n/messages';
+import { t, useLang } from '@/core/i18n/messages';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/ui/layout/AppShell';
 import { useAuthStore } from '@/core/store/auth';
@@ -39,6 +39,7 @@ function lazyEl(node: ReactElement) {
 }
 
 function RouteEffects() {
+  useLang();
   const { pathname } = useLocation();
   useEffect(() => {
     if (pathname === '/') {

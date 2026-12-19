@@ -201,11 +201,12 @@ interface MessageRowProps {
   /** 群聊：对方消息上方显示发送者名称 */
   senderLabel?: string;
   reply?: ChatMessage;
+  replyLabel?: string;
+  onJumpToReply: (msgId: number) => void;
   onOpenActions?: (message: ChatMessage) => void;
   onReply: () => void;
   onEdit: () => void;
   onForward: () => void;
-  onDelete: () => void;
   onRecall: () => void;
   onRetry: () => void;
 }
@@ -215,11 +216,12 @@ function MessageRow({
   mine,
   senderLabel,
   reply,
+  replyLabel,
+  onJumpToReply,
   onOpenActions,
   onReply,
   onEdit,
   onForward,
-  onDelete,
   onRecall,
   onRetry,
 }: MessageRowProps) {
@@ -264,6 +266,7 @@ function MessageRow({
     <div
       className={`uf-msg ${mine ? 'uf-msg--mine' : 'uf-msg--incoming'}`}
       data-mkey={key}
+      data-mid={message.msgId}
       onPointerDown={startPress}
       onPointerMove={movePress}
       onPointerUp={cancelPress}
@@ -273,9 +276,18 @@ function MessageRow({
       {senderLabel ? <div className="uf-msg__sender">{senderLabel}</div> : null}
       <div className="uf-msg__body">
         {reply ? (
-          <div className="uf-quote">
-            <span className="uf-quote__text truncate">{reply.text || t('common.imagePlaceholder')}</span>
-          </div>
+          <button
+            type="button"
+            className="uf-quote"
+            title={t('msg.jumpToReplied')}
+            aria-label={`${t('msg.jumpToReplied')}: ${replyLabel ?? ''}`}
+            onClick={() => onJumpToReply(reply.msgId)}
+          >
+            {replyLabel ? <span className="uf-quote__who">{replyLabel}</span> : null}
+            <span className="uf-quote__text truncate">
+              {reply.tombstone ? t('msg.tombstone') : reply.text || t('msg.mediaPlaceholder')}
+            </span>
+          </button>
         ) : null}
 
         {message.media?.length ? (
@@ -348,26 +360,15 @@ function MessageRow({
             </button>
           ) : null}
           {mine ? (
-            <>
-              <button
-                type="button"
-                className="uf-msg__act"
-                aria-label={t('msg.action.delete')}
-                title={t('msg.action.delete')}
-                onClick={onDelete}
-              >
-                <Icon name="trash" size="sm" />
-              </button>
-              <button
-                type="button"
-                className="uf-msg__act"
-                aria-label={t('msg.action.recall')}
-                title={t('msg.action.recall')}
-                onClick={onRecall}
-              >
-                <Icon name="warning" size="sm" />
-              </button>
-            </>
+            <button
+              type="button"
+              className="uf-msg__act"
+              aria-label={t('msg.action.recall')}
+              title={t('msg.action.recall')}
+              onClick={onRecall}
+            >
+              <Icon name="undo" size="sm" />
+            </button>
           ) : null}
         </div>
       ) : null}
@@ -400,9 +401,10 @@ export interface MessageListProps {
   senderName?: (userId: number) => string;
   /** 正在输入的用户 ID 列表（TYPING 帧驱动，6s 超时自动清除）。 */
   typing?: readonly number[];
+  /** 首次历史尚未到达（显示同步中而非「暂无消息」） */
+  loading?: boolean;
   onOpenActions?: (message: ChatMessage) => void;
   onRecall: (msgId: number) => void;
-  onDelete: (msgId: number) => void;
   onForward: (msgId: number) => void;
   onEdit: (msgId: number) => void;
   onRetry: (msgId: number) => void;
@@ -414,9 +416,9 @@ export function MessageList({
   showSenders = false,
   senderName,
   typing = [],
+  loading = false,
   onOpenActions,
   onRecall,
-  onDelete,
   onForward,
   onEdit,
   onRetry,
@@ -517,6 +519,28 @@ export function MessageList({
     setLimit((v) => v + 80);
   };
 
+  // 点击引用条：滚到原消息并闪一下；若原消息在窗口之外先展开窗口。
+  const jumpToMessage = (msgId: number, attempt = 0) => {
+    const root = scrollRef.current;
+    if (!root) return;
+    const target = root.querySelector<HTMLElement>(`[data-mid="${msgId}"]`);
+    if (!target) {
+      if (attempt === 0) {
+        const idx = messages.findIndex((m) => m.msgId === msgId);
+        if (idx >= 0 && idx < visibleStart) {
+          setLimit(messages.length - idx + 8);
+          window.setTimeout(() => jumpToMessage(msgId, 1), 80);
+        }
+      }
+      return;
+    }
+    target.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+    target.classList.remove('uf-msg--flash');
+    void target.offsetWidth;
+    target.classList.add('uf-msg--flash');
+    window.setTimeout(() => target.classList.remove('uf-msg--flash'), 1400);
+  };
+
   const jumpToLatest = () => {
     const node = scrollRef.current;
     if (!node) return;
@@ -533,7 +557,19 @@ export function MessageList({
 
       <div className="uf-thread">
         {messages.length === 0 ? (
-          <div className="uf-thread__empty">{t('msg.empty')}</div>
+          <div className="uf-thread__empty">
+            {loading ? (
+              <>
+                <Icon name="spinner" size="lg" spin />
+                <span>{t('msg.syncing')}</span>
+              </>
+            ) : (
+              <>
+                <Icon name="chat" size="lg" />
+                <span>{t('msg.empty')}</span>
+              </>
+            )}
+          </div>
         ) : null}
 
         {hiddenCount > 0 ? (
@@ -552,6 +588,13 @@ export function MessageList({
               ? (senderName ? senderName(message.senderId) : t('msg.senderN', { id: message.senderId }))
               : undefined;
           const reply = message.replyTo !== undefined ? byId.get(message.replyTo) : undefined;
+          const replyLabel = reply
+            ? reply.senderId === currentUserId
+              ? t('msg.you')
+              : senderName
+                ? senderName(reply.senderId)
+                : t('msg.senderN', { id: reply.senderId })
+            : undefined;
           const key = messageKey(message);
           return (
             <div key={key} className={showDay ? 'uf-msg-group uf-msg-group--day' : 'uf-msg-group'}>
@@ -561,11 +604,12 @@ export function MessageList({
                 mine={mine}
                 senderLabel={senderLabel}
                 reply={reply}
+                replyLabel={replyLabel}
+                onJumpToReply={jumpToMessage}
                 onOpenActions={onOpenActions}
                 onReply={() => setReplyTo(message)}
                 onEdit={() => onEdit(message.msgId)}
                 onForward={() => onForward(message.msgId)}
-                onDelete={() => onDelete(message.msgId)}
                 onRecall={() => onRecall(message.msgId)}
                 onRetry={() => onRetry(message.msgId)}
               />

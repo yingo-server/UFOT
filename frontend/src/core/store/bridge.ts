@@ -435,6 +435,50 @@ export function requestMemberOp(
   );
 }
 
+/** 拉取群成员全量（930 op6，大群 202 快照省略成员时使用）：返回 ConvPayload。 */
+export function requestListMembers(convId: number): Promise<{ ok: boolean; body?: unknown }> {
+  return requestWithReply(Kind.CONV_DATA_REQUEST, { op: 6, convId }, { convId });
+}
+
+/** 设置成员角色（930 op4）：0 成员 / 1 管理员 / 2 群主。 */
+export function requestSetRole(
+  convId: number,
+  userIds: number[],
+  role: number,
+): Promise<{ ok: boolean; body?: unknown }> {
+  return requestWithReply(
+    Kind.CONV_DATA_REQUEST,
+    { op: 4, convId, body: encodeBody({ convId, userIds, role }) },
+    { convId },
+  );
+}
+
+/** 页面在后台时用浏览器通知提醒新消息（已授权时；静音会话不提醒）。 */
+function notifyIncoming(convId: number, message: ChatMessage): void {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  if (typeof document === 'undefined' || !document.hidden) return;
+  const conv = useConvStore.getState().conversations[convId];
+  if (conv?.muted) return;
+  const title = conv?.title || tx('chat.fallbackTitle', { convId });
+  const body =
+    message.text?.trim() ||
+    (message.media?.length ? tx('msg.mediaPlaceholder') : tx('msg.empty'));
+  try {
+    const notification = new Notification(title, {
+      body: body.length > 120 ? `${body.slice(0, 120)}…` : body,
+      tag: `ufot-${convId}`,
+      icon: '/icon-512.png',
+    });
+    notification.onclick = () => {
+      window.focus();
+      window.location.hash = `#/chats/${convId}`;
+      notification.close();
+    };
+  } catch {
+    /* 部分 WebView 不支持直接构造 Notification */
+  }
+}
+
 function handleFrame(frame: {
   kind: number;
   convId: number;
@@ -471,8 +515,9 @@ function handleFrame(frame: {
       const selfId = useAuthStore.getState().session?.user_id ?? 0;
       const hash = typeof location !== 'undefined' ? location.hash : '';
       const viewing = hash.includes(`/chats/${convId}`) && typeof document !== 'undefined' && !document.hidden;
-      if (applied && applied.senderId !== selfId && !viewing) {
-        useConvStore.getState().bumpUnread(convId);
+      if (applied && applied.senderId !== selfId) {
+        if (!viewing) useConvStore.getState().bumpUnread(convId);
+        if (document.hidden) notifyIncoming(convId, applied as ChatMessage);
       }
       break;
     }
