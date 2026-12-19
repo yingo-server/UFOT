@@ -12,13 +12,22 @@ interface Props {
 
 interface State {
   error: Error | null;
+  /** 懒加载 chunk 在发版后失效（旧标签页引用已删除的 chunk） */
+  chunkError: boolean;
+}
+
+/** 发版后旧 SPA 标签页切到未加载路由时，动态 import 会失败——这不是业务 bug，刷新即可。 */
+function isChunkLoadError(error: Error): boolean {
+  return /dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk/i.test(
+    error.message,
+  );
 }
 
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null };
+  state: State = { error: null, chunkError: false };
 
   static getDerivedStateFromError(error: Error): State {
-    return { error };
+    return { error, chunkError: isChunkLoadError(error) };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
@@ -32,13 +41,23 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.error) {
+      const chunk = this.state.chunkError;
       return (
         <div className="uf-page" role="alert">
           <div className="uf-empty" style={{ minHeight: '40vh' }}>
-            <h2 style={{ margin: 0 }}>{t('error.boundaryTitle')}</h2>
-            <p className="uf-faint" style={{ margin: 'var(--sp-2) 0' }}>{t('error.boundaryHint')}</p>
-            <button type="button" className="uf-jump" onClick={this.retry}>
-              {t('error.boundaryRetry')}
+            <h2 style={{ margin: 0 }}>{t(chunk ? 'error.chunkTitle' : 'error.boundaryTitle')}</h2>
+            <p className="uf-faint" style={{ margin: 'var(--sp-2) 0' }}>
+              {t(chunk ? 'error.chunkHint' : 'error.boundaryHint')}
+            </p>
+            <button
+              type="button"
+              className="uf-jump"
+              onClick={() => {
+                if (chunk) window.location.reload();
+                else this.retry();
+              }}
+            >
+              {t(chunk ? 'error.reload' : 'error.boundaryRetry')}
             </button>
           </div>
         </div>
