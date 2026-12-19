@@ -23,7 +23,7 @@ export function messageKey(message: ChatMessage): string {
 
 function statusIcon(status: ChatMessage['status']) {
   if (status === 'failed') return <Icon name="warning" size="sm" style={{ color: 'var(--error)' }} />;
-  if (status === 'pending') return <Icon name="clock" size="sm" />;
+  if (status === 'pending') return <Icon name="clock" size="sm" spin />;
   if (status === 'delivered') return <Icon name="check" size="sm" />;
   if (status === 'read') return <Icon name="checkDouble" size="sm" />;
   return null;
@@ -130,7 +130,8 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-/** 自己的消息超过 3 行时折叠，带"展开/收起"。 */
+/** 自己的消息超过 3 行时折叠，带"展开/收起"（按高度裁切，兼容 Markdown 块级子元素）。 */
+const CLAMP_HEIGHT = 72; // 3 行 × 24px 行高
 function Clamped({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [clamped, setClamped] = useState(false);
@@ -138,7 +139,8 @@ function Clamped({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || expanded) return;
-    setClamped(el.scrollHeight > el.clientHeight + 1);
+    const next = el.scrollHeight > CLAMP_HEIGHT + 1;
+    setClamped((prev) => (prev === next ? prev : next));
   }, [children, expanded]);
   return (
     <>
@@ -157,6 +159,8 @@ function Clamped({ children }: { children: ReactNode }) {
 interface MessageRowProps {
   message: ChatMessage;
   mine: boolean;
+  /** 群聊：对方消息上方显示发送者名称 */
+  senderLabel?: string;
   reply?: ChatMessage;
   onOpenActions?: (message: ChatMessage) => void;
   onReply: () => void;
@@ -170,6 +174,7 @@ interface MessageRowProps {
 function MessageRow({
   message,
   mine,
+  senderLabel,
   reply,
   onOpenActions,
   onReply,
@@ -226,6 +231,7 @@ function MessageRow({
       onPointerCancel={cancelPress}
       onPointerLeave={cancelPress}
     >
+      {senderLabel ? <div className="uf-msg__sender">{senderLabel}</div> : null}
       <div className="uf-msg__body">
         {reply ? (
           <div className="uf-quote">
@@ -263,6 +269,15 @@ function MessageRow({
 
       {!message.tombstone ? (
         <div className="uf-msg__actions" role="toolbar" aria-label={t('msg.actions')}>
+          {/* 触屏：只显示这一个「更多」按钮，弹出长按同款操作面板（其余操作由面板承载） */}
+          <button
+            type="button"
+            className="uf-msg__act uf-msg__more-touch"
+            aria-label={t('msg.actions')}
+            onClick={() => onOpenActions?.(message)}
+          >
+            <Icon name="more" size="sm" />
+          </button>
           {message.text ? <CopyButton text={message.text} /> : null}
           <button
             type="button"
@@ -341,6 +356,9 @@ function Shimmer({ text }: { text: string }) {
 export interface MessageListProps {
   messages: ChatMessage[];
   currentUserId: number;
+  /** 群聊：显示发送者名称 */
+  showSenders?: boolean;
+  senderName?: (userId: number) => string;
   /** 正在输入的用户 ID 列表（TYPING 帧驱动，6s 超时自动清除）。 */
   typing?: readonly number[];
   onOpenActions?: (message: ChatMessage) => void;
@@ -354,6 +372,8 @@ export interface MessageListProps {
 export function MessageList({
   messages,
   currentUserId,
+  showSenders = false,
+  senderName,
   typing = [],
   onOpenActions,
   onRecall,
@@ -450,6 +470,10 @@ export function MessageList({
           const showDay = day !== lastDay;
           lastDay = day;
           const mine = message.senderId === currentUserId;
+          const senderLabel =
+            showSenders && !mine
+              ? (senderName ? senderName(message.senderId) : t('msg.senderN', { id: message.senderId }))
+              : undefined;
           const reply = message.replyTo !== undefined ? byId.get(message.replyTo) : undefined;
           const key = messageKey(message);
           return (
@@ -458,6 +482,7 @@ export function MessageList({
               <MessageRow
                 message={message}
                 mine={mine}
+                senderLabel={senderLabel}
                 reply={reply}
                 onOpenActions={onOpenActions}
                 onReply={() => setReplyTo(message)}

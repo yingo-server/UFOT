@@ -7,7 +7,7 @@ import { IconButton, Spinner } from '@/ui/primitives/controls';
 import { useMsgStore, nextLocalId } from '@/core/store/msg';
 import { useUiStore } from '@/core/store/ui';
 import { useAuthStore } from '@/core/store/auth';
-import { sendMessage, sendTyping } from '@/core/store/bridge';
+import { sendMessage, sendTyping, useConnStore } from '@/core/store/bridge';
 import { precheckFile, uploadMedia } from '@/core/domain/media';
 import { userMessage } from '@/core/net/http';
 import type { MediaItem } from '@/core/domain/types';
@@ -31,6 +31,8 @@ export function Composer({ convId }: { convId: number }) {
   const replyTo = useReplyStore((s) => s.replyTo);
   const setReplyTo = useReplyStore((s) => s.setReplyTo);
   const userId = useAuthStore((s) => s.session?.user_id ?? 0);
+  const connState = useConnStore((s) => s.state);
+  const offline = connState !== 'open' && connState !== 'connecting' && connState !== 'idle';
 
   // 停止输入 3s 后发 typing=false，避免死分支（bridge.ts:165）。
   const scheduleTypingStop = () => {
@@ -180,6 +182,13 @@ export function Composer({ convId }: { convId: number }) {
           void onPickFiles(event.dataTransfer?.files ?? null);
         }}
       >
+        {offline ? (
+          <div className="uf-composer__offline" role="status">
+            <Icon name="wifiOff" size="sm" />
+            <span>{t('composer.offline')}</span>
+          </div>
+        ) : null}
+
         {replyTo ? (
           <div className="uf-composer__reply">
             <Icon name="reply" size="sm" />

@@ -106,7 +106,7 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
           ]}
         />
         {kind === 'direct' ? (
-          <Field label={t('chat.targetUser')}>
+          <Field label={t('chat.targetUser')} hint={t('chat.directHint')}>
             {(id, describedBy) => (
               <TextInput
                 id={id}

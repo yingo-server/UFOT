@@ -54,3 +54,22 @@ export function formatDay(ts: number): string {
   }
   return fmt.format(date);
 }
+
+/** 会话列表时间（紧凑）：今天 HH:mm / 昨天 / 同年 M/D / 跨年 YYYY/M/D。 */
+export function formatListTime(ts: number): string {
+  const date = new Date(ts);
+  const today = new Date();
+  if (isSameDay(date, today)) return formatTime(ts);
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (isSameDay(date, yesterday)) return t('chat.yesterday');
+  const loc = locale();
+  const sameYear = date.getFullYear() === today.getFullYear();
+  let fmt = dayFmtCache.get(`${loc}-list-${sameYear ? 'y' : 'f'}`);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(loc,
+      sameYear ? { month: 'numeric', day: 'numeric' } : { year: '2-digit', month: 'numeric', day: 'numeric' },
+    );
+    dayFmtCache.set(`${loc}-list-${sameYear ? 'y' : 'f'}`, fmt);
+  }
+  return fmt.format(date);
+}

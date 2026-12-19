@@ -57,7 +57,7 @@
   position: relative; z-index: var(--z-topbar);
 }
 .uf-topbar__title {
-  font-size: var(--fs-xl);
+  font-size: var(--fs-lg);
   font-weight: 600;
   line-height: var(--lh-title);
 }

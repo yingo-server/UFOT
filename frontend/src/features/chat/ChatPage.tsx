@@ -12,8 +12,10 @@ import { EditDialog } from './EditDialog';
 import { ForwardDialog } from './ForwardDialog';
 import { Composer } from './Composer';
 import { useReplyStore } from './replyStore';
-import { conversationTitle } from './titleUtil';
+import { conversationTitle, userLabel } from './titleUtil';
+import { ConvType } from '@/core/domain/conv';
 import { useConvStore } from '@/core/store/conv';
+import { useProfileStore } from '@/core/store/profiles';
 import { useMsgStore } from '@/core/store/msg';
 import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
@@ -34,6 +36,8 @@ export function ChatPage() {
   const pushToast = useUiStore((s) => s.pushToast);
   const confirm = useConfirm();
   const historyLoaded = useRef<Set<number>>(new Set());
+  // 订阅资料缓存：显示名到达后标题/行内发送者名称自动刷新。
+  useProfileStore((s) => s.names);
   const [infoOpen, setInfoOpen] = useState(false);
   const [sheetMsg, setSheetMsg] = useState<ChatMessage | null>(null);
 
@@ -76,7 +80,15 @@ export function ChatPage() {
     setSheetMsg(null);
   }, [convId]);
 
-  const title = conversationTitle(conv, convId);
+  // 进入会话并连上 WS 后，补拉成员资料（单聊标题 / 群聊发送者名称）。
+  const convMembers = conv?.members;
+  useEffect(() => {
+    if (connState !== 'open' || !convMembers?.length) return;
+    useProfileStore.getState().ensure(convMembers.map((m) => m.userId));
+  }, [connState, convMembers]);
+
+  const title = conversationTitle(conv, convId, userId);
+  const showSenders = conv?.convType === ConvType.GROUP;
 
   const handleRecall = async (msgId: number) => {
     const ok = await confirm({ message: t('msg.recallConfirm'), confirmText: t('msg.action.recall'), danger: true });
@@ -144,7 +156,7 @@ export function ChatPage() {
       const target = allConversations[targetConvId];
       pushToast(
         t('msg.forwarded', {
-          title: target ? conversationTitle(target, targetConvId) : String(targetConvId),
+          title: target ? conversationTitle(target, targetConvId, userId) : String(targetConvId),
         }),
         'info',
       );
@@ -200,6 +212,8 @@ export function ChatPage() {
         key={convId}
         messages={list}
         currentUserId={userId}
+        showSenders={showSenders}
+        senderName={userLabel}
         typing={typing}
         onOpenActions={setSheetMsg}
         onRecall={handleRecall}
@@ -256,6 +270,8 @@ export function ConversationInfoDialog({
   const conv = useConvStore((s) => s.conversations[convId]);
   const togglePinned = useConvStore((s) => s.togglePinned);
   const toggleMuted = useConvStore((s) => s.toggleMuted);
+  const selfId = useAuthStore((s) => s.session?.user_id ?? 0);
+  useProfileStore((s) => s.names);
   const pushToast = useUiStore.getState().pushToast;
 
   return (
@@ -264,7 +280,7 @@ export function ConversationInfoDialog({
         <div className="uf-row">
           <Avatar name={conv?.title} size="lg" />
           <div className="uf-col">
-            <strong>{conversationTitle(conv, convId)}</strong>
+            <strong>{conversationTitle(conv, convId, selfId)}</strong>
             <span className="uf-faint">{t('chat.infoId', { convId })}</span>
           </div>
         </div>
@@ -295,8 +311,11 @@ export function ConversationInfoDialog({
             <strong className="uf-label">{t('chat.membersLabel', { n: conv.members.length })}</strong>
             {conv.members.map((member) => (
               <div key={member.userId} className="uf-row">
-                <Avatar name={`U${member.userId}`} size="sm" />
-                <span className="uf-grow">{t('chat.memberRow', { userId: member.userId })}</span>
+                <Avatar name={userLabel(member.userId)} size="sm" />
+                <span className="uf-grow truncate">
+                  {userLabel(member.userId)}
+                  {member.userId === selfId ? ` (${t('msg.you')})` : ''}
+                </span>
                 <span className="uf-faint">{member.role === 1 ? t('chat.roleOwner') : t('chat.roleMember')}</span>
               </div>
             ))}

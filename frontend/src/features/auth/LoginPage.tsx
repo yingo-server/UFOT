@@ -34,6 +34,14 @@ export function LoginPage() {
     return <Navigate to={target} replace />;
   }
 
+  const edit = (field: FieldName, value: string) => {
+    if (localError?.field === field) setLocalError(null);
+    if (auth.error) auth.clearError();
+    if (field === 'email') setEmail(value);
+    else if (field === 'username') setUsername(value);
+    else setPassword(value);
+  };
+
   const switchMode = (next: Mode) => {
     if (next === mode) return;
     setMode(next);
@@ -110,10 +118,11 @@ export function LoginPage() {
                 spellCheck={false}
                 inputMode="email"
                 enterKeyHint="next"
+                autoFocus
                 placeholder={t('auth.emailPlaceholder')}
                 aria-describedby={describedBy}
                 invalid={localError?.field === 'email'}
-                onChange={(event) => setEmail(event.target.value)}
+                onChange={(event) => edit('email', event.target.value)}
               />
             )}
           </Field>
@@ -135,7 +144,7 @@ export function LoginPage() {
                   placeholder={t('auth.usernamePlaceholder')}
                   aria-describedby={describedBy}
                   invalid={localError?.field === 'username'}
-                  onChange={(event) => setUsername(event.target.value)}
+                  onChange={(event) => edit('username', event.target.value)}
                 />
               )}
             </Field>
@@ -156,7 +165,7 @@ export function LoginPage() {
                   className="uf-affix__input"
                   aria-describedby={describedBy}
                   invalid={localError?.field === 'password'}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) => edit('password', event.target.value)}
                 />
                 <IconButton
                   icon={showPassword ? 'eyeOff' : 'eye'}

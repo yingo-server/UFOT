@@ -1,17 +1,36 @@
 /**
- * 会话标题人类化：优先 title，其次成员 user_id（视为邮箱前缀时展示前缀@…），
- * 最后才退回「会话 N」。避免把数据库 ID 直接糊给用户。
+ * 会话标题人类化：
+ *  1) 有 title 用 title；
+ *  2) 单聊：显示「对方」的显示名（940 资料），没有则「用户 N」——绝不显示自己的名字；
+ *  3) 群聊无标题：显示成员数；
+ *  4) 最后才退回「会话 N」。
  */
 import type { Conversation } from '@/core/domain/types';
+import { ConvType } from '@/core/domain/conv';
+import { useProfileStore } from '@/core/store/profiles';
 import { t } from '@/core/i18n/messages';
 
-export function conversationTitle(conv: Conversation | undefined, convId: number): string {
+/** 用户展示名：优先资料里的 display_name，其次「用户 N」。 */
+export function userLabel(userId: number): string {
+  const name = useProfileStore.getState().nameOf(userId);
+  if (name) return name;
+  return t('msg.senderN', { id: userId });
+}
+
+export function conversationTitle(
+  conv: Conversation | undefined,
+  convId: number,
+  selfId = 0,
+): string {
   if (conv?.title) return conv.title;
-  const first = conv?.members?.[0];
-  if (first?.userId) {
-    const raw = String(first.userId);
-    // 后端 user_id 可能是邮箱前缀或数字；数字则「前缀@…」无意义，直接走兜底。
-    if (!/^\d+$/.test(raw)) return `${raw}@…`;
+  const members = conv?.members ?? [];
+  const isDirect = conv?.convType === ConvType.DIRECT || (conv?.convType !== ConvType.GROUP && members.length <= 2);
+  if (isDirect) {
+    const other = members.find((m) => m.userId && m.userId !== selfId);
+    if (other) return userLabel(other.userId);
+  }
+  if (conv?.convType === ConvType.GROUP && (conv.memberCount ?? members.length) > 0) {
+    return t('chat.memberCount', { n: conv.memberCount ?? members.length });
   }
   return t('chat.fallbackTitle', { convId });
 }

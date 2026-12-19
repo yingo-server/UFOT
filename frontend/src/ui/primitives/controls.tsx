@@ -27,6 +27,7 @@ export function Button({
   children,
   className,
   disabled,
+  type = 'button',
   ...rest
 }: ButtonProps) {
   const classes = [
@@ -39,7 +40,7 @@ export function Button({
     .filter(Boolean)
     .join(' ');
   return (
-    <button className={classes} disabled={disabled || loading} {...rest}>
+    <button type={type} className={classes} disabled={disabled || loading} {...rest}>
       {loading ? <Icon name="spinner" spin /> : icon ? <Icon name={icon} /> : null}
       {children}
       {iconRight ? <Icon name={iconRight} /> : null}
@@ -62,6 +63,7 @@ export function IconButton({
   active,
   danger,
   className,
+  type = 'button',
   ...rest
 }: IconButtonProps) {
   const classes = [
@@ -73,7 +75,7 @@ export function IconButton({
     .filter(Boolean)
     .join(' ');
   return (
-    <button className={classes} aria-label={label} title={label} {...rest}>
+    <button type={type} className={classes} aria-label={label} title={label} {...rest}>
       <Icon name={icon} size={size} />
     </button>
   );

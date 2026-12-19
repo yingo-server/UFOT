@@ -5,6 +5,8 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { Button } from '@/ui/primitives/controls';
 import { Icon } from '@/ui/primitives/Icon';
 import { useConvStore } from '@/core/store/conv';
+import { useAuthStore } from '@/core/store/auth';
+import { useProfileStore } from '@/core/store/profiles';
 import { t } from '@/core/i18n/messages';
 import { conversationTitle } from './titleUtil';
 
@@ -19,6 +21,8 @@ export interface ForwardDialogProps {
 
 export function ForwardDialog({ open, convId, onClose, onForward }: ForwardDialogProps) {
   const conversations = useConvStore((s) => s.conversations);
+  const selfId = useAuthStore((s) => s.session?.user_id ?? 0);
+  useProfileStore((s) => s.names);
   const targets = useMemo(
     () => Object.values(conversations).filter((c) => c.convId !== convId),
     [conversations, convId],
@@ -67,7 +71,7 @@ export function ForwardDialog({ open, convId, onClose, onForward }: ForwardDialo
               aria-pressed={active}
               onClick={() => setTarget(c.convId)}
             >
-              <span className="uf-grow truncate">{conversationTitle(c, c.convId)}</span>
+              <span className="uf-grow truncate">{conversationTitle(c, c.convId, selfId)}</span>
               {active ? <Icon name="check" size="sm" /> : null}
             </button>
           );

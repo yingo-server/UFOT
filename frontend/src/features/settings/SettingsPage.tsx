@@ -1,8 +1,8 @@
-/** 我的：资料、改密、主题、推送、连接诊断、登出。 */
+/** 我的：资料、改密、外观（语言/主题分段控件）、通知、连接状态、登出。 */
 
 import { useState } from 'react';
 import { Icon } from '@/ui/primitives/Icon';
-import { Button, Field, IconButton, TextInput } from '@/ui/primitives/controls';
+import { Button, Field, IconButton, Tabs, TextInput } from '@/ui/primitives/controls';
 import { useConfirm } from '@/ui/primitives/confirm';
 import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
@@ -10,7 +10,9 @@ import { useConnStore } from '@/core/store/bridge';
 import { env } from '@/core/config/env';
 import { request, userMessage } from '@/core/net/http';
 import { requestUpdateProfile } from '@/core/store/bridge';
+import { copyText } from '@/features/chat/clipboard';
 import { getLang, setLang, t, useLang } from '@/core/i18n/messages';
+import type { ThemeMode } from '@/core/store/ui';
 
 function base64UrlToUint8Array(base64: string): Uint8Array {
   const padding = '='.repeat((4 - (base64.length % 4)) % 4);
@@ -33,10 +35,11 @@ export function SettingsPage() {
   const [displayName, setDisplayName] = useState(auth.session?.profile?.display_name ?? '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [passwordBusy, setPasswordBusy] = useState(false);
 
   const saveProfile = async () => {
-    setBusy(true);
+    setProfileBusy(true);
     try {
       await requestUpdateProfile(displayName.trim());
       auth.updateProfile({ display_name: displayName.trim() });
@@ -44,7 +47,7 @@ export function SettingsPage() {
     } catch (error) {
       pushToast(userMessage(error, 'settings.saveFailed'), 'error');
     } finally {
-      setBusy(false);
+      setProfileBusy(false);
     }
   };
 
@@ -53,15 +56,22 @@ export function SettingsPage() {
       pushToast(t('settings.passwordTooShort'), 'warn');
       return;
     }
-    setBusy(true);
+    setPasswordBusy(true);
     try {
       await auth.setPassword(password);
       setPassword('');
     } catch (error) {
       pushToast(userMessage(error, 'settings.updateFailed'), 'error');
     } finally {
-      setBusy(false);
+      setPasswordBusy(false);
     }
+  };
+
+  const copyUserId = async () => {
+    const uid = String(auth.session?.user_id ?? '');
+    if (!uid) return;
+    const ok = await copyText(uid);
+    pushToast(ok ? t('settings.userIdCopied') : t('msg.copyFailed'), ok ? 'info' : 'error');
   };
 
   const connLabel =
@@ -101,45 +111,90 @@ export function SettingsPage() {
     }
   };
 
+  const currentName = auth.session?.profile?.display_name ?? '';
+
   return (
     <div className="uf-page">
       <header className="uf-topbar">
+        <IconButton
+          icon="menu"
+          label={t('chat.openSidebar')}
+          className="uf-only-mobile"
+          onClick={() => useUiStore.getState().setSidebarOpen(true)}
+        />
         <span className="uf-topbar__title">{t('settings.title')}</span>
       </header>
 
       <div className="uf-page__body">
+        <section className="uf-card uf-profilecard">
+          <span className="uf-profilecard__avatar" aria-hidden="true">
+            {(currentName || '?').trim().slice(0, 1).toUpperCase()}
+          </span>
+          <div className="uf-col uf-grow" style={{ minWidth: 0 }}>
+            <strong className="uf-profilecard__name truncate">
+              {currentName || t('settings.noNickname')}
+            </strong>
+            <span className="uf-faint">
+              {auth.session?.guest ? t('auth.guestAccount') : t('auth.registeredAccount')}
+            </span>
+          </div>
+          {auth.session?.user_id ? (
+            <Button small icon="copy" onClick={() => void copyUserId()} aria-label={t('settings.copyUserId')}>
+              {t('settings.userIdLabel')} {auth.session.user_id}
+            </Button>
+          ) : null}
+        </section>
+
         <section className="uf-card">
           <h3 className="uf-card__title">{t('settings.card.account')}</h3>
-          <div className="uf-row" style={{ marginBottom: 'var(--sp-3)' }}>
+          <div className="uf-row uf-statrow">
             <Icon name="user" />
-            <span className="uf-grow truncate">
-              {auth.session?.profile?.display_name || t('settings.noNickname')}
-            </span>
-            <span className="uf-faint">ID {auth.session?.user_id ?? '—'}</span>
+            <span className="uf-grow">{t('settings.userIdLabel')}</span>
+            <span className="uf-faint">{auth.session?.user_id ?? '—'}</span>
           </div>
-          <div className="uf-faint">{t('settings.sessionId', { id: auth.session?.session_id ?? '—' })}</div>
-          <div className="uf-faint">{auth.session?.guest ? t('auth.guestAccount') : t('auth.registeredAccount')}</div>
+          <div className="uf-row uf-statrow">
+            <Icon name="lock" />
+            <span className="uf-grow">{t('settings.card.security')}</span>
+            <span className="uf-faint" style={{ userSelect: 'none' }}>
+              {auth.session?.session_id ? `…${auth.session.session_id.slice(-8)}` : '—'}
+            </span>
+          </div>
         </section>
 
         <section className="uf-card">
           <h3 className="uf-card__title">{t('settings.card.nickname')}</h3>
           <Field label={t('settings.displayNameLabel')} hint={t('settings.displayNameHint')}>
-            {(id) => (
+            {(id, describedBy) => (
               <TextInput
                 id={id}
                 value={displayName}
                 maxLength={32}
+                aria-describedby={describedBy}
+                enterKeyHint="done"
                 onChange={(event) => setDisplayName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    void saveProfile();
+                  }
+                }}
               />
             )}
           </Field>
-          <Button onClick={() => void saveProfile()} loading={busy} style={{ marginTop: 'var(--sp-3)' }}>{t("settings.saveNickname")}</Button>
+          <Button
+            onClick={() => void saveProfile()}
+            loading={profileBusy}
+            disabled={displayName.trim() === currentName}
+            style={{ marginTop: 'var(--sp-3)' }}
+          >
+            {t('settings.saveNickname')}
+          </Button>
         </section>
 
         <section className="uf-card">
           <h3 className="uf-card__title">{t('settings.card.security')}</h3>
           <Field label={t('settings.newPasswordLabel')} hint={t('settings.newPasswordHint')}>
-            {(id) => (
+            {(id, describedBy) => (
               <div className="uf-affix">
                 <TextInput
                   id={id}
@@ -148,7 +203,14 @@ export function SettingsPage() {
                   autoComplete="new-password"
                   enterKeyHint="done"
                   className="uf-affix__input"
+                  aria-describedby={describedBy}
                   onChange={(event) => setPassword(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      void changePassword();
+                    }
+                  }}
                 />
                 <IconButton
                   icon={showPassword ? 'eyeOff' : 'eye'}
@@ -161,39 +223,41 @@ export function SettingsPage() {
               </div>
             )}
           </Field>
-          <Button onClick={() => void changePassword()} loading={busy} style={{ marginTop: 'var(--sp-3)' }}>{t("settings.changePassword")}</Button>
+          <Button
+            onClick={() => void changePassword()}
+            loading={passwordBusy}
+            style={{ marginTop: 'var(--sp-3)' }}
+          >
+            {t('settings.changePassword')}
+          </Button>
         </section>
 
         <section className="uf-card">
           <h3 className="uf-card__title">{t('settings.card.appearance')}</h3>
-          <div className="uf-row">
-            <Button
-              variant={getLang() === 'zh' ? 'primary' : 'default'}
-              onClick={() => setLang('zh')}
-            >中文</Button>
-            <Button
-              variant={getLang() === 'en' ? 'primary' : 'default'}
-              onClick={() => setLang('en')}
-            >
-              English
-            </Button>
+          <div className="uf-settingrow">
+            <span className="uf-settingrow__label">{t('settings.langLabel')}</span>
+            <Tabs<string>
+              value={getLang()}
+              onChange={(value) => setLang(value as 'zh' | 'en')}
+              ariaLabel={t('settings.langLabel')}
+              options={[
+                { value: 'zh', label: '中文' },
+                { value: 'en', label: 'English' },
+              ]}
+            />
           </div>
-          <div className="uf-row">
-            <Button
-              icon="moon"
-              variant={theme === 'dark' ? 'primary' : 'default'}
-              onClick={() => setTheme('dark')}
-            >{t("settings.theme.dark")}</Button>
-            <Button
-              icon="sun"
-              variant={theme === 'light' ? 'primary' : 'default'}
-              onClick={() => setTheme('light')}
-            >{t("settings.theme.light")}</Button>
-            <Button
-              icon="refresh"
-              variant={theme === 'system' ? 'primary' : 'default'}
-              onClick={() => setTheme('system')}
-            >{t("settings.theme.system")}</Button>
+          <div className="uf-settingrow">
+            <span className="uf-settingrow__label">{t('settings.themeLabel')}</span>
+            <Tabs<ThemeMode>
+              value={theme}
+              onChange={(value) => setTheme(value)}
+              ariaLabel={t('settings.themeLabel')}
+              options={[
+                { value: 'light', label: t('settings.theme.light') },
+                { value: 'dark', label: t('settings.theme.dark') },
+                { value: 'system', label: t('settings.theme.system') },
+              ]}
+            />
           </div>
         </section>
 
@@ -202,15 +266,17 @@ export function SettingsPage() {
           <div className="uf-row">
             <Icon name="bell" />
             <span className="uf-grow">{t('settings.pushLabel')}</span>
-            <Button onClick={() => void enablePush()} disabled={!env.vapidPublicKey}>{t('common.enable')}</Button>
+            <Button small onClick={() => void enablePush()} disabled={!env.vapidPublicKey}>
+              {t('common.enable')}
+            </Button>
           </div>
-          <div className="uf-faint" style={{ marginTop: 'var(--sp-2)' }}>{t("settings.pushHelp")}</div>
+          <div className="uf-faint" style={{ marginTop: 'var(--sp-2)' }}>{t('settings.pushHelp')}</div>
         </section>
 
         <section className="uf-card">
           <h3 className="uf-card__title">{t('settings.card.connection')}</h3>
           <div className="uf-row">
-            <Icon name="online" />
+            <Icon name={conn.state === 'open' ? 'online' : 'wifiOff'} />
             <span className="uf-grow">{t('conn.statusTitle')}</span>
             <span className="uf-faint">
               {connLabel}
@@ -219,11 +285,21 @@ export function SettingsPage() {
           </div>
         </section>
 
-        <section className="uf-card">
-          <Button variant="danger" icon="logout" onClick={async () => {
-            const ok = await confirm({ message: t('settings.logoutConfirm'), confirmText: t('settings.logout'), danger: true });
-            if (ok) void auth.logout();
-          }}>{t("settings.logout")}</Button>
+        <section className="uf-card uf-card--plain">
+          <Button
+            variant="danger"
+            icon="logout"
+            onClick={async () => {
+              const ok = await confirm({
+                message: t('settings.logoutConfirm'),
+                confirmText: t('settings.logout'),
+                danger: true,
+              });
+              if (ok) void auth.logout();
+            }}
+          >
+            {t('settings.logout')}
+          </Button>
         </section>
       </div>
     </div>
