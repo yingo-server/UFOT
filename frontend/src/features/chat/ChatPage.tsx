@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '@/core/i18n/messages';
 import { useParams } from 'react-router-dom';
-import { Avatar, Button, EmptyState, IconButton } from '@/ui/primitives/controls';
+import { Avatar, Button, EmptyState, IconButton, TextInput } from '@/ui/primitives/controls';
+import { Icon } from '@/ui/primitives/Icon';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useConfirm } from '@/ui/primitives/confirm';
 import { MessageList } from './MessageList';
@@ -13,13 +14,14 @@ import { ForwardDialog } from './ForwardDialog';
 import { Composer } from './Composer';
 import { useReplyStore } from './replyStore';
 import { conversationTitle, userLabel } from './titleUtil';
+import { formatListTime } from './timeUtil';
 import { ConvType } from '@/core/domain/conv';
 import { useConvStore, conversationFromPayload } from '@/core/store/conv';
 import { useProfileStore } from '@/core/store/profiles';
 import { useMsgStore } from '@/core/store/msg';
 import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
-import { requestSync, requestMemberOp, requestListMembers, requestSetRole, requestBlock, sendReceipt, sendMutation, sendForward, sendMessage, sendEdit, useConnStore } from '@/core/store/bridge';
+import { requestSync, requestMemberOp, requestListMembers, requestSetRole, requestSearchMessages, requestBlock, sendReceipt, sendMutation, sendForward, sendMessage, sendEdit, useConnStore } from '@/core/store/bridge';
 import { UserSearchBox } from './UserSearchBox';
 import type { UserHit } from './userSearch';
 import type { ChatMessage } from '@/core/domain/types';
@@ -43,8 +45,68 @@ export function ChatPage() {
   const [infoOpen, setInfoOpen] = useState(false);
   const [sheetMsg, setSheetMsg] = useState<ChatMessage | null>(null);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searchDone, setSearchDone] = useState(false);
+  const [searchHits, setSearchHits] = useState<
+    { msgId: number; senderId: number; sentAt: number; text: string }[]
+  >([]);
 
   const list = messages ?? [];
+
+  // 切会话重置搜索面板。
+  useEffect(() => {
+    setSearchOpen(false);
+    setSearchQuery('');
+    setSearchHits([]);
+    setSearchBusy(false);
+    setSearchDone(false);
+  }, [convId]);
+
+  const runSearch = async () => {
+    const q = searchQuery.trim();
+    if (!q || !convId) return;
+    setSearchBusy(true);
+    setSearchDone(false);
+    try {
+      const res = await requestSearchMessages(convId, q, 30);
+      const body = (res.body ?? {}) as Record<string, unknown>;
+      const raw = Array.isArray(body.items)
+        ? body.items
+        : Array.isArray(body.Items)
+          ? body.Items
+          : [];
+      const hits = raw
+        .map((item) => {
+          const r = (item ?? {}) as Record<string, unknown>;
+          const msgId = Number(r.msgId ?? r.msg_id ?? 0);
+          if (!msgId) return null;
+          return {
+            msgId,
+            senderId: Number(r.senderId ?? r.sender_id ?? 0),
+            sentAt: Number(r.sentAt ?? r.sent_at ?? 0) || Date.now(),
+            text: String(r.text ?? ''),
+          };
+        })
+        .filter((x): x is { msgId: number; senderId: number; sentAt: number; text: string } => Boolean(x));
+      setSearchHits(hits);
+      setSearchDone(true);
+    } catch {
+      pushToast(t('error.requestFailed'), 'error');
+    } finally {
+      setSearchBusy(false);
+    }
+  };
+
+  const jumpToHit = (msgId: number) => {
+    const exists = useMsgStore.getState().listOf(convId).some((m) => m.msgId === msgId);
+    if (!exists) {
+      pushToast(t('chat.searchHitNotLoaded'), 'warn');
+      return;
+    }
+    window.dispatchEvent(new CustomEvent('ufot:jump-msg', { detail: { msgId } }));
+  };
 
   // 首次历史到达前显示「正在同步消息…」而不是误导性的「还没有消息」。
   useEffect(() => {
@@ -223,8 +285,75 @@ export function ChatPage() {
           <span className="uf-chatbar__title truncate">{title}</span>
           {subtitle ? <span className="uf-chatbar__sub truncate">{subtitle}</span> : null}
         </div>
+        <IconButton
+          icon="search"
+          label={t('chat.searchMessages')}
+          active={searchOpen}
+          aria-expanded={searchOpen}
+          onClick={() => setSearchOpen((v) => !v)}
+        />
         <IconButton icon="info" label={t('chat.infoAria')} onClick={() => setInfoOpen(true)} />
       </header>
+
+      {searchOpen ? (
+        <section className="uf-msgsearch" aria-label={t('chat.searchMessages')}>
+          <form
+            className="uf-msgsearch__form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void runSearch();
+            }}
+          >
+            <Icon name="search" size="sm" />
+            <TextInput
+              className="uf-msgsearch__input"
+              value={searchQuery}
+              autoFocus
+              placeholder={t('chat.searchMessagesPlaceholder')}
+              aria-label={t('chat.searchMessagesPlaceholder')}
+              onChange={(event) => setSearchQuery(event.target.value)}
+            />
+            <Button
+              type="submit"
+              small
+              variant="primary"
+              loading={searchBusy}
+              disabled={!searchQuery.trim()}
+            >
+              {t('chat.searchGo')}
+            </Button>
+            <IconButton
+              icon="close"
+              label={t('chat.closeSearch')}
+              onClick={() => {
+                setSearchOpen(false);
+                setSearchQuery('');
+                setSearchHits([]);
+                setSearchDone(false);
+              }}
+            />
+          </form>
+          {searchHits.length > 0 ? (
+            <div className="uf-msgsearch__list" role="list">
+              {searchHits.map((hit) => (
+                <button
+                  key={hit.msgId}
+                  type="button"
+                  role="listitem"
+                  className="uf-msgsearch__hit"
+                  onClick={() => jumpToHit(hit.msgId)}
+                >
+                  <span className="uf-msgsearch__who">{userLabel(hit.senderId)}</span>
+                  <span className="uf-msgsearch__time">{formatListTime(hit.sentAt)}</span>
+                  <span className="uf-msgsearch__text truncate">{hit.text}</span>
+                </button>
+              ))}
+            </div>
+          ) : searchDone ? (
+            <p className="uf-msgsearch__empty">{t('chat.searchNoMessages')}</p>
+          ) : null}
+        </section>
+      ) : null}
 
       <ConversationInfoDialog convId={convId} open={infoOpen} onClose={() => setInfoOpen(false)} />
 

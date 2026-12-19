@@ -630,3 +630,29 @@
   background: transparent; color: var(--text-secondary); font-size: var(--fs-xs);
 }
 .uf-earlier:hover { background: var(--hover-bg); color: var(--text-primary); }
+
+/* ---------- 会话内消息搜索（111 MSG_SEARCH） ---------- */
+.uf-msgsearch {
+  flex: none; display: flex; flex-direction: column; gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--border-default);
+  background: var(--bg);
+}
+.uf-msgsearch__form { display: flex; align-items: center; gap: var(--sp-2); }
+.uf-msgsearch__form > svg { flex: none; color: var(--text-tertiary); }
+.uf-msgsearch__input { flex: 1; min-width: 0; min-height: 36px; padding: 6px 10px; font-size: var(--fs-sm); }
+.uf-msgsearch__list { max-height: 30vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding-top: 2px; }
+.uf-msgsearch__hit {
+  display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: var(--sp-2);
+  width: 100%; padding: 6px 8px; border: none; border-radius: var(--r-8);
+  background: transparent; color: var(--text-primary); text-align: left; font-size: var(--fs-sm);
+}
+.uf-msgsearch__hit:hover, .uf-msgsearch__hit:focus-visible { background: var(--hover-bg); }
+.uf-msgsearch__who { font-weight: 600; font-size: var(--fs-xs); color: var(--text-secondary); }
+.uf-msgsearch__time { font-size: 11px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.uf-msgsearch__text { min-width: 0; }
+.uf-msgsearch__empty { margin: var(--sp-1) 0 0; font-size: var(--fs-xs); color: var(--text-tertiary); }
+@media (max-width: 479px) {
+  .uf-msgsearch__hit { grid-template-columns: auto 1fr; }
+  .uf-msgsearch__time { display: none; }
+}

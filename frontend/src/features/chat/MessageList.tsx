@@ -541,6 +541,17 @@ export function MessageList({
     window.setTimeout(() => target.classList.remove('uf-msg--flash'), 1400);
   };
 
+  // 会话内搜索命中（111）点击：由 ChatPage 广播事件，窗口不够时自动展开再滚动。
+  useEffect(() => {
+    const onJump = (event: Event) => {
+      const id = Number((event as CustomEvent).detail?.msgId);
+      if (id) jumpToMessage(id);
+    };
+    window.addEventListener('ufot:jump-msg', onJump);
+    return () => window.removeEventListener('ufot:jump-msg', onJump);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages, visibleStart]);
+
   const jumpToLatest = () => {
     const node = scrollRef.current;
     if (!node) return;

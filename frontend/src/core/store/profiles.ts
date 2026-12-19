@@ -61,7 +61,7 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
   },
 
   remember(userId, displayName) {
-    if (!Number.isInteger(userId) || userId <= 0 || !displayName) return;
+    if (!Number.isInteger(userId) || userId <= 0) return;
     if (get().names[userId] === displayName) return;
     set({ names: { ...get().names, [userId]: displayName } });
   },
