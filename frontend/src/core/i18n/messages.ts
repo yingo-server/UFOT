@@ -197,6 +197,7 @@ export const MESSAGES = {
   'settings.card.account': { zh: '账号', en: 'Account' },
   'settings.card.nickname': { zh: '昵称', en: 'Nickname' },
   'settings.card.security': { zh: '安全', en: 'Security' },
+  'settings.sessionIdLabel': { zh: '登录编号', en: 'Session ID' },
   'settings.card.appearance': { zh: '外观', en: 'Appearance' },
   'settings.card.notifications': { zh: '通知', en: 'Notifications' },
   'settings.card.connection': { zh: '连接', en: 'Connection' },

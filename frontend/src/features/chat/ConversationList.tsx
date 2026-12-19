@@ -17,7 +17,7 @@ import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
 import { useConnStore, requestListMyConversations } from '@/core/store/bridge';
 import { t } from '@/core/i18n/messages';
-import { conversationTitle } from './titleUtil';
+import { conversationTitle, previewText } from './titleUtil';
 
 export interface ConversationListProps {
   /** 是否处于折叠图标栏（平板 768–1024 默认；桌面手动折叠）。 */
@@ -283,7 +283,8 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
               const preview = last
                 ? last.tombstone
                   ? t('msg.tombstone')
-                  : last.text || (last.media?.length ? t('msg.mediaPlaceholder') : '')
+                  : previewText(last.text) ||
+                    (last.media?.length ? t('msg.mediaPlaceholder') : '')
                 : '';
               const time = conv.lastActivity ? formatListTime(conv.lastActivity) : '';
               return (

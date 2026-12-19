@@ -154,7 +154,7 @@ export function SettingsPage() {
           </div>
           <div className="uf-row uf-statrow">
             <Icon name="lock" />
-            <span className="uf-grow">{t('settings.card.security')}</span>
+            <span className="uf-grow">{t('settings.sessionIdLabel')}</span>
             <span className="uf-faint" style={{ userSelect: 'none' }}>
               {auth.session?.session_id ? `…${auth.session.session_id.slice(-8)}` : '—'}
             </span>

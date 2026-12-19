@@ -34,3 +34,17 @@ export function conversationTitle(
   }
   return t('chat.fallbackTitle', { convId });
 }
+
+/** 会话列表预览：把 Markdown 压成一行纯文本（去掉代码块围栏与强调符号）。 */
+export function previewText(text: string): string {
+  const plain = text
+    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/[*_~>#]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return plain;
+}

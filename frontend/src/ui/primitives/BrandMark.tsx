@@ -21,6 +21,7 @@ export function BrandMark({
     >
       <path
         d="M 13.35 19.54 A 13 13 0 1 1 34.65 19.54"
+        fill="none"
         stroke="currentColor"
         strokeWidth="4.5"
         strokeLinecap="round"
