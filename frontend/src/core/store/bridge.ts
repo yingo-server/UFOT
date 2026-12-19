@@ -14,7 +14,7 @@ import { create } from 'zustand';
 import { env } from '@/core/config/env';
 import { WsClient } from '@/core/net/ws/client';
 import type { ConnectionState } from '@/core/net/ws/client';
-import { decodePayload } from '@/core/net/ws/codec';
+import { decodePayload, encodePayload } from '@/core/net/ws/codec';
 import { Kind } from '@/core/net/ws/kinds';
 import { useConvStore } from './conv';
 import { useMsgStore } from './msg';
@@ -425,8 +425,9 @@ export function requestGetUser(userId: number): Promise<{ ok: boolean; body?: un
   return requestWithReply(Kind.IDENTITY_REQUEST, { op: 2, userId });
 }
 
+/** 业务 body 也是 base64(JSON)，必须走 UTF-8 安全编码（昵称/中文搜索词含非 latin1 字符时 btoa 会抛错）。 */
 function encodeBody(value: unknown): string {
-  return btoa(JSON.stringify(value ?? {}));
+  return encodePayload(value ?? {});
 }
 
 /** 列出我的会话（kind 930 op7）：930 的 op 与参数都放在帧的 payload 里。 */
