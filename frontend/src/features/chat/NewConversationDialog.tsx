@@ -75,6 +75,8 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
           cid = parsed.convId;
         }
       }
+      // 清掉侧栏筛选，否则新会话因不匹配旧关键词而“消失”。
+      useConvStore.getState().setQuery('');
       onClose();
       if (cid) navigate(`/chats/${cid}`);
     } catch (err) {

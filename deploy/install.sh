@@ -165,7 +165,34 @@ log "写入环境变量文件"
 write_env() {
   _path="$1"; _extra="$2"
   if [ -f "$_path" ]; then
-    log "  $_path 已存在，保持不变"
+    # 已存在时不能整份丢弃新参数：按 KEY=VALUE 逐行 upsert（--admin-user /
+    # --admin-pass-file / --cold-dsn 在重跑安装补管理员时必须写入），其余保持。
+    if [ -n "$_extra" ]; then
+      _tmp=$(umask 077; mktemp)
+      chmod 0600 "$_tmp"
+      trap 'rm -f "${_tmp:-}" "${_tmp:-}.n"' EXIT
+      cp "$_path" "$_tmp"
+      printf '%s\n' "$_extra" | while IFS= read -r _line; do
+        case "$_line" in
+          '') continue ;;
+          '#'*) grep -qxF "$_line" "$_tmp" 2>/dev/null || printf '%s\n' "$_line" >> "$_tmp"; continue ;;
+        esac
+        _key=${_line%%=*}
+        if grep -q "^${_key}=" "$_tmp"; then
+          grep -v "^${_key}=" "$_tmp" > "$_tmp.n" || true
+          printf '%s\n' "$_line" >> "$_tmp.n"
+          mv -f "$_tmp.n" "$_tmp"
+        else
+          printf '%s\n' "$_line" >> "$_tmp"
+        fi
+      done
+      cat "$_tmp" > "$_path"
+      rm -f "$_tmp" "$_tmp.n"
+      trap - EXIT
+      log "  $_path 已更新缺失/变更的管理员与冷库变量"
+    else
+      log "  $_path 已存在，保持不变"
+    fi
   else
     cat > "$_path" <<EOF
 # UFOT 环境变量（KEY=VALUE）。mode 0600，禁止提交版本库。
@@ -196,9 +223,17 @@ if [ -n "$ADMIN_PASS_FILE" ]; then
   # 服务以 ufot 运行；mktemp 文件属 root:root 0600 会读不到。复制到 /etc/ufot
   # 并归 ufot 所有（0600），env 指向该副本（源临时文件可再清理）。
   mkdir -p "$ETC"
+  if [ "${UFOT_WIZARD_TEMP_PASS:-0}" = "1" ]; then
+    # 复制前任何 die 也清理向导临时明文文件。
+    trap 'rm -f "${ADMIN_PASS_FILE:-}"' EXIT
+  fi
   install -m 0600 -o ufot -g ufot "$ADMIN_PASS_FILE" "$ETC/admin-bootstrap.pass"
   admin_env_extra+="UFOT_ADMIN_PASS_FILE=$ETC/admin-bootstrap.pass"$'\n'
-  ok "$(t_msg admin_env_written)"
+  # 交互向导的临时明文密码文件：复制到 /etc/ufot 后立即删除源文件。
+  if [ "${UFOT_WIZARD_TEMP_PASS:-0}" = "1" ]; then
+    rm -f "$ADMIN_PASS_FILE"
+    trap - EXIT
+  fi
 fi
 if [ -n "$COLD_DSN" ]; then
   admin_env_extra+="UFOT_COLD_DSN=$COLD_DSN"$'\n'
@@ -209,6 +244,9 @@ if [ -n "$TURN_SERVER" ]; then
 fi
 
 write_env "$ETC/env" "UFOT_LAYER=embedded"$'\n'"$admin_env_extra"
+if [ -n "$ADMIN_PASS_FILE" ]; then
+  ok "$(t_msg admin_env_written)"
+fi
 # ---------------------------------------------------------------------------
 # 4. 密钥（security-spec §6.4.1 清单）
 #    Ed25519 用 openssl genpkey（OpenSSL ≥1.1.1）；

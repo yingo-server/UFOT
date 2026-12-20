@@ -32,6 +32,7 @@ export function ChatPage() {
   const { convId: rawConvId } = useParams();
   const convId = Number(rawConvId ?? 0);
   const conv = useConvStore((s) => s.conversations[convId]);
+  const convsLoaded = useConvStore((s) => s.loaded);
   const allConversations = useConvStore((s) => s.conversations);
   const messages = useMsgStore((s) => s.messages[convId]);
   const typingRaw = useMsgStore((s) => s.typing[convId]);
@@ -53,6 +54,10 @@ export function ChatPage() {
     { msgId: number; senderId: number; sentAt: number; text: string }[]
   >([]);
   const [pinnedIds, setPinnedIds] = useState<number[]>([]);
+  const [syncFailed, setSyncFailed] = useState(false);
+  const [syncTry, setSyncTry] = useState(0);
+  const [historyLimit, setHistoryLimit] = useState(200);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
 
   const list = messages ?? [];
 
@@ -109,39 +114,91 @@ export function ChatPage() {
     }
   };
 
-  const jumpToHit = (msgId: number) => {
-    const exists = useMsgStore.getState().listOf(convId).some((m) => m.msgId === msgId);
-    if (!exists) {
+  const jumpToHit = async (msgId: number) => {
+    const exists = () => useMsgStore.getState().listOf(convId).some((m) => m.msgId === msgId);
+    if (!exists()) {
+      // 命中旧消息不在已加载范围：先拉更大范围（500 条）再跳转。
+      try {
+        await requestSync(convId, 0, 500);
+        setHistoryLimit((v) => Math.max(v, 500));
+      } catch {
+        /* 拉取失败仍给提示 */
+      }
+    }
+    if (!exists()) {
       pushToast(t('chat.searchHitNotLoaded'), 'warn');
       return;
     }
     window.dispatchEvent(new CustomEvent('ufot:jump-msg', { detail: { msgId } }));
   };
 
-  // 首次历史到达前显示「正在同步消息…」而不是误导性的「还没有消息」。
+  // 首次历史到达前显示「正在同步消息…」；同步失败显示重试而不是「还没有消息」。
   useEffect(() => {
     setHistoryLoading(true);
-    const timer = window.setTimeout(() => setHistoryLoading(false), 1500);
-    return () => window.clearTimeout(timer);
+    setSyncFailed(false);
   }, [convId]);
   useEffect(() => {
     if (list.length > 0) setHistoryLoading(false);
   }, [list.length]);
 
   // 首次进入 / 重连后：拉历史（sinceSeq=0 全量；已拉过则按本地 lastSeq 增量补拉）。
-  // 必须等 WS open：连接未就绪时 sendFrame 会静默失败，之前只在挂载时发一次，
-  // 登录后立刻进入会话（WS 尚未 open）会导致历史永远空白。
+  // 等 WS open；以服务端 9 SYNC_RESULT 结束加载，失败可重试。
   const connState = useConnStore((s) => s.state);
   useEffect(() => {
     if (!convId || connState !== 'open') return;
+    let alive = true;
     if (historyLoaded.current.has(convId)) {
       const lastSeq = useMsgStore.getState().lastSeq[convId] ?? 0;
-      requestSync(convId, lastSeq, 200);
+      setSyncFailed(false);
+      void requestSync(convId, lastSeq, 200)
+        .then(() => {
+          if (!alive) return;
+          setHistoryLoading(false);
+          setSyncFailed(false);
+        })
+        .catch(() => {
+          if (!alive) return;
+          historyLoaded.current.delete(convId);
+          setHistoryLoading(false);
+          setSyncFailed(true);
+        });
       return;
     }
-    historyLoaded.current.add(convId);
-    requestSync(convId, 0, 200);
-  }, [convId, connState]);
+    // 成功后才记为已加载：连接中断/失败时下次 open 会重新全量拉。
+    setHistoryLoading(true);
+    setSyncFailed(false);
+    void requestSync(convId, 0, 200)
+      .then(() => {
+        if (!alive) return;
+        historyLoaded.current.add(convId);
+        setHistoryLoading(false);
+        setSyncFailed(false);
+      })
+      .catch(() => {
+        if (!alive) return;
+        historyLoaded.current.delete(convId);
+        setHistoryLoading(false);
+        setSyncFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [convId, connState, syncTry]);
+
+  // 已加载窗口展示完（200/500 条）时，再向服务端拉更大范围的历史。
+  const loadEarlier = async () => {
+    if (loadingEarlier) return;
+    setLoadingEarlier(true);
+    try {
+      const nextLimit = Math.min(500, historyLimit + 200);
+      await requestSync(convId, 0, nextLimit);
+      setHistoryLimit(nextLimit);
+    } catch {
+      pushToast(t('error.requestFailed'), 'error');
+    } finally {
+      setLoadingEarlier(false);
+    }
+  };
 
   // 221 PIN：进入会话后拉取置顶消息列表（930 op11）。
   useEffect(() => {
@@ -300,7 +357,7 @@ export function ChatPage() {
     if (!ok) useMsgStore.getState().setStatus(convId, msgId, 'failed');
   };
 
-  if (!convId) {
+  if (!convId || (convsLoaded && !conv)) {
     return <EmptyState icon="chat" title={t('chat.notFoundTitle')} description={t('chat.notFoundDescription')} />;
   }
 
@@ -326,6 +383,7 @@ export function ChatPage() {
           {subtitle ? <span className="uf-chatbar__sub truncate">{subtitle}</span> : null}
         </div>
         <IconButton
+          id="uf-chat-search-btn"
           icon="search"
           label={t('chat.searchMessages')}
           active={searchOpen}
@@ -352,6 +410,15 @@ export function ChatPage() {
               placeholder={t('chat.searchMessagesPlaceholder')}
               aria-label={t('chat.searchMessagesPlaceholder')}
               onChange={(event) => setSearchQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape') return;
+                event.preventDefault();
+                setSearchOpen(false);
+                setSearchQuery('');
+                setSearchHits([]);
+                setSearchDone(false);
+                window.requestAnimationFrame(() => (document.getElementById('uf-chat-search-btn') as HTMLButtonElement | null)?.focus());
+              }}
             />
             <Button
               type="submit"
@@ -438,6 +505,11 @@ export function ChatPage() {
         senderName={userLabel}
         typing={typing}
         loading={historyLoading}
+        syncFailed={syncFailed}
+        onRetrySync={() => setSyncTry((v) => v + 1)}
+        canLoadEarlier={list.length >= historyLimit}
+        loadingEarlier={loadingEarlier}
+        onLoadEarlier={() => void loadEarlier()}
         pinnedIds={pinnedIds}
         onTogglePin={(id, pinned) => void toggleMessagePin(id, pinned)}
         onOpenActions={setSheetMsg}

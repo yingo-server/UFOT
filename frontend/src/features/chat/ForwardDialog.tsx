@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { Button } from '@/ui/primitives/controls';
+import { Button, TextInput } from '@/ui/primitives/controls';
 import { Icon } from '@/ui/primitives/Icon';
 import { useConvStore } from '@/core/store/conv';
 import { useAuthStore } from '@/core/store/auth';
@@ -24,14 +24,17 @@ export function ForwardDialog({ open, convId, onClose, onForward }: ForwardDialo
   const conversations = useConvStore((s) => s.conversations);
   const selfId = useAuthStore((s) => s.session?.user_id ?? 0);
   useProfileStore((s) => s.names);
-  const targets = useMemo(
-    () => Object.values(conversations).filter((c) => c.convId !== convId),
-    [conversations, convId],
-  );
   const [target, setTarget] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState('');
   const online = useConnStore((s) => s.state === 'open');
-
+  const targets = useMemo(() => {
+    const kw = filter.trim().toLowerCase();
+    return Object.values(conversations)
+      .filter((c) => c.convId !== convId)
+      .sort((a, b) => (b.lastActivity ?? 0) - (a.lastActivity ?? 0))
+      .filter((c) => !kw || conversationTitle(c, c.convId, selfId).toLowerCase().includes(kw));
+  }, [conversations, convId, filter, selfId]);
   // 每次打开重置选择，避免残留上一次的目标。
   useEffect(() => {
     if (open) setTarget(null);
@@ -62,8 +65,15 @@ export function ForwardDialog({ open, convId, onClose, onForward }: ForwardDialo
       }
     >
       <div className="uf-col" style={{ gap: 'var(--sp-2)' }}>
+        <TextInput
+          value={filter}
+          placeholder={t('chat.forwardSearchPlaceholder')}
+          aria-label={t('chat.forwardSearchPlaceholder')}
+          onChange={(event) => setFilter(event.target.value)}
+        />
         {!online ? <p className="uf-faint">{t('conn.disconnected')}</p> : null}
         {targets.length === 0 ? <p className="uf-faint">{t('msg.forwardNoTarget')}</p> : null}
+        <div className="uf-forward__list">
         {targets.map((c) => {
           const active = target === c.convId;
           return (
@@ -79,6 +89,7 @@ export function ForwardDialog({ open, convId, onClose, onForward }: ForwardDialo
             </button>
           );
         })}
+        </div>
       </div>
     </Dialog>
   );

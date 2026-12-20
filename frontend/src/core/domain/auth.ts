@@ -106,6 +106,22 @@ export async function pollEmailLink(email: string, challengeId?: string): Promis
   }
 }
 
+/** 游客登录：新设备创建 guest 身份；不填昵称也可。 */
+export async function loginGuest(nickname = ''): Promise<Session> {
+  const body: Record<string, unknown> = {};
+  if (nickname.trim()) body.nickname = nickname.trim();
+  const deviceId = getDeviceId();
+  if (deviceId) body.device_id = deviceId;
+  const session = await request<Session>('/api/auth/guest', {
+    method: 'POST',
+    base: env.apiBase,
+    auth: false,
+    body,
+  });
+  if (session?.device_id) rememberDeviceId(session.device_id);
+  return session;
+}
+
 /** 已登录状态下设置/替换密码（≥10 字符）；替换已有密码必须带当前密码。 */
 export async function setPassword(password: string, currentPassword = ''): Promise<Session> {
   return request<Session>('/api/auth/password/set', {

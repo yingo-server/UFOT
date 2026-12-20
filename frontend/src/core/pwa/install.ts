@@ -8,6 +8,8 @@
  */
 
 import { create } from 'zustand';
+import { env } from '@/core/config/env';
+import { request } from '@/core/net/http';
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -92,4 +94,24 @@ export function initPwa(): () => void {
     window.removeEventListener('beforeinstallprompt', onPrompt);
     window.removeEventListener('appinstalled', onInstalled);
   };
+}
+
+
+/** 登出前取消本设备的 Web Push 订阅（共享设备换号后旧账号不再推送）。 */
+export async function revokePushSubscription(): Promise<void> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager?.getSubscription?.();
+    if (!sub) return;
+    await request('/api/push/unsubscribe', {
+      method: 'POST',
+      base: env.apiBase,
+      body: { subscription: sub.toJSON() },
+      timeoutMs: 5000,
+    }).catch(() => undefined);
+    await sub.unsubscribe().catch(() => undefined);
+  } catch {
+    /* 没有 SW/推送权限时忽略 */
+  }
 }

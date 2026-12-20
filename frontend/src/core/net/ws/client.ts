@@ -52,6 +52,7 @@ export class WsClient {
   private manuallyClosed = false;
   /** 被服务端明确拒绝（401/403/4290）后的冷却截止时间 */
   private cooldownUntil = 0;
+  private readonly onNetworkBack: () => void;
 
   constructor(options: WsClientOptions) {
     this.options = {
@@ -64,7 +65,26 @@ export class WsClient {
       onState: options.onState ?? (() => undefined),
       onClose: options.onClose ?? (() => undefined),
     };
+    // 网络恢复/回到前台：不等 8s 退避，立即重连。
+    this.onNetworkBack = () => {
+      if (this.manuallyClosed) return;
+      if (this.socket && this.socket.readyState <= WebSocket.OPEN) return;
+      if (this.reconnectTimer) {
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
+      this.attempt = 0;
+      this.connect();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.onNetworkBack);
+      document.addEventListener('visibilitychange', this.onVisibility);
+    }
   }
+
+  private onVisibility = (): void => {
+    if (typeof document !== 'undefined' && !document.hidden) this.onNetworkBack();
+  };
 
   get state(): ConnectionState {
     if (!this.socket) return this.manuallyClosed ? 'closed' : 'idle';
@@ -187,6 +207,10 @@ export class WsClient {
   /** 主动断开且不再重连。 */
   close(): void {
     this.manuallyClosed = true;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.onNetworkBack);
+      document.removeEventListener('visibilitychange', this.onVisibility);
+    }
     this.stopHeartbeat();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);

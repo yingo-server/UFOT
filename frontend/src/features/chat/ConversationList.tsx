@@ -19,6 +19,7 @@ import { useUiStore } from '@/core/store/ui';
 import { useConnStore, requestListMyConversations, requestPin } from '@/core/store/bridge';
 import { t } from '@/core/i18n/messages';
 import { conversationTitle, previewText } from './titleUtil';
+import { loadDraft } from './drafts';
 
 export interface ConversationListProps {
   /** 是否处于折叠图标栏（平板 768–1024 默认；桌面手动折叠）。 */
@@ -60,11 +61,14 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
         (item) =>
           conversationTitle(item, item.convId, selfId).toLowerCase().includes(kw) ||
           item.title.toLowerCase().includes(kw) ||
-          (item.lastMessage?.text ?? '').toLowerCase().includes(kw),
+          (item.lastMessage?.text ?? '').toLowerCase().includes(kw) ||
+          item.members.some((m) => (profileNames[m.userId] ?? '').toLowerCase().includes(kw)),
       )
     : rawItems;
 
   const [newOpen, setNewOpen] = useState(false);
+  const [listFailed, setListFailed] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
   const [menu, setMenu] = useState<{ convId: number; x: number; y: number } | null>(null);
   const [railMenu, setRailMenu] = useState<{ x: number; y: number } | null>(null);
   const menuReturn = useRef<HTMLElement | null>(null);
@@ -76,6 +80,7 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
     if (connState !== 'open') return;
     const refresh = async () => {
       useConvStore.setState({ loading: true });
+      setListFailed(false);
       try {
         const result = await requestListMyConversations();
         const body = result.body as { items?: Record<string, unknown>[] } | undefined;
@@ -89,6 +94,7 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
         );
       } catch (error) {
         if (error instanceof Error) console.debug('[ufot] conversation list failed', error.message);
+        setListFailed(true);
         pushToast(t('chat.listFailed'), 'error');
       } finally {
         useConvStore.setState({ loading: false });
@@ -96,7 +102,13 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
     };
     void refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connState]);
+  }, [connState, retryTick]);
+
+  useEffect(() => {
+    const onReload = () => setRetryTick((v) => v + 1);
+    window.addEventListener('ufot:reload-convs', onReload);
+    return () => window.removeEventListener('ufot:reload-convs', onReload);
+  }, []);
 
   const connLabel =
     connState === 'open'
@@ -291,6 +303,13 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
             <div className="uf-sb__empty" aria-label={t('chat.listTitle')}>
               <Icon name="spinner" size="sm" spin />
             </div>
+          ) : items.length === 0 && listFailed ? (
+            <div className="uf-sb__empty" role="alert">
+              <span>{t('chat.listFailed')}</span>
+              <button type="button" className="uf-sb__empty-act" onClick={() => setRetryTick((v) => v + 1)}>
+                {t('common.retry')}
+              </button>
+            </div>
           ) : items.length === 0 ? (
             query.trim() ? (
               <div className="uf-sb__empty">
@@ -308,12 +327,15 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
               const active = String(conv.convId) === activeConv;
               const menuOpen = menu?.convId === conv.convId;
               const last = conv.lastMessage;
-              const preview = last
-                ? last.tombstone
-                  ? t('msg.tombstone')
-                  : previewText(last.text) ||
-                    (last.media?.length ? t('msg.mediaPlaceholder') : '')
-                : '';
+              const draft = previewText(loadDraft(conv.convId));
+              const preview = draft
+                ? `${t('chat.draftPrefix')}${draft}`
+                : last
+                  ? last.tombstone
+                    ? t('msg.tombstone')
+                    : previewText(last.text) ||
+                      (last.media?.length ? t('msg.mediaPlaceholder') : '')
+                  : '';
               const time = conv.lastActivity ? formatListTime(conv.lastActivity) : '';
               return (
                 <div
@@ -343,7 +365,9 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
                         {preview || t('chat.noMessages')}
                       </span>
                       {conv.unread ? (
-                        <span className="uf-sb__count">{conv.unread > 99 ? '99+' : conv.unread}</span>
+                        <span className={`uf-sb__count${conv.muted ? ' uf-sb__count--muted' : ''}`}>
+                          {conv.unread > 99 ? '99+' : conv.unread}
+                        </span>
                       ) : null}
                     </span>
                   </button>

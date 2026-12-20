@@ -169,6 +169,12 @@ func cmdUsers(g globals, args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
+		if *days < 0 || *until < 0 || (*days > 0 && *until > 0) {
+			return &usageError{msg: "users ban: --days 与 --until 互斥且不能为负"}
+		}
+		if *level < 1 || *level > 3 {
+			return &usageError{msg: "users ban: --level 必须为 1..3"}
+		}
 		return postJSON(c, fmt.Sprintf("/api/v1/users/%d/ban", uid), map[string]any{
 			"level": *level, "days": *days, "until": *until, "reason": *reason,
 		}, out, g.Output)

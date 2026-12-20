@@ -72,11 +72,13 @@ function RouteEffects() {
 
 function RequireAuth({ children }: { children: ReactElement }) {
   const status = useAuthStore((s) => s.status);
+  const location = useLocation();
   if (status === 'unknown') {
     return <div className="uf-boot" aria-busy="true" />;
   }
   if (status !== 'authenticated') {
-    return <Navigate to="/login" replace />;
+    // 保留邀请链接目标：登录/注册后回到原本要打开的会话。
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   }
   return children;
 }

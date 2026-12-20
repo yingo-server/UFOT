@@ -1,8 +1,9 @@
 /** 我的：资料、改密、外观（语言/主题分段控件）、通知、连接状态、登出。 */
 
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Icon } from '@/ui/primitives/Icon';
-import { Button, Field, IconButton, Tabs, TextInput } from '@/ui/primitives/controls';
+import { Button, Field, IconButton, Spinner, Tabs, TextInput } from '@/ui/primitives/controls';
 import { useConfirm } from '@/ui/primitives/confirm';
 import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
@@ -43,26 +44,69 @@ export function SettingsPage() {
   const [profileBusy, setProfileBusy] = useState(false);
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [blockedIds, setBlockedIds] = useState<number[]>([]);
+  const [blockedLoading, setBlockedLoading] = useState(false);
+  const [blockedError, setBlockedError] = useState(false);
+  const [blockedTry, setBlockedTry] = useState(0);
   const [unblockBusy, setUnblockBusy] = useState(0);
   const [notifyPerm, setNotifyPerm] = useState<NotificationPermission | 'unsupported'>(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
   );
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
 
-  // 451/452：连接就绪后读取黑名单（940 op6）。
+  // 451/452：连接就绪后读取黑名单（940 op6），区分加载/失败/空态。
   useEffect(() => {
     if (conn.state !== 'open') return;
     let alive = true;
+    setBlockedLoading(true);
+    setBlockedError(false);
     requestListBlocks()
       .then((ids) => {
         if (!alive) return;
         setBlockedIds(ids);
+        setBlockedLoading(false);
         if (ids.length) useProfileStore.getState().ensure(ids);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!alive) return;
+        setBlockedLoading(false);
+        setBlockedError(true);
+      });
     return () => {
       alive = false;
     };
-  }, [conn.state]);
+  }, [conn.state, blockedTry]);
+
+  // 读取已有推送订阅（刷新/重开页面后按钮状态正确，避免重复订阅）。
+  const refreshPushState = async () => {
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      setPushSubscribed(Boolean(sub));
+    } catch {
+      /* 忽略 */
+    }
+  };
+
+  useEffect(() => {
+    void refreshPushState();
+  }, []);
+
+  // 从系统/浏览器设置返回后刷新通知权限（不刷新会永远显示旧的 denied/granted）。
+  useEffect(() => {
+    if (typeof Notification === 'undefined') return;
+    const sync = () => {
+      setNotifyPerm(Notification.permission);
+      void refreshPushState();
+    };
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('focus', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('focus', sync);
+    };
+  }, []);
 
   const unblock = async (userId: number) => {
     setUnblockBusy(userId);
@@ -129,18 +173,53 @@ export function SettingsPage() {
             ? t('conn.failed')
             : t('conn.disconnected');
 
-  const enablePush = async () => {
-    if (!env.vapidPublicKey) {
-      pushToast(t('settings.pushUnavailable'), 'warn');
-      return;
-    }
+  const togglePush = async () => {
+    if (pushBusy) return;
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
       pushToast(t('settings.pushUnsupported'), 'warn');
       return;
     }
+    setPushBusy(true);
     try {
       await navigator.serviceWorker.register('/sw.js').catch(() => undefined);
       const registration = await navigator.serviceWorker.ready;
+      if (pushSubscribed) {
+        const sub = await registration.pushManager.getSubscription();
+        if (sub) {
+          await request('/api/push/unsubscribe', {
+            method: 'POST',
+            base: env.apiBase,
+            body: { subscription: sub.toJSON() },
+            timeoutMs: 5000,
+          }).catch(() => undefined);
+          await sub.unsubscribe();
+        }
+        setPushSubscribed(false);
+        pushToast(t('settings.pushDisabled'), 'info');
+        return;
+      }
+      if (!env.vapidPublicKey) {
+        pushToast(t('settings.pushUnavailable'), 'warn');
+        return;
+      }
+      // 推送订阅必须在通知权限 granted 之后；default/denied 时 subscribe 会直接
+      // 抛 NotAllowedError（不会自动弹授权框），先走统一授权/指引。
+      if (typeof Notification === 'undefined') {
+        pushToast(t('settings.browserNotifyUnsupported'), 'warn');
+        return;
+      }
+      if (Notification.permission === 'denied') {
+        pushToast(t('settings.browserNotifyBlockedHint'), 'warn');
+        return;
+      }
+      if (Notification.permission !== 'granted') {
+        const perm = await Notification.requestPermission();
+        setNotifyPerm(perm);
+        if (perm !== 'granted') {
+          pushToast(t('settings.browserNotifyDenied'), 'warn');
+          return;
+        }
+      }
       const subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: base64UrlToUint8Array(env.vapidPublicKey) as BufferSource,
@@ -150,15 +229,24 @@ export function SettingsPage() {
         base: env.apiBase,
         body: { subscription: subscription.toJSON() },
       });
+      setPushSubscribed(true);
       pushToast(t('settings.pushEnabled'), 'info');
     } catch (error) {
+      await refreshPushState();
       pushToast(userMessage(error, 'settings.pushFailed'), 'error');
+    } finally {
+      setPushBusy(false);
     }
   };
 
   const requestNotify = async () => {
     if (typeof Notification === 'undefined') {
       pushToast(t('settings.browserNotifyUnsupported'), 'warn');
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      // 被拒绝后 requestPermission 不会再弹窗，只给分步指引。
+      pushToast(t('settings.browserNotifyBlockedHint'), 'warn');
       return;
     }
     try {
@@ -354,17 +442,22 @@ export function SettingsPage() {
             <Button
               small
               onClick={() => void requestNotify()}
-              disabled={notifyPerm === 'granted' || notifyPerm === 'unsupported'}
+              disabled={notifyPerm === 'granted' || notifyPerm === 'unsupported' || notifyPerm === 'denied'}
             >
               {t('settings.enableBrowserNotify')}
             </Button>
           </div>
+          {notifyPerm === 'denied' ? (
+            <div className="uf-faint" style={{ marginTop: 'var(--sp-2)' }}>
+              {t('settings.browserNotifyBlockedHint')}
+            </div>
+          ) : null}
           <hr className="uf-divider" />
           <div className="uf-row">
             <Icon name="bell" />
             <span className="uf-grow">{t('settings.pushLabel')}</span>
-            <Button small onClick={() => void enablePush()} disabled={!env.vapidPublicKey}>
-              {t('common.enable')}
+            <Button small loading={pushBusy} onClick={() => void togglePush()}>
+              {pushSubscribed ? t('settings.pushDisable') : t('common.enable')}
             </Button>
           </div>
           <div className="uf-faint" style={{ marginTop: 'var(--sp-2)' }}>{t('settings.pushHelp')}</div>
@@ -403,21 +496,60 @@ export function SettingsPage() {
           </div>
         </section>
 
-        {blockedIds.length > 0 ? (
+        {conn.state === 'open' || blockedIds.length > 0 ? (
           <section className="uf-card">
             <h3 className="uf-card__title">{t('settings.card.blocked')}</h3>
             <p className="uf-faint" style={{ margin: '0 0 var(--sp-2)' }}>{t('settings.blockedHelp')}</p>
-            {blockedIds.map((uid) => (
-              <div key={uid} className="uf-row uf-statrow">
-                <Icon name="ban" />
-                <span className="uf-grow truncate">{userLabel(uid)}</span>
-                <Button small loading={unblockBusy === uid} onClick={() => void unblock(uid)}>
-                  {t('chat.unblock')}
+            {blockedLoading ? (
+              <div className="uf-row">
+                <Spinner />
+                <span className="uf-faint">{t('msg.syncing')}</span>
+              </div>
+            ) : blockedError ? (
+              <div className="uf-row">
+                <span className="uf-grow uf-faint">{t('settings.blockedLoadFailed')}</span>
+                <Button small onClick={() => setBlockedTry((v) => v + 1)}>
+                  {t('common.retry')}
                 </Button>
               </div>
-            ))}
+            ) : blockedIds.length === 0 ? (
+              <div className="uf-faint">{t('settings.blockedEmpty')}</div>
+            ) : (
+              blockedIds.map((uid) => (
+                <div key={uid} className="uf-row uf-statrow">
+                  <Icon name="ban" />
+                  <span className="uf-grow truncate">{userLabel(uid)}</span>
+                  <Button small loading={unblockBusy === uid} onClick={() => void unblock(uid)}>
+                    {t('chat.unblock')}
+                  </Button>
+                </div>
+              ))
+            )}
           </section>
         ) : null}
+
+        <section className="uf-card">
+          <h3 className="uf-card__title">{t('settings.card.about')}</h3>
+          <div className="uf-row">
+            <span className="uf-grow">{t('settings.version')}</span>
+            <button
+              type="button"
+              className="uf-linkbtn"
+              title={t('settings.copyVersion')}
+              onClick={async () => {
+                const ok = await copyText(`UFOT Web ${typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : ''}`.trim());
+                pushToast(ok ? t('settings.versionCopied') : t('msg.copyFailed'), ok ? 'info' : 'error');
+              }}
+            >
+              {typeof __APP_VERSION__ !== 'undefined' ? `v${__APP_VERSION__}` : '—'}
+            </button>
+          </div>
+          <hr className="uf-divider" />
+          <div className="uf-row" style={{ gap: 'var(--sp-4)' }}>
+            <Link to="/terms">{t('login.termsLink')}</Link>
+            <Link to="/privacy">{t('login.privacyLink')}</Link>
+          </div>
+        </section>
 
         <section className="uf-card uf-card--plain">
           <Button

@@ -8,6 +8,7 @@ import { ApiError, setAuthTokenProvider, userMessage } from '@/core/net/http';
 import * as authApi from '@/core/domain/auth';
 import type { AuthMethods, Session } from '@/core/domain/types';
 import { t } from '@/core/i18n/messages';
+import { revokePushSubscription } from '@/core/pwa/install';
 
 const SESSION_KEY = 'ufot.session';
 
@@ -28,6 +29,8 @@ interface AuthState {
   restore: () => Promise<void>;
   register: (input: RegisterInput) => Promise<boolean>;
   loginWithPassword: (input: LoginInput) => Promise<boolean>;
+  loginGuest: () => Promise<boolean>;
+  acceptSession: (session: Session) => void;
   logout: () => Promise<void>;
   setPassword: (password: string, currentPassword?: string) => Promise<void>;
   updateProfile: (patch: { display_name?: string }) => void;
@@ -228,16 +231,59 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
+  acceptSession(session) {
+    persist(session);
+    set({
+      session,
+      status: 'authenticated',
+      busy: false,
+      error: null,
+      errorCode: null,
+      notice: null,
+    });
+    armRefresh(session);
+  },
+
+  async loginGuest() {
+    set({ busy: true, error: null, errorCode: null, notice: null });
+    try {
+      const session = await authApi.loginGuest();
+      persist(session);
+      set({ session, status: 'authenticated', busy: false });
+      armRefresh(session);
+      return true;
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : null;
+      set({
+        error: userMessage(error, 'auth.guestFailed'),
+        errorCode: code,
+        busy: false,
+      });
+      return false;
+    }
+  },
+
   async logout() {
     const session = get().session;
-    try {
-      if (session) await authApi.logout(session.refresh_token);
-    } catch {
-      /* 登出失败不阻塞本地清理 */
-    }
+    // 先同步清理本地会话：SW 未激活/被禁用时 revokePushSubscription 可能长期
+    // pending，不能因此卡住登出（用户确认后无反应）。推送退订与后端撤销随后
+    // 异步执行并有超时兜底。
     persist(null);
     clearRefreshTimer();
     set({ session: null, status: 'anonymous' });
+    const revoke = Promise.race([
+      revokePushSubscription().catch(() => undefined),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
+    ]);
+    void Promise.allSettled([
+      revoke,
+      session
+        ? Promise.race([
+            authApi.logout(session.refresh_token).catch(() => undefined),
+            new Promise<void>((resolve) => window.setTimeout(resolve, 4000)),
+          ])
+        : Promise.resolve(),
+    ]);
   },
 
   async setPassword(password, currentPassword = '') {

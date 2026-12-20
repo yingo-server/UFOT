@@ -41,6 +41,7 @@ export function UserSearchBox({
   const [results, setResults] = useState<UserHit[]>([]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const seqRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const excluded = useMemo(() => new Set(excludeIds), [excludeIds]);
@@ -57,6 +58,7 @@ export function UserSearchBox({
     }
     setLoading(true);
     setFailed(false);
+    setResults([]); // 输入变化时立即清空旧结果，防止防抖窗口内误选旧候选
     const seq = ++seqRef.current;
     timerRef.current = setTimeout(() => {
       searchUsers(keyword)
@@ -94,11 +96,26 @@ export function UserSearchBox({
     setFailed(false);
   };
 
+  // 键盘候选：↑/↓ 在结果中移动，Enter 选高亮项（默认第一项）。
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query, results.length]);
+
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (visible.length === 0) return;
+      event.preventDefault();
+      setActiveIndex((prev) => {
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        return (prev + step + visible.length) % visible.length;
+      });
+      return;
+    }
     if (event.key !== 'Enter') return;
     event.preventDefault();
-    const first = visible[0];
-    if (first) pick(first);
+    if (loading) return; // 结果未就绪时不让回车误选
+    const chosen = visible[Math.min(activeIndex, visible.length - 1)];
+    if (chosen) pick(chosen);
     else if (canManual) pick({ userId: manualId, displayName: t('msg.senderN', { id: manualId }) }, false);
   };
 
@@ -130,13 +147,14 @@ export function UserSearchBox({
 
       {visible.length > 0 || canManual ? (
         <div className="uf-usersearch__results" role="listbox" aria-label={t('chat.searchUsersAria')}>
-          {visible.slice(0, 8).map((hit) => (
+          {visible.slice(0, 8).map((hit, index) => (
             <button
               key={hit.userId}
               type="button"
               role="option"
-              aria-selected="false"
+              aria-selected={index === activeIndex ? 'true' : 'false'}
               className="uf-userhit"
+              onMouseEnter={() => setActiveIndex(index)}
               onClick={() => pick(hit)}
             >
               <span className="uf-avatar" aria-hidden="true">{initialOf(hit.displayName)}</span>

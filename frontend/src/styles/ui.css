@@ -85,8 +85,9 @@
 .uf-input:focus,
 .uf-textarea:focus,
 .uf-select:focus {
-  outline: none;
-  border-color: var(--border-emphasis);
+  outline: 2px solid var(--text-tertiary);
+  outline-offset: 1px;
+  border-color: var(--text-tertiary);
   box-shadow: 0 0 0 3px var(--primary-soft);
 }
 .uf-textarea { resize: none; line-height: var(--lh-body); }

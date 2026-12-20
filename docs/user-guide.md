@@ -14,7 +14,7 @@ HTTP 字段级细节见 [api-reference.md](api-reference.md)，WS 帧见 [ws-pro
    curl -fLO https://github.com/yingo-server/UFOT/releases/download/v$V/SHA256SUMS
    sha256sum -c SHA256SUMS --ignore-missing && tar -xzf ufot-v$V-linux-amd64.tar.gz
    ```
-2. `sudo ./deploy/install-interactive` 交互式安装（询问管理员用户名/密码与域名；无 TTY 自动降级为参数模式）。
+2. `sudo ./deploy/install-interactive` 交互式安装（询问管理员用户名/密码与域名；需要 TTY，无交互终端请直接用 `./deploy/install.sh --domain … --admin-user … --admin-pass-file …`）。
 3. `sudo systemctl enable --now ufot` 启动（安装脚本默认已启动）；`curl -s https://你的域名/healthz` 应返回
    `{"ok":true,...}`。
 4. 服务器只提供 API/WS，不托管 UI（`frontend/` 是官方 Web 客户端，可独立部署到静态托管）。

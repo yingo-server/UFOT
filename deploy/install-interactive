@@ -28,6 +28,7 @@ MODE="embedded"
 START=1
 SKIP_KEYS=0
 DRYRUN=0
+WIZARD_TEMP_PASS=0
 PASS_FILE=""
 DOMAIN=""
 ADMIN_USER=""
@@ -117,6 +118,12 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+# 非交互执行（无 TTY、stdin 重定向）时 read 会 EOF 退出 1 且无说明：明确报错并
+# 指向非交互参数模式（dry-run 仍允许管道输入，供 CI 测试）。
+if [ "$DRYRUN" -ne 1 ] && [ ! -t 0 ]; then
+  die "需要交互终端（TTY）。无 TTY 请改用: ./deploy/install.sh --domain URL --admin-user NAME --admin-pass-file FILE [--cold-dsn DSN]"
+fi
+
 # 1. language (skipped when --lang was given — flags are the truth)
 if [ -z "$LANG_SEL" ]; then
   printf '%s\n' "$(t lang_q)"
@@ -152,6 +159,10 @@ if [ -z "$PASS_FILE" ]; then
     if [ "$p1" != "$REPLY" ]; then warn "$(t pass_mismatch)"; continue; fi
     PASS_FILE=$(mktemp)
     chmod 0600 "$PASS_FILE"
+    # dry-run/确认取消/提前失败都会在 exec 前退出：EXIT trap 负责清理；exec 成功后
+    # trap 不执行，由 install.sh 复制并删除该文件。
+    trap 'rm -f "${PASS_FILE:-}"' EXIT
+    WIZARD_TEMP_PASS=1
     printf '%s' "$p1" > "$PASS_FILE"
     unset p1
     break
@@ -198,4 +209,6 @@ args=(--domain "$DOMAIN" --admin-user "$ADMIN_USER" \
 [ -n "$TURN_SERVER" ] && args+=(--turn-server "$TURN_SERVER")
 [ "$START" -eq 0 ] && args+=(--no-start)
 [ "$SKIP_KEYS" -eq 1 ] && args+=(--skip-keys)
+# 临时密码文件由 install.sh 复制后删除（exec 替换进程，EXIT trap 不会执行）。
+export UFOT_WIZARD_TEMP_PASS="${WIZARD_TEMP_PASS:-0}"
 exec "$SCRIPT_DIR/install.sh" "${args[@]}"

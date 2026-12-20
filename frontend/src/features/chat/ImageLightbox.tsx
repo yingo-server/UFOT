@@ -13,6 +13,7 @@ export function ImageLightbox({ url, alt, onClose }: { url: string; alt: string;
   // 放大后的拖动偏移（按百分比，避免依赖图片实际像素尺寸）。
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{ startX: number; startY: number; baseX: number; baseY: number } | null>(null);
+  const draggedRef = useRef(false);
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -41,6 +42,10 @@ export function ImageLightbox({ url, alt, onClose }: { url: string; alt: string;
   }, [zoomed]);
 
   const toggleZoom = (event: React.MouseEvent) => {
+    if (draggedRef.current) {
+      draggedRef.current = false;
+      return;
+    }
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const x = ((event.clientX - rect.left) / rect.width) * 100;
     const y = ((event.clientY - rect.top) / rect.height) * 100;
@@ -51,12 +56,16 @@ export function ImageLightbox({ url, alt, onClose }: { url: string; alt: string;
   const onPointerDown = (event: React.PointerEvent) => {
     if (!zoomed) return;
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    draggedRef.current = false;
     dragRef.current = { startX: event.clientX, startY: event.clientY, baseX: offset.x, baseY: offset.y };
   };
   const onPointerMove = (event: React.PointerEvent) => {
     const drag = dragRef.current;
     if (!drag) return;
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    if (Math.abs(event.clientX - drag.startX) > 6 || Math.abs(event.clientY - drag.startY) > 6) {
+      draggedRef.current = true;
+    }
     setOffset({
       x: drag.baseX + ((event.clientX - drag.startX) / rect.width) * 100,
       y: drag.baseY + ((event.clientY - drag.startY) / rect.height) * 100,

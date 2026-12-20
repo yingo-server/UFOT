@@ -234,6 +234,20 @@ export function AppShell() {
 
   const p = dragP ?? (mobileOpen ? 1 : 0);
 
+  // 移动端侧栏打开：把焦点移入侧栏（inert 主区不会抢焦点）；关闭时归还。
+  const beforeOpenFocus = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!isMobile) return;
+    if (mobileOpen) {
+      beforeOpenFocus.current = document.activeElement as HTMLElement | null;
+      const id = window.requestAnimationFrame(() => sidebarRef.current?.focus());
+      return () => window.cancelAnimationFrame(id);
+    }
+    const prev = beforeOpenFocus.current;
+    beforeOpenFocus.current = null;
+    if (prev && document.contains(prev)) prev.focus();
+  }, [isMobile, mobileOpen]);
+
   return (
     <div
       className="uf-shell"
@@ -246,6 +260,10 @@ export function AppShell() {
       <aside
         className="uf-sidebar"
         ref={sidebarRef}
+        tabIndex={-1}
+        role={isMobile && mobileOpen ? 'dialog' : undefined}
+        aria-modal={isMobile && mobileOpen ? true : undefined}
+        aria-label={isMobile && mobileOpen ? t('chat.layoutList') : undefined}
         aria-hidden={isMobile && !mobileOpen ? true : undefined}
         inert={isMobile && !mobileOpen ? true : undefined}
         onPointerDown={(event) => {

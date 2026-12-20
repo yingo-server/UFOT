@@ -33,6 +33,8 @@ export function Composer({ convId }: { convId: number }) {
   const [text, setText] = useState(() => loadDraft(convId));
   const [pendingMedia, setPendingMedia] = useState<MediaItem[]>([]);
   const [uploading, setUploading] = useState(false);
+  const uploadDepth = useRef(0);
+  const uploadAbort = useRef<AbortController | null>(null);
   const [dragging, setDragging] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -150,8 +152,17 @@ export function Composer({ convId }: { convId: number }) {
   }, []);
 
   const submit = () => {
+    if (uploading) {
+      pushToast(t('composer.uploadingWait'), 'warn');
+      return;
+    }
     const body = text.trim();
     if (!body && pendingMedia.length === 0) return;
+    if (connState !== 'open') {
+      // 离线/重连中不发送、也不清空输入：保留正文与草稿，恢复后可直接再发。
+      pushToast(t('composer.offline'), 'warn');
+      return;
+    }
     const clientMsgId = `c-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const mentions = Array.from(body.matchAll(/@(\d{1,20})/g)).map((m) => Number(m[1]));
     const local = {
@@ -178,8 +189,10 @@ export function Composer({ convId }: { convId: number }) {
       clientMsgId,
     });
     if (!ok) {
-      useMsgStore.getState().applyAck(convId, { clientMsgId, msgId: 0, seq: 0, status: 1 });
+      // 发送前连接刚好断开：撤掉乐观气泡并保留输入与草稿，避免丢长文。
+      useMsgStore.getState().discardLocal(convId, clientMsgId);
       pushToast(t('composer.sendFailed'), 'error');
+      return;
     }
     setText('');
     clearDraft(convId);
@@ -194,8 +207,14 @@ export function Composer({ convId }: { convId: number }) {
 
   const onPickFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    if (uploadDepth.current > 0) {
+      pushToast(t('msg.uploadingHint'), 'warn');
+      return;
+    }
     const picked = Array.from(files).slice(0, 9);
+    uploadDepth.current += 1;
     setUploading(true);
+    uploadAbort.current = new AbortController();
     const added: MediaItem[] = [];
     try {
       for (const file of picked) {
@@ -205,14 +224,19 @@ export function Composer({ convId }: { convId: number }) {
           continue;
         }
         try {
-          added.push(await uploadMedia(file));
+          added.push(await uploadMedia(file, uploadAbort.current?.signal));
         } catch (error) {
+          if (uploadAbort.current?.signal.aborted) break;
           pushToast(userMessage(error, 'composer.uploadFailed'), 'error');
         }
       }
       if (added.length) setPendingMedia((prev) => [...prev, ...added]);
     } finally {
-      setUploading(false);
+      uploadDepth.current -= 1;
+      if (uploadDepth.current === 0) {
+        uploadAbort.current = null;
+        setUploading(false);
+      }
       if (fileRef.current) fileRef.current.value = '';
     }
   };
@@ -252,7 +276,12 @@ export function Composer({ convId }: { convId: number }) {
           </div>
         ) : null}
 
-        {offline ? (
+        {uploading ? (
+          <div className="uf-composer__offline" role="status">
+            <Icon name="spinner" size="sm" spin />
+            <span>{t('msg.uploadingHint')}</span>
+          </div>
+        ) : offline ? (
           <div className="uf-composer__offline" role="status">
             <Icon name="wifiOff" size="sm" />
             <span>{t('composer.offline')}</span>
@@ -345,6 +374,10 @@ export function Composer({ convId }: { convId: number }) {
               if (event.nativeEvent.isComposing) return;
               if (event.key === 'Escape') {
                 event.preventDefault();
+                if (emojiOpen) {
+                  setEmojiOpen(false);
+                  return;
+                }
                 setText('');
                 clearDraft(convId);
                 if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
@@ -366,7 +399,7 @@ export function Composer({ convId }: { convId: number }) {
             aria-label={t('common.send')}
             title={t('common.send')}
             onClick={submit}
-            disabled={!text.trim() && pendingMedia.length === 0}
+            disabled={uploading || (!text.trim() && pendingMedia.length === 0)}
           >
             <Icon name="send" size="sm" />
           </button>

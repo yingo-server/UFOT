@@ -52,7 +52,7 @@
 .uf-sb__search-icon { position: absolute; left: 11px; color: var(--text-tertiary); pointer-events: none; }
 .uf-sb__search .uf-input { min-height: 36px; padding: 6px 32px 6px 34px; font-size: var(--fs-sm); border-color: transparent; background: transparent; border-radius: var(--r-8); }
 .uf-sb__search .uf-input:hover { background: var(--hover-bg); border-color: transparent; }
-.uf-sb__search .uf-input:focus { background: var(--bg); border-color: var(--border-default); box-shadow: none; }
+.uf-sb__search .uf-input:focus { background: var(--bg); border-color: var(--text-tertiary); box-shadow: none; }
 .uf-sb__search .uf-input::-webkit-search-cancel-button { display: none; }
 .uf-sb__search-clear { position: absolute; right: 4px; width: 28px; height: 28px; display: grid; place-items: center; border: none; border-radius: var(--r-6); background: transparent; color: var(--text-tertiary); }
 .uf-sb__search-clear:hover { background: var(--hover-bg); color: var(--text-primary); }
@@ -363,7 +363,7 @@
 .uf-code__body code { font-family: inherit; background: transparent; padding: 0; color: inherit; }
 
 /* highlight.js 主题色（浅/深） */
-.hljs-comment, .hljs-quote { color: #6e7781; }
+.hljs-comment, .hljs-quote { color: #57606a; }
 .hljs-keyword, .hljs-selector-tag, .hljs-subst { color: #cf222e; }
 .hljs-string, .hljs-attr, .hljs-regexp, .hljs-meta .hljs-string { color: #0a3069; }
 .hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable { color: #0550ae; }
@@ -676,3 +676,41 @@
 }
 .uf-pinnedbar__jump:hover, .uf-pinnedbar__jump:focus-visible { background: var(--hover-bg); }
 .uf-pinnedbar__jump svg { flex: none; color: var(--text-tertiary); }
+
+
+/* 静音会话仍累计未读：低强调（无实心红底）。 */
+.uf-sb__count--muted {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-emphasis);
+}
+
+@media (max-width: 767px) {
+  .uf-chatbar {
+    padding-top: env(safe-area-inset-top);
+    min-height: calc(50px + env(safe-area-inset-top));
+  }
+}
+
+/* 登录页文字按钮 / 游客入口 / 安装提示 */
+.uf-linkbtn {
+  align-self: flex-start;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.uf-linkbtn:hover { color: var(--text-primary); }
+.uf-login__alt { margin-top: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-2); }
+.uf-login__install {
+  display: flex; justify-content: center; align-items: center; gap: var(--sp-2);
+  margin-top: var(--sp-3); text-align: center; font-size: var(--fs-xs);
+}
+
+
+/* 转发目标列表：独立滚动 + 固定底部操作（Dialog actions 已固定在底部） */
+.uf-forward__list { max-height: min(40vh, 320px); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }

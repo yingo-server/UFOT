@@ -58,7 +58,7 @@ export function precheckFile(file: File): string | null {
 /** 上传单个文件，返回服务端登记的媒体条目。
  *  优先走 WS 300 MEDIA_PRESIGN → 301 + HTTP POST ?presign_id= → 302 READY；
  *  旧后端 / presign 失败时回退到直接 POST /api/media/upload。 */
-export async function uploadMedia(file: File): Promise<MediaItem> {
+export async function uploadMedia(file: File, signal?: AbortSignal): Promise<MediaItem> {
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
   const mime = file.type || EXTENSION_MIME[ext] || 'application/octet-stream';
   let presignMediaId = '';
@@ -84,6 +84,8 @@ export async function uploadMedia(file: File): Promise<MediaItem> {
       method: 'POST',
       base: env.apiBase,
       body: form,
+      timeoutMs: 0, // 大文件弱网上传可能超过默认 20s；用 AbortController 取消
+      signal,
     });
     if (presignMediaId) void sendMediaReady(body.media_id || presignMediaId);
     return {
@@ -106,6 +108,8 @@ export async function uploadMedia(file: File): Promise<MediaItem> {
         method: 'POST',
         base: env.apiBase,
         body: retry,
+        timeoutMs: 0,
+        signal,
       });
       return {
         mediaId: body.media_id,

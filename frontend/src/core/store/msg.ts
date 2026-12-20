@@ -22,6 +22,7 @@ interface MsgState {
   typing: Record<number, number[]>;
 
   appendLocal: (message: ChatMessage) => void;
+  discardLocal: (convId: number, clientMsgId: string) => void;
   applyAck: (convId: number, payload: Record<string, unknown>) => void;
   applyNew: (convId: number, payload: Record<string, unknown>) => void;
   applyTombstone: (convId: number, msgId: number, tombstone: boolean) => void;
@@ -58,6 +59,23 @@ function compareMessages(a: ChatMessage, b: ChatMessage): number {
 
 function sorted(messages: ChatMessage[]): ChatMessage[] {
   return [...messages].sort(compareMessages);
+}
+
+/** 有序插入：新消息（最大 seq）只需 push，避免每次 O(n log n) 全量排序重渲染卡顿。 */
+function insertSorted(list: ChatMessage[], message: ChatMessage): ChatMessage[] {
+  if (list.length === 0) return [message];
+  const last = list[list.length - 1]!;
+  if (compareMessages(last, message) <= 0) return [...list, message];
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (compareMessages(list[mid]!, message) <= 0) lo = mid + 1;
+    else hi = mid;
+  }
+  const next = list.slice();
+  next.splice(lo, 0, message);
+  return next;
 }
 
 function readContent(content: unknown): MessageContent {
@@ -103,7 +121,18 @@ export const useMsgStore = create<MsgState>((set, get) => ({
     set({
       messages: {
         ...get().messages,
-        [message.convId]: sorted([...list, message]),
+        [message.convId]: insertSorted(list, message),
+      },
+    });
+  },
+
+  discardLocal(convId, clientMsgId) {
+    const list = get().messages[convId];
+    if (!list) return;
+    set({
+      messages: {
+        ...get().messages,
+        [convId]: list.filter((m) => m.clientMsgId !== clientMsgId),
       },
     });
   },
@@ -199,7 +228,7 @@ export const useMsgStore = create<MsgState>((set, get) => ({
         : undefined,
     };
     set({
-      messages: { ...get().messages, [convId]: sorted([...list, message]) },
+      messages: { ...get().messages, [convId]: insertSorted(list, message) },
       lastSeq: { ...get().lastSeq, [convId]: Math.max(get().lastSeq[convId] ?? 0, seq) },
     });
   },

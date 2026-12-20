@@ -61,6 +61,12 @@ export function userMessage(error: unknown, fallbackKey: MessageKey = 'error.ope
     INVALID_CREDENTIALS: 'auth.loginFailed',
     WRONG_PASSWORD: 'auth.loginFailed',
     INVALID_PASSWORD: 'auth.loginFailed',
+    METHOD_DISABLED: 'auth.methodDisabled',
+    ACCOUNT_LOCKED: 'auth.accountLocked',
+    CURRENT_PASSWORD_REQUIRED: 'auth.currentPasswordRequired',
+    INVALID_CURRENT_PASSWORD: 'auth.currentPasswordInvalid',
+    GUEST_RATE_LIMIT: 'auth.guestRateLimit',
+    REGISTER_RATE_LIMIT: 'auth.registerRateLimit',
   };
   if (error instanceof ApiError) {
     const mapped = special[error.code];

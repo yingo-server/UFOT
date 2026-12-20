@@ -229,7 +229,8 @@ export const useConvStore = create<ConvState>((set, get) => {
 
     bumpUnread(convId) {
       const current = get().conversations[convId];
-      if (!current || current.muted) return;
+      if (!current) return;
+      // 静音只关通知/声音，仍要累计未读（低强调显示），否则静音会话的新消息完全不可见。
       set({
         conversations: {
           ...get().conversations,

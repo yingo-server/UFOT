@@ -34,3 +34,9 @@
   *:hover { scrollbar-color: transparent transparent; }
   *:hover::-webkit-scrollbar-thumb { background: transparent; }
 }
+
+
+@media (pointer: coarse) {
+  .uf-code__copy { min-height: 44px; padding: 0 12px; }
+  .uf-code__head { padding: 0 var(--sp-3); }
+}

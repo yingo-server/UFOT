@@ -208,6 +208,29 @@ export function sendFrame(
 
 // 已发出但有帧 id 的在途消息：限流/ERROR 的 ack_id 能指回具体气泡。
 const pendingFrames = new Map<number, { convId: number; clientMsgId: string; at: number }>();
+const pendingAckTimers = new Map<string, number>();
+
+function armPendingTimeout(convId: number, clientMsgId: string): void {
+  const old = pendingAckTimers.get(clientMsgId);
+  if (old) window.clearTimeout(old);
+  const timer = window.setTimeout(() => {
+    pendingAckTimers.delete(clientMsgId);
+    const list = useMsgStore.getState().listOf(convId);
+    const msg = list.find((m) => m.clientMsgId === clientMsgId);
+    if (msg && msg.status === 'pending') {
+      useMsgStore.getState().setStatus(convId, msg.msgId, 'failed');
+    }
+  }, 12_000);
+  pendingAckTimers.set(clientMsgId, timer);
+}
+
+export function clearPendingAck(clientMsgId: string): void {
+  const old = pendingAckTimers.get(clientMsgId);
+  if (old) {
+    window.clearTimeout(old);
+    pendingAckTimers.delete(clientMsgId);
+  }
+}
 function prunePendingFrames(): void {
   const cutoff = Date.now() - 30_000;
   for (const [id, v] of pendingFrames) if (v.at < cutoff) pendingFrames.delete(id);
@@ -217,6 +240,7 @@ function failPendingFrame(ackId: number): boolean {
   const hit = pendingFrames.get(ackId);
   if (!hit) return false;
   pendingFrames.delete(ackId);
+  clearPendingAck(hit.clientMsgId);
   const list = useMsgStore.getState().listOf(hit.convId);
   const m = list.find((x) => x.clientMsgId === hit.clientMsgId);
   if (m) useMsgStore.getState().setStatus(hit.convId, m.msgId, 'failed');
@@ -244,7 +268,10 @@ export function sendMessage(input: {
     },
     { convId: input.convId },
   ) ?? 0;
-  if (id > 0) pendingFrames.set(id, { convId: input.convId, clientMsgId: input.clientMsgId, at: Date.now() });
+  if (id > 0) {
+    pendingFrames.set(id, { convId: input.convId, clientMsgId: input.clientMsgId, at: Date.now() });
+    armPendingTimeout(input.convId, input.clientMsgId);
+  }
   return id > 0;
 }
 
@@ -272,8 +299,13 @@ export function sendReceipt(convId: number, msgId: number, rtype: 0 | 1): void {
 }
 
 /** 补拉缺口：sinceSeq 之后的消息会以逐条 102 返回。 */
-export function requestSync(convId: number, sinceSeq: number, limit = 200): void {
-  sendFrame(Kind.SYNC_REQUEST, { convId, sinceSeq, limit }, { convId });
+export function requestSync(convId: number, sinceSeq: number, limit = 200): Promise<{ ok: boolean; body?: unknown }> {
+  // 服务端补拉结束后回 9 SYNC_RESULT（带 request_id），据此结束加载/标记失败重试。
+  return requestWithReply(
+    Kind.SYNC_REQUEST,
+    { convId, sinceSeq, limit },
+    { convId, timeoutMs: 15_000 },
+  );
 }
 
 function mutationRequest(
@@ -603,7 +635,7 @@ function handleFrame(frame: {
       const seq = Number(payload.seq ?? 0);
       // seq 出现缺口 → 立刻补拉，避免丢消息。
       if (lastSeq > 0 && seq > lastSeq + 1) {
-        requestSync(convId, lastSeq);
+        void requestSync(convId, lastSeq).catch(() => undefined);
       }
       msg.applyNew(convId, payload);
       const newMsgId = Number(payload.msgId ?? payload.msg_id ?? 0);
@@ -629,6 +661,7 @@ function handleFrame(frame: {
       const clientMsgId = String(frame.payload?.clientMsgId ?? frame.payload?.client_msg_id ?? '');
       const convId = frame.convId;
       if (convId && clientMsgId) {
+        clearPendingAck(clientMsgId);
         for (const [id, v] of pendingFrames) {
           if (v.convId === convId && v.clientMsgId === clientMsgId) pendingFrames.delete(id);
         }
@@ -712,7 +745,7 @@ function handleFrame(frame: {
       if (!convId) break;
       const latest = Number(payload.latestSeq ?? payload.latest_seq ?? 0);
       const lastSeq = msg.lastSeq[convId] ?? 0;
-      if (latest > lastSeq) requestSync(convId, lastSeq);
+      if (latest > lastSeq) void requestSync(convId, lastSeq).catch(() => undefined);
       break;
     }
     case Kind.TYPING: {
@@ -840,8 +873,8 @@ function handleFrame(frame: {
     case Kind.RESUME_RESULT:
     case Kind.SYNC_RESULT: {
       serverV26 = true;
-      // 6/8 的终态帧：客户端以 102/8 补拉为准，这里只做调试记录。
-      console.debug('[ufot] sync terminal', frame.kind, frame.payload);
+      // 6/8 的终态帧：配对等待中的 requestSync；payload 带补拉范围。
+      if (frame.requestId) settlePending(frame.requestId, true, undefined, frame.payload ?? {});
       break;
     }
     default:

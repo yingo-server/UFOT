@@ -73,15 +73,38 @@ function AttachmentRow({ media }: { media: MediaItem }) {
   );
 }
 
-/** 图片消息：fetch + blob URL（跨源部署必须带 Authorization），加载中骨架，失败降级文件名。 */
+/** 图片消息：接近视口才 fetch（带鉴权 blob URL），离屏释放；加载中骨架，失败可重试/下载。 */
 function MediaPreview({ media }: { media: MediaItem }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [visible, setVisible] = useState(
+    typeof IntersectionObserver === 'undefined',
+  );
   const [viewerOpen, setViewerOpen] = useState(false);
+  const holderRef = useRef<HTMLDivElement | null>(null);
   const isImage = media.mtype === 1;
 
   useEffect(() => {
     if (!isImage) return;
+    const el = holderRef.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => setVisible(Boolean(entries[0]?.isIntersecting)),
+      { rootMargin: '300px 0px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [media.mediaId, isImage]);
+
+  useEffect(() => {
+    if (!isImage || !visible) {
+      setUrl(null);
+      return;
+    }
     let revoked = false;
     let objectUrl: string | null = null;
     setUrl(null);
@@ -99,25 +122,37 @@ function MediaPreview({ media }: { media: MediaItem }) {
       revoked = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [media.mediaId, isImage]);
+  }, [media.mediaId, isImage, visible]);
 
   if (!isImage) {
     return <AttachmentRow media={media} />;
   }
   if (failed) {
     return (
-      <div className="uf-media__item">
+      <div className="uf-media__item" ref={holderRef}>
         <Icon name="image" size="lg" />
         <span className="uf-faint truncate">{media.name ?? media.mediaId}</span>
+        <button
+          type="button"
+          className="uf-media__dl"
+          aria-label={t('msg.retryMedia')}
+          title={t('msg.retryMedia')}
+          onClick={() => setFailed(false)}
+        >
+          <Icon name="refresh" size="sm" />
+        </button>
+        <AttachmentRow media={media} />
       </div>
     );
   }
   if (!url) {
-    return <div className="uf-media__item uf-media__item--loading" aria-label={t('common.imagePlaceholder')} />;
+    return (
+      <div ref={holderRef} className="uf-media__item uf-media__item--loading" aria-label={t('common.imagePlaceholder')} />
+    );
   }
   const alt = media.name ?? t('common.imagePlaceholder');
   return (
-    <>
+    <div ref={holderRef}>
       <button
         type="button"
         className="uf-media__button"
@@ -133,7 +168,7 @@ function MediaPreview({ media }: { media: MediaItem }) {
         />
       </button>
       {viewerOpen ? <ImageLightbox url={url} alt={alt} onClose={() => setViewerOpen(false)} /> : null}
-    </>
+    </div>
   );
 }
 
@@ -279,17 +314,21 @@ function MessageRow({
     >
       {senderLabel ? <div className="uf-msg__sender">{senderLabel}</div> : null}
       <div className="uf-msg__body">
-        {reply ? (
+        {message.replyTo ? (
           <button
             type="button"
             className="uf-quote"
             title={t('msg.jumpToReplied')}
             aria-label={`${t('msg.jumpToReplied')}: ${replyLabel ?? ''}`}
-            onClick={() => onJumpToReply(reply.msgId)}
+            onClick={() => onJumpToReply(message.replyTo!)}
           >
             {replyLabel ? <span className="uf-quote__who">{replyLabel}</span> : null}
             <span className="uf-quote__text truncate">
-              {reply.tombstone ? t('msg.tombstone') : reply.text || t('msg.mediaPlaceholder')}
+              {!reply
+                ? t('msg.replyUnavailable')
+                : reply.tombstone
+                  ? t('msg.tombstone')
+                  : reply.text || t('msg.mediaPlaceholder')}
             </span>
           </button>
         ) : null}
@@ -417,6 +456,13 @@ export interface MessageListProps {
   typing?: readonly number[];
   /** 首次历史尚未到达（显示同步中而非「暂无消息」） */
   loading?: boolean;
+  /** 历史同步失败：显示重试而不是「暂无消息」 */
+  syncFailed?: boolean;
+  onRetrySync?: () => void;
+  /** 本地 200 条已全部渲染，可向服务端再拉更早/更多历史 */
+  canLoadEarlier?: boolean;
+  loadingEarlier?: boolean;
+  onLoadEarlier?: () => void;
   /** 已置顶消息 id（221 PIN） */
   pinnedIds?: readonly number[];
   onTogglePin?: (msgId: number, pinned: boolean) => void;
@@ -434,6 +480,11 @@ export function MessageList({
   senderName,
   typing = [],
   loading = false,
+  syncFailed = false,
+  onRetrySync,
+  canLoadEarlier = false,
+  loadingEarlier = false,
+  onLoadEarlier,
   pinnedIds,
   onTogglePin,
   onOpenActions,
@@ -550,8 +601,10 @@ export function MessageList({
         if (idx >= 0 && idx < visibleStart) {
           setLimit(messages.length - idx + 8);
           window.setTimeout(() => jumpToMessage(msgId, 1), 80);
+          return;
         }
       }
+      useUiStore.getState().pushToast(t('msg.jumpNotLoaded'), 'warn');
       return;
     }
     target.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
@@ -594,6 +647,16 @@ export function MessageList({
                 <Icon name="spinner" size="lg" spin />
                 <span>{t('msg.syncing')}</span>
               </>
+            ) : syncFailed ? (
+              <>
+                <Icon name="wifiOff" size="lg" />
+                <span>{t('msg.syncFailed')}</span>
+                {onRetrySync ? (
+                  <button type="button" className="uf-earlier" onClick={onRetrySync}>
+                    {t('common.retry')}
+                  </button>
+                ) : null}
+              </>
             ) : (
               <>
                 <Icon name="chat" size="lg" />
@@ -606,6 +669,10 @@ export function MessageList({
         {hiddenCount > 0 ? (
           <button type="button" className="uf-earlier" onClick={showEarlier}>
             {t('msg.showEarlier', { n: hiddenCount })}
+          </button>
+        ) : canLoadEarlier && onLoadEarlier ? (
+          <button type="button" className="uf-earlier" onClick={onLoadEarlier} disabled={loadingEarlier}>
+            {loadingEarlier ? t('msg.syncing') : t('msg.loadEarlier')}
           </button>
         ) : null}
 

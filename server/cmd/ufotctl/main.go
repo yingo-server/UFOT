@@ -49,6 +49,8 @@ func run(args []string, e *environment) int {
 		err = cmdAuditVerify(ctx, e, g, sub)
 	case "migrate":
 		err = cmdMigrate(ctx, e, g, sub)
+	case "upgrade":
+		err = cmdUpgrade(ctx, e, g, sub)
 	case "flags":
 		err = cmdFlags(ctx, e, g, sub)
 	case "ban":
@@ -97,6 +99,8 @@ const usageText = `ufotctl — UFOT system-level operations CLI (local systemd/s
             链断裂退出码非 0
   migrate   thumbs [--dry-run] [--batch N] [--hot-db PATH] [--media-dir DIR]
             一次性把旧 thumb_data 内联缩略图迁移到 media_dir/thumbs/ 文件并清空该列
+  upgrade   [--run] [--force] [--hot-db PATH] [--media-dir DIR] [--batch N]
+            v1.4 一次性维护计划（thumb 迁移 + auto_vacuum 转换；默认 dry-run，--run 执行）
   flags     list | set KEY=VALUE
             功能开关（经管理 API，policy-as-flag）
   ban       <uid> [--days N] [--reason TEXT] [--level 1..3]
@@ -104,9 +108,6 @@ const usageText = `ufotctl — UFOT system-level operations CLI (local systemd/s
             经管理 API 封禁/解封（与 adminctl 同一链路）
   version   版本信息
   help      本帮助
-
-提示: upgrade（旧 thumb_data 迁移 + auto_vacuum 转换的 v1.4 维护计划）在本版本源码中
-      只有实现与单测，未接入命令分发；请使用上面的 migrate 与 adminctl 完成维护。
 
 全局选项:
   --json                    统一 JSON 输出（ok/command/data 信封）

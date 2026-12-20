@@ -12,7 +12,8 @@ import { NewConversationDialog } from './NewConversationDialog';
 import { useConvStore } from '@/core/store/conv';
 import { useProfileStore } from '@/core/store/profiles';
 import { useUiStore } from '@/core/store/ui';
-import { useConnStore } from '@/core/store/bridge';
+import { connectWs, useConnStore } from '@/core/store/bridge';
+import { useAuthStore } from '@/core/store/auth';
 import { t } from '@/core/i18n/messages';
 
 export function ChatHome() {
@@ -47,6 +48,12 @@ export function ChatHome() {
     return <Navigate to={`/chats/${items[0]!.convId}`} replace />;
   }
 
+  const retry = () => {
+    const token = useAuthStore.getState().session?.access_token ?? null;
+    if (token) connectWs(token);
+    window.dispatchEvent(new Event('ufot:reload-convs'));
+  };
+
   const join = (event?: FormEvent) => {
     event?.preventDefault();
     const value = joinId.trim().replace(/^#?\/?chats\//, '');
@@ -54,7 +61,9 @@ export function ChatHome() {
     navigate(`/chats/${value}`);
   };
 
-  const loadingList = !loaded && (connState !== 'open' || listLoading);
+  // 首次会话列表：连接建立中或正在拉列表 → 加载；已拉完但失败/断线 → 失败+重试（不再无限转圈）。
+  const loadingList = !loaded && (listLoading || connState === 'open' || connState === 'connecting' || connState === 'reconnecting');
+  const listFailed = !loaded && !loadingList;
 
   return (
     <div className="uf-chat">
@@ -109,8 +118,13 @@ export function ChatHome() {
           </form>
         ) : null}
 
-        {!loadingList && !loaded ? (
-          <p className="uf-home__hint">{t('chat.listFailed')}</p>
+        {listFailed ? (
+          <div className="uf-home__hint" role="alert">
+            <span>{t('chat.listFailed')}</span>{' '}
+            <Button type="button" small onClick={retry}>
+              {t('common.retry')}
+            </Button>
+          </div>
         ) : null}
       </div>
 

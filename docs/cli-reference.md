@@ -182,12 +182,11 @@
 ### 3.2 子命令总表（`main.go` case 分支）
 
 `version` · `status` · `doctor` · `backup` · `archive` · `migrate` · `flags` · `ban` · `unban` · `help`
-（9 个功能子命令 + `help`；`case` 行 10 分支，其中 `version`/`--version`/`-v` 同一行。`upgrade` **未接入分发**，见下。）
+（11 个功能子命令 + `help`；`case` 行 12 分支，其中 `version`/`--version`/`-v` 同一行；`upgrade` 已接入分发。）
 > 入口提示：脚本/CI 请显式传 `--admin-url`、`--token`（或用 `adminctl login` 写凭据文件）与 `--timeout`。
 
-#### upgrade（未接入，勿在发布说明中当作可用命令）
-- `server/cmd/ufotctl/upgrade.go` 有 `cmdUpgrade` 实现并有单测（默认只读 dry-run，`--run` 执行），但 `main.go` 的 `run()` **没有 `case "upgrade"`**；实际调用会被当作未知命令 → 退出 64。
-- 顶层和帮助文本已如实标注此限制；维护操作请改用 `migrate thumbs` 与 `adminctl`。
+#### upgrade
+- `server/cmd/ufotctl/upgrade.go` 实现（默认只读 dry-run，`--run` 执行），已由 `main.go` 的 `run()` 接入 `case "upgrade"`。
 
 #### version
 - 语法：`ufotctl version`
@@ -260,7 +259,7 @@
 |----|----------------|-------------------|
 | 0 | 命令成功、`help`/`completion` 成功 | 命令成功、`help`/`version` 成功 |
 | 1 | 网络/非 2xx 且非 401/403/404；login 失败、TUI 凭据获取失败 | 一般错误；`doctor` 有 FAIL |
-| 64 | 未知命令、缺参数、非法 `--output`、缺 uid、`reports handle` 缺 `--action`、`broadcast` 缺 `--text`、非 TTY 凭据提示降级（TUI） | 未知命令（含未接线的 `upgrade`）、`archive` 既/未指定 dry-run/run、`flags` 语法错、非法 `--timeout`、缺 uid |
+| 64 | 未知命令、缺参数、非法 `--output`、缺 uid、`reports handle` 缺 `--action`、`broadcast` 缺 `--text` | 未知命令、`archive` 既/未指定 dry-run/run、`flags` 语法错、非法 `--timeout`、缺 uid |
 | 65 | REST 404（`statusError` → `exitNotFound`） | REST 404 或本地路径缺失（热库/备份脚本） |
 | 77 | REST 401/403 | 未配置管理令牌 / REST 401/403 |
 
@@ -291,8 +290,8 @@ adminctl completion bash > /etc/bash_completion.d/adminctl
 1. **`adminctl` 已含 `logout`、`metrics` 子命令（原"缺失"说法已过时）。**
    `main.go` 有 `case "logout"` / `case "metrics"`，对应 `cmdLogout`（`POST /api/v1/logout` + 删凭据）与 `cmdMetrics`（`GET /api/v1/metrics` 原文输出）。实测均可用。
 
-2. **`ufotctl upgrade` 未接入命令分发（v2.0 实测修正）。**
-   `upgrade.go` 有 `cmdUpgrade` 实现与单测，但 `main.go` 的 `run()` 没有 `case "upgrade"`；实际执行返回未知命令（64）。帮助文本已改为如实标注。现有维护入口是 `migrate thumbs`（dry-run 只读）与 `adminctl`；详见 §3.2。
+2. **`ufotctl upgrade` 已接入命令分发。**
+   默认 dry-run（只读），`--run` 执行 thumb 迁移 + auto_vacuum 转换；`--force` 仅离线维护使用。详见 §3.2。
 
 3. **`adminctl <sub> --help` 的行为分两种，非"无输出"。**
    - **叶子子命令**（如 `users list --help`、`login --help`、`metrics --help`）会打印 flag 用法并退出 **0**。

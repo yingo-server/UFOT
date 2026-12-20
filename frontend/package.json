@@ -1,7 +1,7 @@
 {
   "name": "ufot-web",
   "private": true,
-  "version": "0.1.0",
+  "version": "2.6.3",
   "type": "module",
   "description": "UFOT 即时通讯 Web 客户端（对接 UFOT 纯后端）",
   "scripts": {

@@ -91,7 +91,7 @@
 ## 快速开始
 
 1. 到 [Releases](https://github.com/yingo-server/UFOT/releases) 下载对应平台的产物。
-2. `sudo ./deploy/install-interactive` 交互式安装（无 TTY 时自动降级为参数模式）。
+2. `sudo ./deploy/install-interactive` 交互式安装（需要交互终端 TTY；自动化请用 `./deploy/install.sh --domain … --admin-user … --admin-pass-file …`）。
 3. `sudo systemctl enable --now ufot` 启动；`curl https://你的域名/healthz` 应返回 `{"ok":true,...}`。
 4. 服务器只提供 API/WS，不托管 UI。把你的客户端 env 指向本服务即可：
 
@@ -128,7 +128,7 @@ curl -fLO https://github.com/yingo-server/UFOT/releases/download/v$V/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 tar -xzf ufot-v$V-linux-amd64.tar.gz
 
-# 2. 安装（交互式向导会要求管理员用户名/密码与域名；无 TTY 时自动降级为参数模式）
+# 2. 安装（交互式向导会要求管理员用户名/密码与域名，需要 TTY；自动化请直接用 `./deploy/install.sh` 参数）
 sudo ./deploy/install-interactive
 
 # 3. 启动（安装向导默认已 enable/start；若用了 --no-start 再执行）

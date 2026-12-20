@@ -176,3 +176,19 @@
   border: none; border-radius: var(--r-6); background: transparent; color: inherit; font-size: 18px;
 }
 .uf-noticebar__close:hover { background: rgba(127, 127, 127, 0.18); }
+
+
+/* ---------- 移动端安全区 / 触控目标（PWA 安装后刘海与底部指示条） ---------- */
+@media (max-width: 767px) {
+  .uf-topbar {
+    padding-top: env(safe-area-inset-top);
+    min-height: calc(44px + env(safe-area-inset-top));
+  }
+  .uf-page__body {
+    padding-bottom: calc(var(--sp-3) + env(safe-area-inset-bottom));
+  }
+  .uf-btn { min-height: var(--hit-min-mobile); }
+  .uf-btn--sm, .uf-tab { min-height: var(--hit-min-mobile); }
+  .uf-connbar__retry { min-height: 44px; padding: 2px 14px; }
+  .uf-noticebar__close { min-width: 44px; min-height: 44px; }
+}
