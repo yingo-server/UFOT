@@ -78,10 +78,23 @@ ON CONFLICT(cid, uid) DO NOTHING`,
 	return nil
 }
 
-// RemoveMember is idempotent: removing a non-member succeeds.
+// RemoveMember is idempotent: removing a non-member succeeds. Per-member
+// private state (draft + pinned conversation) is removed in the same tx so a
+// re-join does not resurrect stale data.
 func (s *convStore) RemoveMember(ctx context.Context, cid, uid int64) error {
-	if _, err := s.db.ExecContext(ctx,
-		`DELETE FROM conv_members WHERE cid = ? AND uid = ?`, cid, uid); err != nil {
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		for _, q := range []string{
+			`DELETE FROM conv_drafts WHERE cid = ? AND uid = ?`,
+			`DELETE FROM conv_user_pins WHERE cid = ? AND uid = ?`,
+			`DELETE FROM conv_members WHERE cid = ? AND uid = ?`,
+		} {
+			if _, err := tx.ExecContext(ctx, q, cid, uid); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return fmt.Errorf("sqlite: remove member cid=%d uid=%d: %w", cid, uid, err)
 	}
 	return nil

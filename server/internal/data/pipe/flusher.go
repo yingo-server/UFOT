@@ -194,11 +194,22 @@ func (f *flusher) run(ctx context.Context) {
 		f.flush(ctx, buf)
 		buf = buf[:0]
 	}
+	// 关闭路径：根 ctx 已被 SIGTERM 取消，必须用脱离取消的短超时 ctx，
+	// 否则最终 group commit 的 BeginTx 立刻 context.Canceled，整批丢消息。
+	flushFinal := func() {
+		if len(buf) == 0 {
+			return
+		}
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		f.flush(fctx, buf)
+		cancel()
+		buf = buf[:0]
+	}
 	for {
 		select {
 		case m, ok := <-f.readyCh:
 			if !ok {
-				flushNow() // writeCh closed: SIGTERM final commit
+				flushFinal() // writeCh closed: SIGTERM final commit
 				return
 			}
 			buf = append(buf, m)
@@ -212,7 +223,7 @@ func (f *flusher) run(ctx context.Context) {
 			resetTimer(t, every)
 			flushNow()
 		case <-ctx.Done():
-			flushNow()
+			flushFinal()
 			return
 		}
 	}
@@ -555,11 +566,13 @@ type mediaView struct {
 // may come from a client that uses either), but the downlink is ALWAYS
 // snake_case (the server's unified downlink convention).
 type msgNewContent struct {
-	ClientMsgID      string `json:"client_msg_id"`
-	ClientMsgIDCamel string `json:"clientMsgId"`
-	Text             string `json:"text"`
-	ReplyTo          uint64 `json:"reply_to"`
-	ReplyToCamel     uint64 `json:"replyTo"`
+	ClientMsgID      string          `json:"client_msg_id"`
+	ClientMsgIDCamel string          `json:"clientMsgId"`
+	Text             string          `json:"text"`
+	ReplyTo          uint64          `json:"reply_to"`
+	ReplyToCamel     uint64          `json:"replyTo"`
+	Mentions         []uint64        `json:"mentions"`
+	ForwardFrom      json.RawMessage `json:"forward_from"`
 	Media            []struct {
 		MediaID    string `json:"media_id"`
 		MediaIDCam string `json:"mediaId"`
@@ -661,13 +674,21 @@ func buildMsgNewPayloadWithMedia(m store.PendingMsg, lookup func(string) (*store
 		}
 		media = append(media, v)
 	}
-	content, _ := json.Marshal(map[string]any{
+	mentions := c.Mentions
+	if mentions == nil {
+		mentions = []uint64{}
+	}
+	contentMap := map[string]any{
 		"client_msg_id": clientMsgID,
 		"text":          c.Text,
 		"reply_to":      replyTo,
 		"media":         media,
-		"mentions":      []any{},
-	})
+		"mentions":      mentions,
+	}
+	if len(c.ForwardFrom) > 0 {
+		contentMap["forward_from"] = json.RawMessage(c.ForwardFrom)
+	}
+	content, _ := json.Marshal(contentMap)
 	out, _ := json.Marshal(struct {
 		MsgID    uint64          `json:"msg_id"`
 		Seq      uint64          `json:"seq"`

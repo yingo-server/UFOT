@@ -113,7 +113,6 @@ func newAssembly(cfg *config, lg *log.Logger) (*assembly, error) {
 	a.reg = reg
 	registerBaseMetrics(reg, a)
 	registerDegradationMetrics(reg, a)
-	registerV3SplitMetrics(reg, a)
 
 	// 1. hot database (+ migrations).
 	if err := os.MkdirAll(filepath.Dir(cfg.HotDB), 0o750); err != nil {
@@ -322,6 +321,8 @@ func newAssembly(cfg *config, lg *log.Logger) (*assembly, error) {
 		return 0
 	}, log.For("chatd"))
 	a.pipe = p
+	// v3 分流指标必须在 a.pipe 赋值后注册（否则闭包里的 nil 检查直接 return）。
+	registerV3SplitMetrics(a.reg, a)
 	// The emitter is per-instance now, so it must be installed on the pipe
 	// that was just built (it used to be a package-level global set earlier).
 	installEmit(p)

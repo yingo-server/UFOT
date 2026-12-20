@@ -124,7 +124,10 @@ func (s *Shim) Record(ctx context.Context, meta Meta) {
 		Detail:  detail,
 		At:      s.now().Unix(),
 	}
-	if err := s.journal.Append(ctx, ev); err != nil {
+	// 主操作已生效，请求取消不能连带吞掉审计追加。
+	actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if err := s.journal.Append(actx, ev); err != nil {
 		s.failures.Add(1)
 		lg.Error("audit append failed (primary operation kept)", "action", meta.Action, "subject", meta.Subject, "err", err.Error())
 	}

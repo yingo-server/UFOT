@@ -138,6 +138,12 @@ func (c *callRegistry) create(callID string, convID, from, to int64) (*callState
 	if _, ok := c.calls[callID]; ok {
 		return nil, errCallExists
 	}
+	if _, busy := c.userInCall[from]; busy {
+		return nil, errCallExists
+	}
+	if _, busy := c.userInCall[to]; busy {
+		return nil, errCallExists
+	}
 	if c.maxCalls > 0 && len(c.calls) >= c.maxCalls {
 		return nil, errCallTableFull
 	}
@@ -191,8 +197,12 @@ func (c *callRegistry) remove(callID string) *callState {
 		return nil
 	}
 	delete(c.calls, callID)
-	delete(c.userInCall, st.from)
-	delete(c.userInCall, st.to)
+	if c.userInCall[st.from] == callID {
+		delete(c.userInCall, st.from)
+	}
+	if c.userInCall[st.to] == callID {
+		delete(c.userInCall, st.to)
+	}
 	return st
 }
 
@@ -208,8 +218,12 @@ func (c *callRegistry) sweepExpired(now time.Time) []expiredCall {
 			continue
 		}
 		delete(c.calls, id)
-		delete(c.userInCall, st.from)
-		delete(c.userInCall, st.to)
+		if c.userInCall[st.from] == id {
+			delete(c.userInCall, st.from)
+		}
+		if c.userInCall[st.to] == id {
+			delete(c.userInCall, st.to)
+		}
 		out = append(out, expiredCall{callID: id, convID: st.convID, from: st.from, to: st.to, startedAt: st.startedAt})
 	}
 	return out
@@ -369,7 +383,12 @@ func (p *Pipe) onCallAnswer(ctx context.Context, req Req, sig wire.CallSignal, s
 		return
 	}
 	// Authorize BEFORE mutating state (a forged answer must not flip the call).
-	peer := peerOf(st, sender)
+	// Only the callee may answer; a third conversation member must be refused.
+	peer, ok := peerOf(st, sender)
+	if !ok || sender != st.to {
+		p.reply(buildErrEnv(req, 403, "not a call party"))
+		return
+	}
 	if !p.bothMembers(ctx, st.convID, sender, peer) {
 		p.reply(buildErrEnv(req, 403, "not a member"))
 		return
@@ -389,7 +408,11 @@ func (p *Pipe) onCallRelay(ctx context.Context, req Req, sig wire.CallSignal, se
 		p.reply(buildErrEnv(req, 404, "no such call"))
 		return
 	}
-	peer := peerOf(st, sender)
+	peer, ok := peerOf(st, sender)
+	if !ok {
+		p.reply(buildErrEnv(req, 403, "not a call party"))
+		return
+	}
 	if !p.bothMembers(ctx, st.convID, sender, peer) {
 		p.reply(buildErrEnv(req, 403, "not a member"))
 		return
@@ -404,7 +427,11 @@ func (p *Pipe) onCallTeardown(ctx context.Context, req Req, sig wire.CallSignal,
 		p.reply(buildErrEnv(req, 404, "no such call"))
 		return
 	}
-	peer := peerOf(st, sender)
+	peer, ok := peerOf(st, sender)
+	if !ok {
+		p.reply(buildErrEnv(req, 403, "not a call party"))
+		return
+	}
 	if !p.bothMembers(ctx, st.convID, sender, peer) {
 		p.reply(buildErrEnv(req, 403, "not a member"))
 		return
@@ -463,11 +490,16 @@ func (p *Pipe) bothMembers(ctx context.Context, convID, a, b int64) bool {
 }
 
 // peerOf returns the OTHER party of a two-party call given one side.
-func peerOf(st *callState, who int64) int64 {
-	if who == st.to {
-		return st.from
+// ok=false when who is not one of the two parties (conv 同群第三人不可冒充).
+func peerOf(st *callState, who int64) (int64, bool) {
+	switch who {
+	case st.from:
+		return st.to, true
+	case st.to:
+		return st.from, true
+	default:
+		return 0, false
 	}
-	return st.to
 }
 
 // callsEnabled reads sys_feature_flags.call_enabled; absent = false (default

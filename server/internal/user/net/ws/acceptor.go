@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -437,9 +438,6 @@ func (a *Acceptor) checkOrigin(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	if a.cfg.AllowAnyOrigin {
-		return true
-	}
 	if a.cfg.PublicOrigin != "" && strings.EqualFold(origin, a.cfg.PublicOrigin) {
 		return true
 	}
@@ -447,6 +445,16 @@ func (a *Acceptor) checkOrigin(r *http.Request) bool {
 		if o != "" && strings.EqualFold(origin, o) {
 			return true
 		}
+	}
+	if a.cfg.AllowAnyOrigin {
+		// Cookie 鉴权的浏览器握手若来自任意站点，等于 CSWSH（SameSite=None
+		// 会随跨站请求带 Cookie）。无 Cookie（原生 Sec-WebSocket-Protocol
+		// bearer）才沿用 allow_any；带 Cookie 必须是同 host 或已配置来源。
+		if _, cerr := r.Cookie(a.cfg.CookieName); cerr != nil {
+			return true
+		}
+		ou, uerr := url.Parse(origin)
+		return uerr == nil && strings.EqualFold(ou.Host, r.Host)
 	}
 	// 同源：scheme + host 与请求 Host 一致。
 	return strings.EqualFold(u.host, r.Host)

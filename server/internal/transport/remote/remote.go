@@ -43,6 +43,8 @@ type remotePeer struct {
 	closeOnce sync.Once
 	closeErr  error
 	ctrl      chan *proto.Frame // 控制面帧（旁路）
+	done      chan struct{}     // readLoop 退出时关闭（重连监视用，不偷帧）
+	stop      chan struct{}     // Close() 关闭，唤醒阻塞在发送帧的 readLoop
 }
 
 // peerFramesChan 接收流缓冲深度。
@@ -56,11 +58,16 @@ func newRemotePeer(layer string, conn net.Conn) *remotePeer {
 		cw:     newConnWriter(conn),
 		frames: make(chan *proto.Frame, framesChanCap),
 		ctrl:   make(chan *proto.Frame, controlChanCap),
+		done:   make(chan struct{}),
+		stop:   make(chan struct{}),
 	}
 	return p
 }
 
-func (p *remotePeer) Layer() string               { return p.layer }
+func (p *remotePeer) Layer() string { return p.layer }
+
+// Done 在 readLoop 退出（连接断开）时关闭。
+func (p *remotePeer) Done() <-chan struct{}       { return p.done }
 func (p *remotePeer) Frames() <-chan *proto.Frame { return p.frames }
 
 // Send 编码 BUS_SOCKET 帧并写入连接。连接级错误返回（不崩进程）。
@@ -74,6 +81,7 @@ func (p *remotePeer) Send(f *proto.Frame) error {
 
 func (p *remotePeer) Close() error {
 	p.closeOnce.Do(func() {
+		close(p.stop)
 		p.closeErr = p.conn.Close()
 	})
 	return p.closeErr
@@ -83,6 +91,7 @@ func (p *remotePeer) Close() error {
 func (p *remotePeer) readLoop(ctx context.Context) {
 	defer close(p.frames)
 	defer close(p.ctrl)
+	defer close(p.done)
 	for {
 		_ = p.conn.SetReadDeadline(time.Now().Add(90 * time.Second))
 		f, err := DecodeFrame(p.conn)
@@ -103,6 +112,8 @@ func (p *remotePeer) readLoop(ctx context.Context) {
 		}
 		select {
 		case p.frames <- f:
+		case <-p.stop:
+			return
 		case <-ctx.Done():
 			p.Close()
 			return
@@ -303,6 +314,9 @@ func backoff(attempt int) time.Duration {
 // connectLoop 首连 + 守护重连。
 func (rp *ReconnectingPeer) connectLoop(ctx context.Context) {
 	for {
+		if ctx.Err() != nil {
+			return
+		}
 		rp.mu.Lock()
 		if rp.closed {
 			rp.mu.Unlock()
@@ -312,7 +326,9 @@ func (rp *ReconnectingPeer) connectLoop(ctx context.Context) {
 
 		p, err := Dial(ctx, rp.addr, rp.auth)
 		if err != nil {
-			rp.waitBackoff(ctx)
+			if !rp.waitBackoff(ctx) {
+				return
+			}
 			continue
 		}
 		rp.mu.Lock()
@@ -340,28 +356,30 @@ func (rp *ReconnectingPeer) connectLoop(ctx context.Context) {
 	}
 }
 
-func (rp *ReconnectingPeer) waitBackoff(ctx context.Context) {
+func (rp *ReconnectingPeer) waitBackoff(ctx context.Context) bool {
 	rp.mu.Lock()
 	d := backoff(rp.attempt)
 	rp.attempt++
 	rp.mu.Unlock()
 	select {
 	case <-time.After(d):
+		return true
 	case <-ctx.Done():
+		return false
 	}
 }
 
 func (rp *ReconnectingPeer) watchConn(ctx context.Context, p transport.Peer) {
-	for {
+	// 不能读 p.Frames()：那会与真实消费者抢帧并丢弃。监视 readLoop 的 done。
+	type donePeer interface{ Done() <-chan struct{} }
+	if dp, ok := p.(donePeer); ok {
 		select {
 		case <-ctx.Done():
-			return
-		case _, ok := <-p.Frames():
-			if !ok { // 连接断开 → 触发重连循环
-				return
-			}
+		case <-dp.Done():
 		}
+		return
 	}
+	<-ctx.Done()
 }
 
 // resendHelloSubscribe 重连后重发 HELLO+SUBSCRIBE 内部帧。

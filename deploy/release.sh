@@ -81,6 +81,7 @@ if [ -z "$VERSION" ]; then
 fi
 # 版本号会进目录名与 systemd 环境，做一次白名单清洗
 VERSION=$(printf '%s' "$VERSION" | tr -c 'A-Za-z0-9._-' '-')
+case "$VERSION" in ''|.|..|-*) die "非法版本号: '$VERSION'" ;; esac
 log "发布版本: $VERSION"
 
 # ---------------------------------------------------------------------------
@@ -93,7 +94,7 @@ else
 
   log "构建 Go 二进制（trimpath, -s -w）"
   mkdir -p dist
-  for bin in chatd; do
+  for bin in chatd ufotctl; do
     if [ -d "server/cmd/$bin" ]; then
       CGO_ENABLED="${CGO_ENABLED:-1}" go build -trimpath -ldflags "-s -w" -o "dist/$bin" "./server/cmd/$bin"
       log "  dist/$bin"
@@ -114,7 +115,7 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/deploy" "$STAGE/bin"
 
 # 二进制放 bin/（与 install.sh 安装布局 + release.sh switch_to 的 $1/bin/chatd 一致）
-for f in dist/chatd dist/chatd-pg; do
+for f in dist/chatd dist/chatd-pg dist/ufotctl; do
   [ -f "$f" ] && install -m 0755 "$f" "$STAGE/bin/"
 done
 [ -x "$STAGE/bin/chatd" ] || { echo "release: missing bin/chatd" >&2; exit 78; }
@@ -123,7 +124,8 @@ done
 # 全部路径（journald/ 缺失会让安装第 7 步硬失败）。
 cp -R deploy/systemd deploy/journald deploy/keygen deploy/lib deploy/policy.json deploy/ufot.toml deploy/Caddyfile "$STAGE/deploy/"
 cp deploy/install.sh deploy/release.sh deploy/backup.sh deploy/restore.sh deploy/install-interactive deploy/logrotate.conf "$STAGE/deploy/" 2>/dev/null || true
-chmod 0755 "$STAGE/deploy/install.sh"
+chmod 0755 "$STAGE/deploy/"*.sh 2>/dev/null || true
+chmod 0755 "$STAGE/deploy/install-interactive" 2>/dev/null || true
 
 # 第三方许可清单随包分发（罪 12.21：Apache-2.0 §4 redistribution 义务）
 for f in "$REPO_DIR/LICENSE" "$REPO_DIR/THIRD_PARTY_LICENSES"; do
@@ -154,11 +156,15 @@ log "远端安装 release 并切换 current"
 # 先记录回滚点（当前 current 指向的目录）
 PREV=$($SSH "$TARGET" "readlink -f '$REMOTE_ROOT/current' 2>/dev/null || true")
 RELEASE_DIR="$REMOTE_ROOT/releases/$VERSION"
+# 同版本重发：不能覆盖正在使用/作为回滚点的目录（失败后无法回滚）。
+if $SSH "$TARGET" "test -e '$RELEASE_DIR'"; then
+  RELEASE_DIR="$REMOTE_ROOT/releases/$VERSION-$(date -u +%Y%m%dT%H%M%SZ)"
+fi
 
 $SSH "$TARGET" "set -euo pipefail
   cd '$REMOTE_ROOT/incoming'
   sha256sum -c SHA256SUMS
-  rm -rf '$RELEASE_DIR'
+  test ! -e '$RELEASE_DIR'
   install -d -m 0755 '$RELEASE_DIR'
   tar -xzf '$(basename "$TARBALL")' -C '$RELEASE_DIR'
   chown -R root:root '$RELEASE_DIR'

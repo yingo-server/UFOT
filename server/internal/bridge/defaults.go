@@ -25,6 +25,7 @@ func defaultCaps() map[string][]kinds.Kind {
 			kinds.KindWatermark,
 			kinds.KindReadHistoryResult, kinds.KindConvDataResult, kinds.KindConvPayload,
 			kinds.KindIdentityResult, kinds.KindFlagResult, kinds.KindJobStatus,
+			kinds.KindSecurityResult,
 			// 未实现 kinds 补齐后数据层的收发能力（7/9/111 下行与 6/110/111/450/451/452 上行）。
 			kinds.KindResume, kinds.KindResumeResult, kinds.KindSyncResult,
 			kinds.KindMsgSync, kinds.KindMsgSearch, kinds.KindProfileUpdate,
@@ -73,6 +74,7 @@ func allUserKinds() []kinds.Kind {
 		kinds.KindConvDataRequest, kinds.KindReadHistory, kinds.KindIdentityRequest,
 		kinds.KindMediaPresignRequest, kinds.KindMediaPresignResult,
 		kinds.KindMediaReady, kinds.KindMediaExpire, kinds.KindMediaThumb,
+		kinds.KindSecurityResult,
 		kinds.KindPresenceUpdate, kinds.KindPresenceOnline, kinds.KindPresenceOffline,
 		kinds.KindProfileUpdate, kinds.KindBlock, kinds.KindUnblock, kinds.KindReport,
 		kinds.KindAdminBroadcast, kinds.KindAnnounce, kinds.KindMaintenance,

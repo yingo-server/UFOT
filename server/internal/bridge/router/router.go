@@ -76,9 +76,36 @@ func (r *Router) Route(kind uint32, env *chatpb.Envelope) []Target {
 	return nil
 }
 
+// userDownlinkOnly 是客户端上行禁止转发/伪造的下行专用 kind 集合。
+// 客户端只允许「请求类」kind 上行；伪造 103/202/212/301/500 等下行事件会被
+// 这里的来源层闸门拦下（路由为空 → 丢弃），不再落到 100-499/500-599 的
+// user_id 通用投递路径。
+var userDownlinkOnly = map[uint32]bool{
+	kinds.KindResumeResult:       true, // 7
+	kinds.KindSyncResult:         true, // 9
+	kinds.KindWatermark:          true, // 14
+	kinds.KindMsgNew:             true, // 102
+	kinds.KindMsgAck:             true, // 103
+	kinds.KindConvPayload:        true, // 202
+	kinds.KindMemberUpdate:       true, // 212
+	kinds.KindMediaPresignResult: true, // 301
+	kinds.KindAdminBroadcast:     true, // 500
+	kinds.KindAnnounce:           true, // 501
+	kinds.KindMaintenance:        true, // 502
+	kinds.KindReadHistoryResult:  true, // 921
+	kinds.KindConvDataResult:     true, // 931
+	kinds.KindIdentityResult:     true, // 941
+	kinds.KindSecurityResult:     true, // 961
+	kinds.KindFlagResult:         true, // 972
+	kinds.KindJobStatus:          true, // 981
+}
+
 // RouteFrom 在 Route 基础上增加「来源层」维度：data 来源的帧先查 fromData
-// 覆盖表，其余落回普通 Route。用于同一 kind 上下行分流的信令转发。
+// 覆盖表；user 来源的帧禁止转发下行专用 kind；其余落回普通 Route。
 func (r *Router) RouteFrom(kind uint32, env *chatpb.Envelope, srcLayer string) []Target {
+	if srcLayer == "user" && userDownlinkOnly[kind] {
+		return nil
+	}
 	if srcLayer == "data" {
 		r.mu.RLock()
 		ts, ok := r.fromData[kind]

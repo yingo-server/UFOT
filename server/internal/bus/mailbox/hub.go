@@ -32,6 +32,11 @@ type Envelope struct {
 // DedupKey 计算 delivery_key（FNV-1a 64，与 featureflags 灰度分桶同族散列）。
 // 字节序：小端（历史实现，hashx 迁移后逐位一致，见 TestDedupKeyValueLock）。
 func (e Envelope) DedupKey(uid int64) uint64 {
+	if e.MsgID == 0 && e.Seq == 0 {
+		// 非消息帧没有 msg_id/seq 身份：用 payload 字节参与去重，否则同 uid
+		// 同 kind 的第二个事件必撞同一个 key 被静默丢弃。
+		return hashx.Fnv64a(hashx.LittleEndian, uint64(uid), uint32(e.Kind), e.Blob)
+	}
 	return hashx.Fnv64a(hashx.LittleEndian,
 		uint64(uid), uint32(e.Kind), uint64(e.MsgID), uint64(e.Seq))
 }

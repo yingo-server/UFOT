@@ -89,7 +89,11 @@ export function ImageLightbox({ url, alt, onClose }: { url: string; alt: string;
         className={`uf-lightbox__image${zoomed ? ' uf-lightbox__image--zoomed' : ''}`}
         src={url}
         alt={alt}
-        style={{ transformOrigin: origin, transform: `translate(${offset.x}%, ${offset.y}%)` }}
+        style={{
+          transformOrigin: origin,
+          transform: `translate(${offset.x}%, ${offset.y}%) scale(${zoomed ? 2 : 1})`,
+          transition: 'transform 150ms ease',
+        }}
         onClick={toggleZoom}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}

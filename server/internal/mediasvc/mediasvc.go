@@ -32,6 +32,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"database/sql"
@@ -133,6 +134,13 @@ type Deps struct {
 // Service is the media HTTP handler.
 type Service struct {
 	deps Deps
+	// quotaMu serializes quota check + media row insert (check-then-write is
+	// otherwise racy under concurrent uploads). In-process single binary.
+	quotaMu sync.Mutex
+}
+
+type mediaBySHA interface {
+	GetBySHA256(ctx context.Context, sha string) (*store.Media, error)
 }
 
 // New validates deps and returns the service.
@@ -307,15 +315,37 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 重复内容预检：内容寻址已存在时，同账号直接回现有行，其它账号拒绝
+	// （不能返回一个不会写入数据库的“新 id”）。在消耗 presign 之前做。
+	if bySHA, ok := s.deps.Media.(mediaBySHA); ok {
+		if existing, gerr := bySHA.GetBySHA256(r.Context(), sha); gerr == nil && existing != nil {
+			if existing.UID != id.UserID {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": "content already uploaded", "code": "DUPLICATE_CONTENT"})
+				return
+			}
+			writeJSON(w, http.StatusOK, uploadOKBody(existing.MediaID, existing, ""))
+			return
+		}
+	}
+
 	// Storage quota (LTS admission): per-user and global caps on SUM(size).
 	// An over-quota upload is rejected with 413 — the media plane must be
 	// bounded or the disk grows without limit.
+	s.quotaMu.Lock()
+	defer s.quotaMu.Unlock()
 	if err := s.checkQuota(r.Context(), id.UserID, int64(len(body))); err != nil {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
 			"error": "storage quota exceeded", "code": "QUOTA_EXCEEDED"})
 		return
 	}
 
+	if presignStoreHandle != nil {
+		// 原子消费：并发两次上传同一 presign_id 只有一次能成功（used=0→1）。
+		if err := presignStoreHandle.MarkPresignUsed(r.Context(), presignID); err != nil {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "presign already used or expired", "code": "PRESIGN_INVALID"})
+			return
+		}
+	}
 	mediaID := presignID
 	if mediaID == "" {
 		mediaID, err = newMediaID(sha)
@@ -367,12 +397,14 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.deps.Media.Insert(r.Context(), rec); err != nil {
 		if errors.Is(err, store.ErrDuplicate) {
-			// Same content uploaded twice from this account: fine, hand back
-			// the fresh id (path is content-addressed, bytes already there).
-			if presignStoreHandle != nil {
-				_ = presignStoreHandle.MarkPresignUsed(r.Context(), presignID)
+			// 并发竞态下的重复：查回已有行返回真实 media_id（绝不返回幽灵 id）。
+			if bySHA, ok := s.deps.Media.(mediaBySHA); ok {
+				if existing, gerr := bySHA.GetBySHA256(r.Context(), sha); gerr == nil && existing != nil && existing.UID == id.UserID {
+					writeJSON(w, http.StatusOK, uploadOKBody(existing.MediaID, existing, thumbData))
+					return
+				}
 			}
-			writeJSON(w, http.StatusOK, uploadOKBody(mediaID, rec, thumbData))
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "content already uploaded", "code": "DUPLICATE_CONTENT"})
 			return
 		}
 		if p, perr := s.pathFor(sha); perr == nil {
@@ -383,9 +415,6 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if presignStoreHandle != nil {
-		_ = presignStoreHandle.MarkPresignUsed(r.Context(), presignID)
-	}
 	writeJSON(w, http.StatusCreated, uploadOKBody(mediaID, rec, thumbData))
 }
 

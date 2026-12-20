@@ -18,13 +18,20 @@ export interface DialogProps {
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+// 打开中的弹层栈：只有栈顶响应 Esc（嵌套确认框不会连带关掉底层弹窗）。
+const dialogStack: symbol[] = [];
+
 export function Dialog({ open, title, onClose, children, actions, dismissable = true }: DialogProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
+    const token = Symbol('dialog');
+    dialogStack.push(token);
     previousFocus.current = document.activeElement as HTMLElement | null;
     // 弹窗期间锁住背景滚动（移动端尤其明显）。
     const previousOverflow = document.body.style.overflow;
@@ -39,7 +46,9 @@ export function Dialog({ open, title, onClose, children, actions, dismissable = 
 
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onClose();
+        if (dialogStack[dialogStack.length - 1] !== token) return;
+        event.stopPropagation();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab' || !dialog) return;
@@ -58,10 +67,12 @@ export function Dialog({ open, title, onClose, children, actions, dismissable = 
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
+      const idx = dialogStack.indexOf(token);
+      if (idx >= 0) dialogStack.splice(idx, 1);
       document.body.style.overflow = previousOverflow;
       previousFocus.current?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

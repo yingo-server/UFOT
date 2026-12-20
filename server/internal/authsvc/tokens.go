@@ -270,6 +270,10 @@ func (s *Service) handleRefresh(w http.ResponseWriter, r *http.Request) *apiErro
 	if row.Revoked {
 		return errUnauthorized("REFRESH_REVOKED")
 	}
+	if e := s.checkBan(r.Context(), row.UID); e != nil {
+		_ = s.st.revokeAllForUID(r.Context(), row.UID, "banned", s.cfg.Now().Unix())
+		return errUnauthorized("BANNED")
+	}
 	if row.UID != id.UserID || row.DeviceID != id.DeviceID {
 		// Token/claims mismatch: treat as compromise.
 		_ = s.st.revokeFamily(r.Context(), row.FamilyID, "claim_mismatch", s.cfg.Now().Unix())

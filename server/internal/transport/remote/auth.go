@@ -156,11 +156,7 @@ func (a *HMACAuth) ServerAck(client helloPayload, serverLayer string) (helloPayl
 	if drift > a.window() || drift < -a.window() {
 		return fail()
 	}
-	// nonce 重放
-	if client.Nonce == "" || a.seenNonce(client.Nonce) {
-		return fail()
-	}
-	// HMAC 匹配任一密钥
+	// HMAC 匹配任一密钥（必须在 seenNonce 之前：未认证方不得写入/驱逐 nonce LRU）
 	ok := false
 	for _, k := range a.Keys {
 		if hmac.Equal([]byte(computeMAC(k, client.Layer, client.Nonce, client.TS)), []byte(client.HMAC)) {
@@ -169,6 +165,10 @@ func (a *HMACAuth) ServerAck(client helloPayload, serverLayer string) (helloPayl
 		}
 	}
 	if !ok {
+		return fail()
+	}
+	// nonce 重放（认证通过后才登记，查+插在 seenNonce 内原子完成）
+	if client.Nonce == "" || a.seenNonce(client.Nonce) {
 		return fail()
 	}
 	// 服务端 ACK：自身 nonce+ts+HMAC（客户端亦验）

@@ -80,8 +80,10 @@ func auditQuery(sinceID int64, limit int) (string, []any) {
 	if limit <= 0 {
 		limit = 500
 	}
-	if limit > 1000 {
-		limit = 1000
+	// service asks for limit+1 (<=1001) to compute has_more; do not clamp the
+	// probe row away or the page reports has_more=false when exactly full.
+	if limit > 1001 {
+		limit = 1001
 	}
 	return AuditListSQL, []any{sinceID, limit}
 }

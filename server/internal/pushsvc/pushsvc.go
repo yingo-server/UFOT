@@ -200,6 +200,10 @@ func (s *Service) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Add(r.Context(), id.UserID, sub); err != nil {
+		if errors.Is(err, ErrTooManySubscriptions) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "too many subscriptions", "code": "TOO_MANY_SUBSCRIPTIONS"})
+			return
+		}
 		s.deps.Logger.Error("push subscribe store failed", "err", err.Error())
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal error", "code": "INTERNAL"})
 		return
@@ -275,8 +279,10 @@ func (s *Service) handleTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payload := []byte(`{"type":"test","title":"UFOT","body":"push test"}`)
-	n := s.Notify(id.UserID, payload)
-	writeJSON(w, http.StatusOK, map[string]any{"sent": n})
+	// 异步扇出：同步 Notify 串行等每个订阅的 HTTP endpoint，挂死端点会让
+	// /api/push/test 阻塞数十秒并占满 notify worker。
+	s.NotifyAsync(id.UserID, payload)
+	writeJSON(w, http.StatusOK, map[string]any{"queued": true})
 }
 
 // Add registers (or refreshes) one subscription for a user. It is
@@ -289,10 +295,31 @@ func (s *Service) handleTest(w http.ResponseWriter, r *http.Request) {
 // caller (the handler turns it into a 500) — the client then knows the
 // subscription did NOT stick, instead of believing in a 204 that the server
 // will forget.
+// maxSubsPerUser caps stored push endpoints per account so a user cannot
+// register unlimited (unresponsive) endpoints and starve notify workers.
+const maxSubsPerUser = 10
+
+// ErrTooManySubscriptions is returned when a user exceeds maxSubsPerUser.
+var ErrTooManySubscriptions = errors.New("pushsvc: too many subscriptions")
+
 func (s *Service) Add(ctx context.Context, uid int64, sub Subscription) error {
 	if uid <= 0 {
 		return errors.New("pushsvc: invalid uid")
 	}
+	s.mu.Lock()
+	existing := s.subs[uid]
+	replace := false
+	for _, x := range existing {
+		if x.Endpoint == sub.Endpoint {
+			replace = true
+			break
+		}
+	}
+	if !replace && len(existing) >= maxSubsPerUser {
+		s.mu.Unlock()
+		return ErrTooManySubscriptions
+	}
+	s.mu.Unlock()
 	if s.store != nil {
 		if err := s.store.Upsert(ctx, uid, sub); err != nil {
 			return err

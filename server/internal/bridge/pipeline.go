@@ -11,6 +11,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -108,34 +109,46 @@ func Assemble(cfg Config, peers ...transport.Peer) (*Pipeline, error) {
 	}
 	p := &Pipeline{
 		cfg: cfg, bus: bus.New(), rtr: router.New(cfg.RouteTable),
-		eg: egress.New(cfg.Egress), sess: session.New(), sup: supervisor.New(),
+		sess: session.New(), sup: supervisor.New(),
 		peers: peers, conns: map[uint64]transport.Peer{}, tracks: map[string]*ack.Tracker{},
 		chVer: make(chan *proto.Frame, 256), chData: make(chan *proto.Frame, 256),
 		chEgress: make(chan *proto.Frame, 256),
 		rejects:  make(chan *proto.Reject, 64), runErr: make(chan error, 1),
 		subs: map[subKey]subHandle{}, subCtx: context.Background(),
 	}
-	p.cfg.Egress.Rejects = p.rejects
+	// egress 构造时复制 Config；Rejects/OnNack 必须在 New 之前写入，否则
+	// 值拷贝的旧配置会让 NACK 回调永远失效。
+	ecfg := cfg.Egress
+	ecfg.Rejects = p.rejects
+	ecfg.OnNack = func(f *proto.Frame) {
+		for _, tr := range p.tracks {
+			tr.Fail(f.Seq)
+		}
+	}
+	p.cfg.Egress = ecfg
+	p.eg = egress.New(ecfg)
 	// Verifier 在装配期构造：能力表走原子快照，SIGHUP 可随时热更（罪 3.6），
 	// 且不存在 Run 启动与 reload 之间的指针数据竞争。
 	p.ver = verifier.New(p.chData, p.chEgress, p.rejects, cfg.LayerCaps)
 	for k, ts := range cfg.RouteFromData {
 		p.rtr.SetFromData(k, ts)
 	}
-	p.cfg.Egress.OnNack = func(f *proto.Frame) {
-		for _, tr := range p.tracks {
-			tr.Fail(f.Seq)
-		}
-	}
 
 	// 旁路：SUBSCRIBE → bus 订阅并回投该连接；心跳判死 → 断连。
 	// 每个订阅的转发 goroutine 由 subCtx 派生；退订/TTL 到期时调 cancel
 	// 退出 goroutine 并调 bus 的 unsub 释放订阅槽（罪 1.3）。
 	p.sess.OnSubscribe = func(id uint64, topic string) {
-		ch, unsub := p.bus.Sub(topic, "bridge")
-		p.subsMu.Lock()
-		ctx, cancel := context.WithCancel(p.subCtx)
+		// 查旧+释放+Sub+写入 在同一把锁内完成（双消费者并发 SUBSCRIBE 时
+		// 不能覆盖未释放的旧 handle）。
 		key := subKey{connID: id, topic: topic}
+		p.subsMu.Lock()
+		if old, ok := p.subs[key]; ok {
+			old.cancel()
+			old.unsub()
+			delete(p.subs, key)
+		}
+		ch, unsub := p.bus.Sub(topic, "bridge")
+		ctx, cancel := context.WithCancel(p.subCtx)
 		p.subs[key] = subHandle{cancel: cancel, unsub: unsub}
 		p.subsMu.Unlock()
 		go func() {
@@ -169,6 +182,20 @@ func Assemble(cfg Config, peers ...transport.Peer) (*Pipeline, error) {
 		}
 	}
 	p.sess.OnDead = func(id uint64) {
+		// 连接被判死/异常断开且没发 UNSUBSCRIBE 时也要回收该连接的订阅。
+		var removed []subHandle
+		p.subsMu.Lock()
+		for key, h := range p.subs {
+			if key.connID == id {
+				removed = append(removed, h)
+				delete(p.subs, key)
+			}
+		}
+		p.subsMu.Unlock()
+		for _, h := range removed {
+			h.cancel()
+			h.unsub()
+		}
 		if pr, ok := p.conns[id]; ok {
 			_ = pr.Close()
 		}
@@ -221,6 +248,9 @@ func (p *Pipeline) Run(ctx context.Context) error {
 
 	code, err := p.sup.Run(ctx, p.cfg.Signals)
 	if err != nil && code == 0 {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil
+		}
 		return err
 	}
 	return p.runErrAwait(code)
@@ -318,11 +348,11 @@ func frameSrcLayer(f *proto.Frame) string {
 
 // sendTo 目标层写侧发送；层未接入即丢弃（TARGET_DOWN 语义）。
 func (p *Pipeline) sendTo(layer string, f *proto.Frame) error {
-	if tr := p.tracks[layer]; tr != nil {
+	// Embedded peers never assign Frame.Seq (only remote transport does);
+	// tracking seq=0 here caused duplicate resends and per-frame ERROR logs.
+	if tr := p.tracks[layer]; tr != nil && f.Seq != 0 {
 		if err := tr.Track(f.Seq, f); err != nil {
-			// 不变量破坏（重复 seq / nil 帧）：记录并继续投递，
-			// 不再让库代码 panic 拖垮进程。
-			lg.Error("bridge: ack track rejected frame", "layer", layer, "err", err.Error())
+			lg.Debug("bridge: ack track rejected frame", "layer", layer, "err", err.Error())
 		}
 	}
 	if p.cfg.Sender != nil {

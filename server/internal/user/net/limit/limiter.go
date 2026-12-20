@@ -334,8 +334,12 @@ func (l *Limiter) AllowAt(connID uint64, uid int64, kind uint32, payloadLen int,
 	}
 
 	rule, ok := cfg.Rules[kind]
+	bucketKind := kind
 	if !ok {
+		// 未登记 kind 归一到 0 号桶：不能按客户端可控的 kind 无限建满额桶
+		// （既绕过限流，又让 buckets map 无限增长）。
 		rule = cfg.DefaultRule
+		bucketKind = 0
 	}
 
 	// V2-0 准入容量：全局 QPS 桶（cfg.GlobalQPS>0 时启用），只对消息写入
@@ -368,20 +372,20 @@ func (l *Limiter) AllowAt(connID uint64, uid int64, kind uint32, payloadLen int,
 		}
 		u.conns++
 	}
-	b := cs.buckets[kind]
+	b := cs.buckets[bucketKind]
 	if b == nil {
 		b = &bucket{}
-		cs.buckets[kind] = b
+		cs.buckets[bucketKind] = b
 	}
 	connOK := b.allow(now, rule)
 	u := l.users[cs.uid]
 	mult := l.userMultiplier(cs.uid, cfg, now)
 	userOK := true
 	if u != nil {
-		ub := u.buckets[kind]
+		ub := u.buckets[bucketKind]
 		if ub == nil {
 			ub = &bucket{}
-			u.buckets[kind] = ub
+			u.buckets[bucketKind] = ub
 		}
 		userRule := rule
 		userRule.Rate *= mult

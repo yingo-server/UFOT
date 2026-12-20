@@ -48,11 +48,21 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
   // 订阅资料缓存：940 op2 返回显示名后，标题与拾起态自动刷新。
   const profileNames = useProfileStore((s) => s.names);
 
-  const items = useMemo(
+  const rawItems = useMemo(
     () => useConvStore.getState().visible(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [query, order, conversations, profileNames],
   );
+  // 单聊没有 title（展示的是对方昵称）：按展示标题搜索也要命中。
+  const kw = query.trim().toLowerCase();
+  const items = kw
+    ? rawItems.filter(
+        (item) =>
+          conversationTitle(item, item.convId, selfId).toLowerCase().includes(kw) ||
+          item.title.toLowerCase().includes(kw) ||
+          (item.lastMessage?.text ?? '').toLowerCase().includes(kw),
+      )
+    : rawItems;
 
   const [newOpen, setNewOpen] = useState(false);
   const [menu, setMenu] = useState<{ convId: number; x: number; y: number } | null>(null);
@@ -108,9 +118,10 @@ export function ConversationList({ collapsed = false, onExpand, onCollapse }: Co
         icon: conv?.pinned ? 'pinOff' : 'pin',
         onSelect: () => {
           const next = !conv?.pinned;
-          togglePinned(convId);
-          // 221 PIN（msgId=0 = 会话置顶）同步服务端；失败不打扰本地偏好。
-          void requestPin(convId, 0, next).catch(() => undefined);
+          // 221 PIN（msgId=0 = 会话置顶）成功后再改本地状态，失败不回滚错觉。
+          void requestPin(convId, 0, next)
+            .then(() => togglePinned(convId))
+            .catch(() => pushToast(t('error.requestFailed'), 'error'));
         },
       },
       {

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -147,7 +148,7 @@ func (p *Pipe) onMsgSearch(ctx context.Context, req Req) {
 				}
 				result.Items = append(result.Items, wire.MsgSearchHit{
 					MsgID: uint64(row.MsgID), Seq: uint64(row.Seq),
-					SenderID: uint64(row.SenderID), SentAt: row.SentAt, Text: text,
+					SenderID: uint64(row.SenderID), SentAt: row.SentAt * 1000, Text: text,
 				})
 			}
 		}
@@ -169,23 +170,16 @@ func (p *Pipe) onProfileUpdate(ctx context.Context, req Req) {
 		p.reply(buildErrEnv(req, 401, "unauthenticated"))
 		return
 	}
+	// 指针区分「字段缺省」（保持原值）与「显式清空」（displayName=""）。
 	var raw struct {
-		DisplayName      string `json:"displayName"`
-		DisplayNameSnake string `json:"display_name"`
-		AvatarMediaID    string `json:"avatarMediaId"`
-		AvatarSnake      string `json:"avatar_media_id"`
-		Bio              string `json:"bio"`
+		DisplayName      *string `json:"displayName"`
+		DisplayNameSnake *string `json:"display_name"`
+		AvatarMediaID    *string `json:"avatarMediaId"`
+		AvatarSnake      *string `json:"avatar_media_id"`
+		Bio              *string `json:"bio"`
 	}
 	if err := json.Unmarshal(req.Payload, &raw); err != nil {
 		p.reply(buildErrEnv(req, 400, "bad payload"))
-		return
-	}
-	name := strings.TrimSpace(raw.DisplayName)
-	if name == "" {
-		name = strings.TrimSpace(raw.DisplayNameSnake)
-	}
-	if utf8.RuneCountInString(name) > 32 {
-		p.reply(buildErrEnv(req, 400, "display name too long"))
 		return
 	}
 	u, err := p.hot.GetUser(ctx, uid)
@@ -193,26 +187,32 @@ func (p *Pipe) onProfileUpdate(ctx context.Context, req Req) {
 		p.reply(buildErrEnv(req, 404, "user not found"))
 		return
 	}
-	u.DisplayName = name
+	namePtr := raw.DisplayName
+	if namePtr == nil {
+		namePtr = raw.DisplayNameSnake
+	}
+	if namePtr != nil {
+		name := strings.TrimSpace(*namePtr)
+		if utf8.RuneCountInString(name) > 32 {
+			p.reply(buildErrEnv(req, 400, "display name too long"))
+			return
+		}
+		u.DisplayName = name
+	}
 	// AvatarMediaID is an int64 column in the store; the proto carries a
-	// string. Parse decimal ids only (empty/ignored otherwise).
+	// string. Parse decimal ids only with bounds (strconv, no hand-rolled
+	// overflow) — invalid values are ignored rather than corrupting the row.
 	avatar := raw.AvatarMediaID
-	if avatar == "" {
+	if avatar == nil {
 		avatar = raw.AvatarSnake
 	}
-	if avatar != "" {
-		var n int64
-		for _, c := range avatar {
-			if c < '0' || c > '9' {
-				n = -1
-				break
-			}
-			n = n*10 + int64(c-'0')
-		}
-		if n >= 0 {
+	if avatar != nil && strings.TrimSpace(*avatar) != "" {
+		n, aerr := strconv.ParseInt(strings.TrimSpace(*avatar), 10, 64)
+		if aerr == nil && n >= 0 {
 			u.AvatarMediaID = n
 		}
 	}
+	// Bio 当前没有对应存储列（proto 预留）；显式忽略，不再静默丢失或冲掉其它字段。
 	if err := p.hot.UpsertUser(ctx, u); err != nil {
 		p.reply(buildErrEnv(req, 500, "update failed"))
 		return

@@ -37,6 +37,9 @@ WHERE m.content IS NOT NULL
   -- still examining every row exactly once.
   AND instr(CAST(m.content AS TEXT), '"media"') > 0
   AND json_valid(m.content)
+  -- json_each yields a row even for scalar "media" values (string/number/null)
+  -- where json_extract(j.value, ...) throws malformed JSON; only walk objects.
+  AND j.type = 'object'
   AND COALESCE(json_extract(j.value, '$.mediaId'), json_extract(j.value, '$.media_id')) IS NOT NULL
   AND COALESCE(json_extract(j.value, '$.mediaId'), json_extract(j.value, '$.media_id')) <> ''
   AND COALESCE(json_extract(j.value, '$.mediaId'), json_extract(j.value, '$.media_id'))

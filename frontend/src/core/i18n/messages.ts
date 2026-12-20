@@ -10,9 +10,18 @@ export type Lang = 'zh' | 'en';
 /** 语言变化订阅（供 useLang 触发重渲染，避免整页 reload）。 */
 const langListeners = new Set<() => void>();
 
+function syncDocumentLang(): void {
+  try {
+    document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
+  } catch {
+    /* SSR/测试环境无 document */
+  }
+}
+
 export function setLang(lang: Lang): void {
   if (currentLang === lang) return;
   currentLang = lang;
+  syncDocumentLang();
   try {
     localStorage.setItem('ufot.lang', lang);
   } catch {
@@ -400,6 +409,7 @@ export function initLang(): void {
     const saved = localStorage.getItem('ufot.lang');
     if (saved === 'zh' || saved === 'en') {
       currentLang = saved;
+      syncDocumentLang();
       return;
     }
     const nav = typeof navigator !== 'undefined' ? navigator.language.toLowerCase() : '';
@@ -407,6 +417,7 @@ export function initLang(): void {
   } catch {
     currentLang = 'zh';
   }
+  syncDocumentLang();
 }
 
 /** 取用户可见文案，并替换 {key} 占位符。 */

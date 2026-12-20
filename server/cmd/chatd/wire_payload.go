@@ -29,7 +29,7 @@ func payloadForPipe(kind uint32, payload []byte) []byte {
 		// structs' snake_case names and pass through verbatim; native
 		// protobuf is normalised into those structs.
 		return convertDomainV2Payload(kind, payload)
-	case kinds.KindSyncRequest:
+	case kinds.KindSyncRequest, kinds.KindMsgSync:
 		return syncRequestPayload(payload)
 	case kinds.KindReadHistory:
 		return readHistoryPayload(payload)
@@ -43,11 +43,12 @@ func payloadForPipe(kind uint32, payload []byte) []byte {
 func msgSendPayload(payload []byte) []byte {
 	if isJSONPayload(payload) {
 		var raw struct {
-			ClientMsgID      string `json:"client_msg_id"`
-			ClientMsgIDCamel string `json:"clientMsgId"`
-			Text             string `json:"text"`
-			ReplyTo          uint64 `json:"reply_to"`
-			ReplyToCamel     uint64 `json:"replyTo"`
+			ClientMsgID      string   `json:"client_msg_id"`
+			ClientMsgIDCamel string   `json:"clientMsgId"`
+			Text             string   `json:"text"`
+			ReplyTo          uint64   `json:"reply_to"`
+			ReplyToCamel     uint64   `json:"replyTo"`
+			Mentions         []uint64 `json:"mentions"`
 			Media            []struct {
 				MediaID    string `json:"media_id"`
 				MediaIDCam string `json:"mediaId"`
@@ -118,6 +119,7 @@ func msgSendPayload(payload []byte) []byte {
 			Text:        raw.Text,
 			Media:       media,
 			ReplyTo:     replyTo,
+			Mentions:    raw.Mentions,
 		}); err == nil {
 			return out
 		}
@@ -144,6 +146,7 @@ func msgSendPayload(payload []byte) []byte {
 		Text:        m.GetText(),
 		Media:       media,
 		ReplyTo:     m.GetReplyTo(),
+		Mentions:    m.GetMentions(),
 	})
 	if err != nil {
 		return payload

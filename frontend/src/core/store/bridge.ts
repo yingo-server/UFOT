@@ -206,6 +206,23 @@ export function sendFrame(
   return client?.send(kind, payload, options) ?? false;
 }
 
+// 已发出但有帧 id 的在途消息：限流/ERROR 的 ack_id 能指回具体气泡。
+const pendingFrames = new Map<number, { convId: number; clientMsgId: string; at: number }>();
+function prunePendingFrames(): void {
+  const cutoff = Date.now() - 30_000;
+  for (const [id, v] of pendingFrames) if (v.at < cutoff) pendingFrames.delete(id);
+}
+function failPendingFrame(ackId: number): boolean {
+  if (!ackId) return false;
+  const hit = pendingFrames.get(ackId);
+  if (!hit) return false;
+  pendingFrames.delete(ackId);
+  const list = useMsgStore.getState().listOf(hit.convId);
+  const m = list.find((x) => x.clientMsgId === hit.clientMsgId);
+  if (m) useMsgStore.getState().setStatus(hit.convId, m.msgId, 'failed');
+  return true;
+}
+
 /** 发送一条消息（乐观发送由调用方处理）。 */
 export function sendMessage(input: {
   convId: number;
@@ -215,7 +232,8 @@ export function sendMessage(input: {
   mentions?: number[];
   clientMsgId: string;
 }): boolean {
-  return sendFrame(
+  prunePendingFrames();
+  const id = client?.sendWithId(
     Kind.MSG_SEND,
     {
       clientMsgId: input.clientMsgId,
@@ -225,7 +243,9 @@ export function sendMessage(input: {
       mentions: input.mentions ?? [],
     },
     { convId: input.convId },
-  );
+  ) ?? 0;
+  if (id > 0) pendingFrames.set(id, { convId: input.convId, clientMsgId: input.clientMsgId, at: Date.now() });
+  return id > 0;
 }
 
 /** 输入中指示（服务端桶为 1/s，这里自行节流）。 */
@@ -608,6 +628,9 @@ function handleFrame(frame: {
       const clientMsgId = String(frame.payload?.clientMsgId ?? frame.payload?.client_msg_id ?? '');
       const convId = frame.convId;
       if (convId && clientMsgId) {
+        for (const [id, v] of pendingFrames) {
+          if (v.convId === convId && v.clientMsgId === clientMsgId) pendingFrames.delete(id);
+        }
         const found = msg.listOf(convId).find((m) => m.clientMsgId === clientMsgId);
         if (found) conv.touch(convId, found);
       }
@@ -701,8 +724,7 @@ function handleFrame(frame: {
       break;
     }
     case Kind.PONG: {
-      const payload = decodePayload(frame.rawPayload ?? undefined);
-      const clientMs = Number((payload.payload as { client_ms?: number } | null)?.client_ms ?? 0);
+      const clientMs = Number(frame.payload?.client_ms ?? 0);
       if (clientMs > 0) {
         useConnStore.getState().setState('open');
         useConnStore.setState({ latencyMs: Date.now() - clientMs });
@@ -712,6 +734,8 @@ function handleFrame(frame: {
     case Kind.RATE_LIMITED: {
       const payload = frame.payload ?? {};
       const retryAfterMs = Number(payload.retry_after_ms ?? payload.retryAfterMs ?? 500);
+      // 被限流丢掉的 in-flight 消息（服务端把触发帧 id 写在 ack_id）。
+      failPendingFrame(frame.ackId);
       // 技术细节只进状态诊断，不展示给用户。
       useConnStore.setState({ detail: `rate limited, retry after ${retryAfterMs}ms` });
       ui.pushToast(tx('error.rateLimited'), 'warn');
@@ -736,11 +760,20 @@ function handleFrame(frame: {
         : false;
       // 发送被服务端拒绝：不能让乐观消息永远停在 clock。
       if (code === 403 || code === 404 || code >= 4000) {
+        failPendingFrame(frame.ackId);
         const convId = frame.convId || Number(payload.conv_id ?? 0);
         if (convId) {
           const list = useMsgStore.getState().listOf(convId);
-          const lastPending = [...list].reverse().find((m) => m.status === 'pending');
-          if (lastPending) useMsgStore.getState().setStatus(convId, lastPending.msgId, 'failed');
+          const pendings = list.filter((m) => m.status === 'pending');
+          const wanted = String(payload.client_msg_id ?? payload.clientMsgId ?? '');
+          const target = wanted
+            ? pendings.find((m) => m.clientMsgId === wanted)
+            : pendings.length === 1
+              ? pendings[0]
+              : undefined;
+          // 多条并发 pending 且无法按 client_msg_id 关联时不动状态，避免把
+          // 正确在途的消息误标 failed。
+          if (target) useMsgStore.getState().setStatus(convId, target.msgId, 'failed');
         }
       }
       // 已由请求调用方处理错误时不再重复弹通用提示。

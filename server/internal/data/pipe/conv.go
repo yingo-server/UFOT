@@ -216,6 +216,9 @@ func (d *convDomain) create(ctx context.Context, actor int64, body []byte) convR
 		seen[uid] = true
 		targets = append(targets, uid)
 	}
+	if len(targets)+1 > d.memberLimit() {
+		return convResult{Op: convOpCreate, Error: "too many members"}
+	}
 	newCid, err := d.conv.CreateConv(ctx, &store.ConvMeta{
 		CType: convTypeGroup, Title: title, CreatedBy: actor, CreatedAt: nowSec(),
 	}, actor)
@@ -257,6 +260,33 @@ func (d *convDomain) addMember(ctx context.Context, actor int64, cid uint64, bod
 	role := int(p.Role)
 	if role < 0 || role > int(actorMember.Role) {
 		role = 0
+	}
+	meta, merr := d.conv.GetConvMeta(ctx, int64(cid))
+	if merr != nil {
+		return convResult{Op: convOpAddMember, Error: merr.Error()}
+	}
+	if meta.CType != convTypeGroup {
+		return convResult{Op: convOpAddMember, Error: "cannot add members to a direct conversation"}
+	}
+	// memberLimit 真正落地：existing + 新增（去重后不在册的）不得超过上限。
+	existing, lerr := d.conv.ListMembers(ctx, int64(cid))
+	if lerr != nil {
+		return convResult{Op: convOpAddMember, Error: lerr.Error()}
+	}
+	inGroup := make(map[int64]bool, len(existing))
+	for _, m := range existing {
+		inGroup[m.UID] = true
+	}
+	added := 0
+	for _, rawUID := range p.UserIDs {
+		uid := int64(rawUID)
+		if uid > 0 && !inGroup[uid] {
+			inGroup[uid] = true
+			added++
+		}
+	}
+	if len(existing)+added > d.memberLimit() {
+		return convResult{Op: convOpAddMember, Error: "too many members"}
 	}
 	for _, rawUID := range p.UserIDs {
 		uid := int64(rawUID)
@@ -302,6 +332,12 @@ func (d *convDomain) removeMember(ctx context.Context, actor int64, cid uint64, 
 		if _, err := d.checkedUser(ctx, uid); err != nil {
 			return convResult{Op: convOpRemoveMember, Error: err.Error()}
 		}
+		// 只能移除角色低于自己的成员；管理员不能踢群主/同级管理员。
+		if tm, terr := d.conv.CheckMember(ctx, int64(cid), uid); terr == nil && tm != nil {
+			if actorMember.Role <= tm.Role {
+				return convResult{Op: convOpRemoveMember, Error: "forbidden: requires higher role"}
+			}
+		}
 		if err := d.conv.RemoveMember(ctx, int64(cid), uid); err != nil {
 			return convResult{Op: convOpRemoveMember, Error: err.Error()}
 		}
@@ -336,7 +372,13 @@ func (d *convDomain) setRole(ctx context.Context, actor int64, cid uint64, body 
 		return convResult{Op: convOpSetRole, Error: "forbidden: cannot grant a role above own"}
 	}
 	for _, rawUID := range p.UserIDs {
-		if err := d.conv.SetMemberRole(ctx, int64(cid), int64(rawUID), int(p.Role)); err != nil {
+		uid := int64(rawUID)
+		if tm, terr := d.conv.CheckMember(ctx, int64(cid), uid); terr == nil && tm != nil {
+			if actorMember.Role <= tm.Role {
+				return convResult{Op: convOpSetRole, Error: "forbidden: requires higher role"}
+			}
+		}
+		if err := d.conv.SetMemberRole(ctx, int64(cid), uid, int(p.Role)); err != nil {
 			return convResult{Op: convOpSetRole, Error: err.Error()}
 		}
 		d.cache.InvalidateMember(cache.MemberKey{Cid: int64(cid), UID: int64(rawUID)})

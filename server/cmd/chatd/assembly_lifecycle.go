@@ -39,8 +39,10 @@ func (a *assembly) run(ctx context.Context) error {
 		// pipe.Run has no error return; if it exits while ctx is still
 		// active the peer stream died unexpectedly — surface that rather
 		// than report a false success (罪 1.6).
-		if err := ctx.Err(); err != nil {
-			report(fmt.Errorf("chatd: data pipe stopped: %w", err))
+		// ctx 仍活着而 pipe 退出了 = 数据层意外死亡；正常关停（ctx canceled）
+		// 必须静默，否则 systemd 会看到假失败。
+		if ctx.Err() == nil {
+			report(fmt.Errorf("chatd: data pipe stopped unexpectedly"))
 		}
 	}()
 	go func() { report(a.pipeline.Run(ctx)) }()

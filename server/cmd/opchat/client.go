@@ -136,7 +136,9 @@ func (c *client) do(method, path string, body any, write bool) ([]byte, error) {
 		req.AddCookie(&http.Cookie{Name: c.csrfCookie, Value: c.csrf})
 	}
 	if write {
-		req.Header.Set("Idempotency-Key", c.idem)
+		// 每次写请求用新的幂等键；整个会话复用同一个键会让同 path 的
+		// 后续操作被服务端 5 分钟缓存回放（dry-run 后真运行被吞）。
+		req.Header.Set("Idempotency-Key", newUUID())
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {

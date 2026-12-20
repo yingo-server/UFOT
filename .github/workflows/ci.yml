@@ -205,6 +205,8 @@ jobs:
           if [ "$GOOS" != windows ]; then
             CGO_ENABLED=1 GOOS=$GOOS GOARCH=$GOARCH CC=$CC \
               go build -tags pgdriver -trimpath -ldflags "$LDF" -o "stage/chatd-pg" ./server/cmd/chatd
+            CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH \
+              go build -trimpath -ldflags "$LDF" -o "stage/ufotctl" ./server/cmd/ufotctl
           fi
           mkdir -p stage/bin stage/docs stage/deploy
           cp README.md LICENSE stage/
@@ -213,9 +215,12 @@ jobs:
           mkdir -p stage/bin && mv stage/chatd stage/bin/chatd 2>/dev/null || true
           [ "$GOOS" = windows ] && mv stage/chatd.exe stage/bin/chatd.exe 2>/dev/null || true
           [ -f stage/chatd-pg ] && mv stage/chatd-pg stage/bin/chatd-pg 2>/dev/null || true
+          [ -f stage/ufotctl ] && mv stage/ufotctl stage/bin/ufotctl 2>/dev/null || true
           cp docs/deploy.md docs/user-guide.md docs/admin-guide.md docs/known-issues.md stage/docs/ 2>/dev/null || true
           if [ "$GOOS" != windows ]; then
-            cp -R deploy/systemd deploy/journald deploy/keygen deploy/lib deploy/install.sh deploy/install-interactive deploy/backup.sh deploy/release.sh deploy/Caddyfile deploy/ufot.toml deploy/policy.json stage/deploy/ 2>/dev/null || true
+            cp -R deploy/systemd deploy/journald deploy/keygen deploy/lib deploy/install.sh deploy/install-interactive deploy/backup.sh deploy/restore.sh deploy/release.sh deploy/Caddyfile deploy/ufot.toml deploy/policy.json stage/deploy/
+            chmod 0755 stage/deploy/*.sh stage/deploy/install-interactive
+            test -x stage/deploy/install.sh && test -x stage/deploy/restore.sh && test -x stage/deploy/backup.sh
           fi
           # tr -c would also turn the trailing newline into '-', producing
           # 'v1.1.0-' and therefore 'ufot-v1.1.0--linux-amd64.tar.gz'.

@@ -34,7 +34,8 @@ func (lk *link) close() {
 	if !lk.closed {
 		lk.closed = true
 		close(lk.doneCh)
-		close(lk.toLayer)
+		// 不关闭 toLayer：并发 Send 与 close 重叠会 send on closed channel
+		// panic；泵 2 通过 doneCh 退出（见 Attach）。
 	}
 }
 
@@ -53,6 +54,7 @@ type Bridge struct {
 	lastPeer   transport.Peer
 	links      []*link
 	fanin      chan *proto.Frame // 所有层上行帧的汇聚流
+	wg         sync.WaitGroup    // Attach pumps (Close waits before closing fanin)
 }
 
 // NewBridge 构造总线端。l 为初始接入层（可传 nil，之后用 Attach 追加）。
@@ -87,8 +89,10 @@ func (b *Bridge) Attach(l transport.Layer) transport.Peer {
 	b.lastPeer = &layerPeer{lk: lk}
 	b.lastPeerMu.Unlock()
 
+	b.wg.Add(3)
 	// 泵 1：层上行 → 总线 fanin
 	go func() {
+		defer b.wg.Done()
 		for {
 			select {
 			case f, ok := <-lk.toBus:
@@ -107,13 +111,10 @@ func (b *Bridge) Attach(l transport.Layer) transport.Peer {
 	}()
 	// 泵 2：总线下行 → 层 Deliver
 	go func() {
+		defer b.wg.Done()
 		for {
 			select {
-			case f, ok := <-lk.toLayer:
-				if !ok {
-					_ = l.Close()
-					return
-				}
+			case f := <-lk.toLayer:
 				_ = l.Deliver(f)
 			case <-lk.done():
 				return
@@ -122,6 +123,7 @@ func (b *Bridge) Attach(l transport.Layer) transport.Peer {
 	}()
 	// 泵 3：层 Outbound → toBus
 	go func() {
+		defer b.wg.Done()
 		for {
 			select {
 			case f, ok := <-l.Outbound():
@@ -162,14 +164,19 @@ func (b *Bridge) Peer() transport.Peer { return &busPeer{b: b} }
 // Close 关闭所有 link。幂等。
 func (b *Bridge) Close() error {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	if b.closed {
+		b.mu.Unlock()
 		return nil
 	}
 	b.closed = true
-	for _, lk := range b.links {
+	links := append([]*link(nil), b.links...)
+	b.mu.Unlock()
+	for _, lk := range links {
 		lk.close()
 	}
+	// Wait for every pump to exit before closing fanin (no send-on-closed).
+	b.wg.Wait()
+	close(b.fanin)
 	return nil
 }
 

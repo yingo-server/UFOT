@@ -52,7 +52,7 @@ func TestAuditQueryArgsOrder(t *testing.T) {
 
 func TestAuditQueryLimitClamp(t *testing.T) {
 	cases := []struct{ in, want int }{
-		{-5, 500}, {0, 500}, {1, 1}, {500, 500}, {1000, 1000}, {5000, 1000},
+		{-5, 500}, {0, 500}, {1, 1}, {500, 500}, {1000, 1000}, {1001, 1001}, {5000, 1001},
 	}
 	for _, c := range cases {
 		_, args := auditQuery(0, c.in)

@@ -216,10 +216,8 @@ func (p *Pipe) onMsgForward(ctx context.Context, req Req) {
 		Cid: toCid, SenderID: actor, ClientMsgID: cmsg.ClientMsgID,
 		Content: content, SentAt: nowSec(),
 	}}
-	if err := p.seq.assign(ctx, msgs); err != nil {
-		p.reply(buildErrEnv(req, 500, "seq alloc failed"))
-		return
-	}
+	// seq 由 flusher 统一分配（与普通 101 一致）；这里预分配会让每条转发
+	// 烧掉两个 seq（flusher 仍会再分配并覆盖）。
 	p.audit(ctx, "message.forward", actor, "msg:"+itoa(row.MsgID), map[string]any{
 		"msg_id":       row.MsgID,
 		"from_conv_id": fromCid,

@@ -37,6 +37,13 @@ func (a *API) handleFlagSet(w http.ResponseWriter, r *http.Request) {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
+		// 先全量校验再执行，避免批量里第 N 个非法时前 N-1 个已生效。
+		for _, k := range keys {
+			if err := service.ValidateFlag(k, req.Flags[k]); err != nil {
+				a.writeServiceError(w, r, err)
+				return
+			}
+		}
 		for _, k := range keys {
 			f, err := a.deps.Flags.Set(r.Context(), actor, k, req.Flags[k])
 			if err != nil {

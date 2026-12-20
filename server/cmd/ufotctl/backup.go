@@ -117,18 +117,25 @@ func findBackupScript(e *environment, explicit string) (string, error) {
 		if _, err := e.stat(explicit); err != nil {
 			return "", notFoundf("备份脚本不存在: %s (%v)", explicit, err)
 		}
+		if verr := validateScriptFile(explicit); verr != nil {
+			return "", fmt.Errorf("备份脚本不安全: %s: %w", explicit, verr)
+		}
 		return explicit, nil
 	}
+	// 不搜索相对路径（CWD 下的 deploy/backup.sh 可被他人放置 → 以运维身份
+	// 执行任意脚本）；只用显式环境变量或系统绝对路径，并校验文件属性。
 	for _, c := range []string{
 		e.getenv("UFOT_BACKUP_SCRIPT"),
-		"deploy/backup.sh",
 		"/usr/local/lib/ufot/backup.sh",
 		"/usr/share/ufot/backup.sh",
 	} {
-		if c == "" {
+		if c == "" || !filepath.IsAbs(c) {
 			continue
 		}
 		if _, err := e.stat(c); err == nil {
+			if verr := validateScriptFile(c); verr != nil {
+				return "", fmt.Errorf("备份脚本不安全: %s: %w", c, verr)
+			}
 			return c, nil
 		}
 	}
@@ -167,4 +174,23 @@ func backupSQLiteDefault(src, dst string) error {
 // sqliteQuote quotes a string literal for the sqlite3 CLI dot-command.
 func sqliteQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
+// validateScriptFile rejects symlinks, non-regular files and world/group-writable
+// scripts (privilege escalation when run from a shared directory).
+func validateScriptFile(path string) error {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("symlink not allowed")
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("not a regular file")
+	}
+	if fi.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("group/other writable (mode %o)", fi.Mode().Perm())
+	}
+	return nil
 }

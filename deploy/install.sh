@@ -193,7 +193,11 @@ if [ -n "$ADMIN_PASS_FILE" ]; then
   if [ ! -f "$ADMIN_PASS_FILE" ]; then
     die "admin pass file 不存在: $ADMIN_PASS_FILE（退出码 78）"
   fi
-  admin_env_extra+="UFOT_ADMIN_PASS_FILE=$ADMIN_PASS_FILE"$'\n'
+  # 服务以 ufot 运行；mktemp 文件属 root:root 0600 会读不到。复制到 /etc/ufot
+  # 并归 ufot 所有（0600），env 指向该副本（源临时文件可再清理）。
+  mkdir -p "$ETC"
+  install -m 0600 -o ufot -g ufot "$ADMIN_PASS_FILE" "$ETC/admin-bootstrap.pass"
+  admin_env_extra+="UFOT_ADMIN_PASS_FILE=$ETC/admin-bootstrap.pass"$'\n'
   ok "$(t_msg admin_env_written)"
 fi
 if [ -n "$COLD_DSN" ]; then
@@ -289,9 +293,15 @@ if [ -n "$DOMAIN" ]; then
     http://*) warn "public_origin 使用 http://，生产请用 https://" ;;
     *) die "--domain 需要带 scheme 的 URL（例如 https://chat.example.com）" ;;
   esac
+  # 白名单校验：禁止 | & " ` 空格/换行 等 sed 元字符与路径（防止 sed 注入/TOML 破坏）。
+  if ! printf '%s' "$DOMAIN" | grep -Eq '^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$'; then
+    die "--domain 含非法字符或畸形（只允许 http(s)://host[:port]）"
+  fi
   if [ -f "$ETC/ufot.toml" ]; then
     if grep -q '^[[:space:]]*public_origin[[:space:]]*=' "$ETC/ufot.toml"; then
-      sed -i "s|^[[:space:]]*public_origin[[:space:]]*=.*|public_origin = \"$DOMAIN\"|" "$ETC/ufot.toml"
+      # 用 awk -v 按字面写入（DOMAIN 已过白名单，不进入 sed 表达式）。
+      awk -v v="$DOMAIN" 'BEGIN{FS=OFS=""} /^[[:space:]]*public_origin[[:space:]]*=/{print "public_origin = \"" v "\""; next} {print}' \
+        "$ETC/ufot.toml" > "$ETC/ufot.toml.tmp" && mv -f "$ETC/ufot.toml.tmp" "$ETC/ufot.toml"
       ok "  public_origin = $DOMAIN"
     else
       printf '\npublic_origin = "%s"\n' "$DOMAIN" >> "$ETC/ufot.toml"
@@ -330,6 +340,16 @@ if [ "$installed_bin" -eq 0 ]; then
   die "未找到 bin/chatd（查找过 $REPO_DIR/bin/chatd 与 $REPO_DIR/dist/bin/chatd）—— 包损坏或未构建"
 fi
 
+# 备份/恢复脚本安装到 $PREFIX/deploy（ufot-backup.service 的 ExecStart）。
+install -d -m 0755 "$PREFIX/deploy" "$PREFIX/deploy/lib"
+for f in backup.sh restore.sh; do
+  if [ -f "$SCRIPT_DIR/$f" ]; then install -m 0755 "$SCRIPT_DIR/$f" "$PREFIX/deploy/$f"; fi
+done
+[ -f "$SCRIPT_DIR/lib/output.sh" ] && install -m 0644 "$SCRIPT_DIR/lib/output.sh" "$PREFIX/deploy/lib/output.sh"
+# ufotctl 若随包提供则安装到 bin（audit-verify timer 用）；缺失时不启用对应 timer。
+if [ -f "$REPO_DIR/bin/ufotctl" ]; then
+  install -m 0755 -o root -g root "$REPO_DIR/bin/ufotctl" "$BOOT/bin/ufotctl"
+fi
 # current / bin 全部用符号链接，发布只切换 current（原子 rename）
 ln -sfn releases/bootstrap "$PREFIX/current"
 if [ -e "$PREFIX/bin" ] && [ ! -L "$PREFIX/bin" ]; then
@@ -371,8 +391,16 @@ elif [ "$START" -eq 1 ]; then
   # 备份 + 审计链校验 timer（timer 单元 enable；service 由 timer 拉起）
   systemctl enable --now ufot-backup.timer 2>/dev/null \
     || warn "ufot-backup.timer 启用失败（检查 unit 是否安装）"
-  systemctl enable --now ufot-audit-verify.timer 2>/dev/null \
-    || warn "ufot-audit-verify.timer 启用失败（无冷库时可 systemctl disable）"
+  if [ -x "$PREFIX/current/bin/ufotctl" ]; then
+    systemctl enable --now ufot-audit-verify.timer 2>/dev/null \
+      || warn "ufot-audit-verify.timer 启用失败（无冷库时可 systemctl disable）"
+  else
+    warn "未安装 ufotctl：跳过 ufot-audit-verify.timer（审计链校验未启用）"
+    systemctl disable --now ufot-audit-verify.timer 2>/dev/null || true
+  fi
+  if [ ! -x "$PREFIX/deploy/backup.sh" ]; then
+    die "备份脚本未安装到 $PREFIX/deploy/backup.sh（ufot-backup.timer 将失败）"
+  fi
   sleep 1
   systemctl --no-pager --lines=0 status ufot.service 2>/dev/null | head -5 || true
 else

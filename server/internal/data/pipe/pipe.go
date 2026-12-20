@@ -133,8 +133,9 @@ type Pipe struct {
 	// outMu guards writes to writeCh/outCh against Drain closing them.
 	// RLock for every send, Lock for Drain (close). Removes the classic
 	// "send on closed channel" panic during SIGTERM.
-	outMu    sync.RWMutex
-	draining bool
+	outMu         sync.RWMutex
+	draining      bool // reject new inbound work / fanout
+	repliesClosed bool // outCh/outFan already closed
 }
 
 // WritePolicySource is the typed seam for write_path tunables.
@@ -382,7 +383,9 @@ func (p *Pipe) Run(ctx context.Context) {
 	defer p.runOnce.Do(func() { close(p.runDone) })
 	fctx, fcancel := context.WithCancel(ctx)
 	defer fcancel()
-	go p.fl.run(fctx)
+	// flusher 的退出只由 Drain 关闭 writeCh 驱动：根 ctx 在 SIGTERM 时会先被
+	// cancel，若 flusher 跟随它退出，writeCh 缓冲里已受理的消息会无 ACK 丢失。
+	go p.fl.run(context.WithoutCancel(ctx))
 	go p.fanout.start(fctx)
 	go p.sender()
 	go p.fanSender()
@@ -490,6 +493,7 @@ func (p *Pipe) Drain(ctx context.Context) {
 	}
 
 	p.outMu.Lock()
+	p.repliesClosed = true
 	close(p.outCh)
 	close(p.outFan)
 	p.outMu.Unlock()
@@ -684,10 +688,13 @@ func (p *Pipe) onSyncRequest(ctx context.Context, req Req) {
 	}
 	// 9 SYNC_RESULT terminal frame: tells the client the replay is over and
 	// whether more pages remain (limit hit). Carries the original request_id.
-	limitHit := false
-	if int(r.Limit) > 0 && len(rows) >= int(r.Limit) {
-		limitHit = true
+	// readrouter.catchup 把 limit<=0 或 >500 统一钳成 200；hasMore 必须按同一个
+	// effective limit 判断，否则客户端 limit=1000 时会拿到 200 条却以为结束。
+	effLimit := int(r.Limit)
+	if effLimit <= 0 || effLimit > 500 {
+		effLimit = 200
 	}
+	limitHit := len(rows) >= effLimit
 	fromSeq := r.SinceSeq
 	if toSeq < fromSeq {
 		toSeq = fromSeq
@@ -749,7 +756,8 @@ func (p *Pipe) onConvData(ctx context.Context, req Req) {
 			p.v3.offerTo(ctx, ev.Kind, ev.ConvID, []uint64{ev.UserID}, "",
 				ev.Payload, 0, 0)
 		}
-		p.reply(&env{Kind: ev.Kind, ConvID: ev.ConvID, UserID: ev.UserID, Payload: ev.Payload})
+		// 事件扇出走 outFan（bulk lane），不能和 ACK/结果争抢 8192 的 reply lane。
+		p.sendFanout(&env{Kind: ev.Kind, ConvID: ev.ConvID, UserID: ev.UserID, Payload: ev.Payload})
 	}
 }
 
@@ -764,9 +772,24 @@ func (p *Pipe) onIdentity(ctx context.Context, req Req) {
 		p.reply(buildErrEnv(req, 400, "bad payload"))
 		return
 	}
-	uid := raw.UserID
-	if uid == 0 {
+	// 身份红区：客户端帧（SrcLayer=user）绝不能自带 userId 冒充他人；
+	// op1(Upsert)/op3(GetBan)/op4(SetBan) 是可信数据/管理面专用操作，
+	// 客户端只能用 2 查资料 / 5 搜用户 / 6 列自己的黑名单（450 走安全自更新）。
+	client := req.Frame != nil && req.Frame.Meta != nil && req.Frame.Meta.SrcLayer == "user"
+	var uid uint64
+	if client {
 		uid = req.UserID
+		switch raw.Op {
+		case 2, 5, 6:
+		default:
+			p.reply(buildErrEnv(req, 403, "forbidden op"))
+			return
+		}
+	} else {
+		uid = raw.UserID
+		if uid == 0 {
+			uid = req.UserID
+		}
 	}
 	if raw.Op == 6 { // 940 op6：列出我的黑名单（identity 域之外的 451 扩展）
 		p.onBlockList(ctx, req, uid, raw.RequestID)
@@ -804,8 +827,8 @@ func (p *Pipe) onFlag(ctx context.Context, req Req) {
 func (p *Pipe) reply(e *env) {
 	p.outMu.RLock()
 	defer p.outMu.RUnlock()
-	if p.draining {
-		return // outCh is (or is about to be) closed
+	if p.repliesClosed {
+		return // outCh is closed
 	}
 	select {
 	case p.outCh <- e:
@@ -819,7 +842,7 @@ func (p *Pipe) reply(e *env) {
 func (p *Pipe) sendFanout(e *env) bool {
 	p.outMu.RLock()
 	defer p.outMu.RUnlock()
-	if p.draining {
+	if p.draining || p.repliesClosed {
 		return false
 	}
 	select {

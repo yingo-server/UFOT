@@ -65,6 +65,10 @@ func Default() Config {
 			kinds.KindPong:         true,
 			kinds.KindResume:       true,
 			kinds.KindFeatureFlags: true,
+			// 401/402 是服务端连接生命周期事件；客户端上行必须走本地
+			// handleLocal 的 4003 拒绝分支（否则会转发进数据层伪造 presence）。
+			kinds.KindPresenceOnline:  true,
+			kinds.KindPresenceOffline: true,
 		},
 		Heartbeat: Heartbeat{
 			Interval:    25 * time.Second,

@@ -2,6 +2,9 @@ package handler
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -58,7 +61,18 @@ func (c *idempotencyCache) Wrap(next http.Handler) http.Handler {
 		if a := middleware.IdentityFrom(r.Context()); a != nil {
 			adminID = a.AdminID
 		}
-		full := itoa(adminID) + "|" + r.Method + "|" + r.URL.Path + "|" + key
+		// 幂等键必须绑定「同一请求内容」：同 key 不同 body/query 不能被回放。
+		var bodyHash string
+		if r.Body != nil {
+			raw, rerr := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			if rerr == nil {
+				_ = r.Body.Close()
+				r.Body = io.NopCloser(bytes.NewReader(raw))
+				sum := sha256.Sum256(raw)
+				bodyHash = hex.EncodeToString(sum[:])
+			}
+		}
+		full := itoa(adminID) + "|" + r.Method + "|" + r.URL.RequestURI() + "|" + key + "|" + bodyHash
 
 		now := c.now()
 		c.mu.Lock()
@@ -83,14 +97,25 @@ func (c *idempotencyCache) Wrap(next http.Handler) http.Handler {
 		c.mu.Unlock()
 
 		rec := &bufferedResponse{header: http.Header{}, status: http.StatusOK}
+		panicked := true
+		defer func() {
+			if panicked {
+				// panic 也必须释放等待者，否则该键永久卡死。
+				close(e.done)
+				c.mu.Lock()
+				delete(c.entries, full)
+				c.mu.Unlock()
+			}
+		}()
 		next.ServeHTTP(rec, r)
+		panicked = false
 		e.status = rec.status
 		e.header = rec.header
 		e.body = rec.body.Bytes()
 		close(e.done)
 
-		// Do not cache server errors: a retry with the same key may succeed.
-		if rec.status >= 500 {
+		// 仅缓存成功响应：4xx/5xx（含 409/429）重试时必须重新执行。
+		if rec.status < 200 || rec.status >= 300 {
 			c.mu.Lock()
 			delete(c.entries, full)
 			c.mu.Unlock()

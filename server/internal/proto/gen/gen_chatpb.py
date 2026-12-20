@@ -17,7 +17,7 @@ SPEC = {
     (10,"ConvId","u64","o"),(11,"UserId","u64","o"),
     (15,"Payload","bytes","s"),
  ],
- "Hello": [(1,"ClientVersion","str","s"),(2,"DeviceId","str","s"),(3,"Capabilities","str","r"),(4,"Nonce","str","s")],
+ "Hello": [(1,"ClientVersion","str","s"),(2,"DeviceId","str","s"),(3,"Capabilities","str","r"),(4,"Nonce","str","s"),(10,"PullCapable","bool","s")],
  "Auth": [(1,"Token","str","s"),(2,"DeviceId","str","s")],
  "AuthResult": [(1,"Ok","bool","s"),(2,"Error","str","s"),(3,"UserId","u64","s"),(4,"SessionId","str","s"),(5,"ExpiresAt","f64","s")],
  "Ping": [(1,"ClientMs","f64","s")],

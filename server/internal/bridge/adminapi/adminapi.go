@@ -81,17 +81,25 @@ func (a *API) handleInject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var req InjectRequest
+	// 注入面只在内网，但也不接受无界请求体：64KB 上限与 WS 帧同量级。
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad json: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	if req.Kind == 0 || kinds.Layer(req.Kind) == "" || !kinds.IsInternal(req.Kind) && req.Kind >= 600 && req.Kind < 900 {
+	// kind 合法性：拒绝 0、600-899 全预留、>=1000 与内部诊断/控制号段。
+	if req.Kind == 0 || (req.Kind >= 600 && req.Kind < 900) || req.Kind >= 1000 ||
+		req.Kind == 900 || req.Kind == 901 || req.Kind == 990 {
 		http.Error(w, "invalid kind", http.StatusBadRequest)
 		return
 	}
 	payload, err := base64.StdEncoding.DecodeString(req.PayloadB64)
 	if err != nil {
 		http.Error(w, "bad payload_b64: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if len(payload) > 60<<10 {
+		http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
 		return
 	}
 	env := chatpbEnvelope(req, payload)

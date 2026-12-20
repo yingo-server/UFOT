@@ -87,7 +87,7 @@ func (p *Pipe) onReceipt(ctx context.Context, req Req) {
 	}
 	// Receipts are worth keeping: the fan-out plane merges the receipt
 	// lists of one window instead of dropping the older ones.
-	p.fanoutConv(ctx, cid, req.Kind, uint64(cid), pl, dropKeep)
+	p.fanoutConv(ctx, cid, req.Kind, uint64(sender), pl, dropKeep)
 }
 
 // normalizeReceipts accepts both wire forms: {"receipts":[...]} and the
@@ -138,7 +138,7 @@ func (p *Pipe) onTyping(ctx context.Context, req Req) {
 		sig.At = nowMilli()
 	}
 	pl, _ := wire.Marshal(sig)
-	p.fanoutConv(ctx, cid, req.Kind, uint64(cid), pl, dropBestEffort)
+	p.fanoutConv(ctx, cid, req.Kind, uint64(sender), pl, dropBestEffort)
 }
 
 // onPresenceUp is the dispatch entry for kind 400 (PRESENCE_UPDATE, client

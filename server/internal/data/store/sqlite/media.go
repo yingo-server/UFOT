@@ -53,6 +53,23 @@ FROM media_media WHERE media_id = ?`, mediaID).
 	return &m, nil
 }
 
+// GetBySHA256 finds an existing row by content hash (duplicate upload path).
+func (s *mediaStore) GetBySHA256(ctx context.Context, sha string) (*store.Media, error) {
+	var m store.Media
+	err := s.db.QueryRowContext(ctx,
+		`SELECT media_id, uid, mtype, name, size, mime, width, height, duration_ms, status, sha256, created_at, ref_count, thumb_data, thumb_path, waveform
+FROM media_media WHERE sha256 = ? AND sha256 <> '' LIMIT 1`, sha).
+		Scan(&m.MediaID, &m.UID, &m.MType, &m.Name, &m.Size, &m.Mime, &m.Width, &m.Height,
+			&m.DurationMS, &m.Status, &m.SHA256, &m.CreatedAt, &m.RefCount, &m.ThumbData, &m.ThumbPath, &m.Waveform)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("sqlite: media sha %s: %w", sha, store.ErrNotFound)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: media by sha %s: %w", sha, err)
+	}
+	return &m, nil
+}
+
 // mediaSelectCols is the single projection shared by Get and GetMediaBatch —
 // adding a column to media_media must only change this constant.
 const mediaSelectCols = `media_id, uid, mtype, name, size, mime, width, height, duration_ms, status, sha256, created_at, ref_count, thumb_data, thumb_path, waveform`

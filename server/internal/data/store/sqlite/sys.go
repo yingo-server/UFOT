@@ -54,9 +54,11 @@ func (s *sysStore) AllFlags(ctx context.Context) ([]store.Flag, error) {
 // table already exists via store/migrations/hot/sys/0002_reports.sql). The
 // detail string is bounded by the caller; ids + reason enum only.
 func (s *sysStore) InsertReport(ctx context.Context, reporter, targetMsg, targetUser int64, reason int, detail string, at int64) error {
+	// 0002_reports 的列是 (reporter, target_msg, target_user, reason, status,
+	// note, at)；旧 SQL 漏了 note 列名导致 detail 写进 at、at 被丢弃。
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO sys_reports (reporter, target_msg, target_user, reason, status, at)
-VALUES (?, ?, ?, ?, 0, ?)`,
+		`INSERT INTO sys_reports (reporter, target_msg, target_user, reason, status, note, at)
+VALUES (?, ?, ?, ?, 0, ?, ?)`,
 		reporter, targetMsg, targetUser, reason, detail, at)
 	if err != nil {
 		return fmt.Errorf("sqlite: insert report reporter=%d msg=%d: %w", reporter, targetMsg, err)

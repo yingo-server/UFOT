@@ -143,8 +143,10 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
           ) : (
             <>
               <Field label={t('chat.pickUser')} hint={t('chat.directSearchHint')}>
-                {() => (
+                {(id, describedBy) => (
                   <UserSearchBox
+                    id={id}
+                    aria-describedby={describedBy}
                     onPick={setTarget}
                     excludeIds={[selfId]}
                     allowManualId
@@ -170,7 +172,7 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
             </Field>
 
             <Field label={t('chat.pickMembers')} hint={t('chat.groupMembersPlaceholder')}>
-              {() => (
+              {(id, describedBy) => (
                 <>
                   {members.length > 0 ? (
                     <div className="uf-chips" aria-label={t('chat.selectedMembers', { n: members.length })}>
@@ -192,6 +194,8 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
                     </div>
                   ) : null}
                   <UserSearchBox
+                    id={id}
+                    aria-describedby={describedBy}
                     onPick={addMember}
                     excludeIds={[selfId, ...members.map((m) => m.userId)]}
                     allowManualId

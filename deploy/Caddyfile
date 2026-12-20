@@ -149,6 +149,17 @@
 	# ------------------------------------------------------------------
 	# 4) 登录/刷新等用户 HTTP API → 用户层
 	# ------------------------------------------------------------------
+	# 媒体上传（后端允许 20MB，表单开销 21MB）必须在 @api 的 1MB 上限之前
+	# 单独放行，否则所有 >1MB 图片/语音/文件经 Caddy 均 413。
+	handle /api/media/upload {
+		request_body {
+			max_size 21MB
+		}
+		reverse_proxy 127.0.0.1:8080 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
 	@api {
 		path /api/*
 	}
@@ -160,17 +171,6 @@
 		reverse_proxy 127.0.0.1:8080 {
 			header_up X-Real-IP {remote_host}
 		}
-	}
-
-	# 上传预签名路径更严的 body 限制（如启用直传代理）
-	@presign {
-		path /api/v1/media/presign
-	}
-	handle @presign {
-		request_body {
-			max_size 64KB
-		}
-		reverse_proxy 127.0.0.1:8080
 	}
 
 	# ------------------------------------------------------------------

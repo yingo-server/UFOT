@@ -56,12 +56,9 @@ jobs:
           # looks for $REPO_DIR/dist/chatd. Normalize the extracted real
           # artifacts into that expected layout (no builds, just moving the
           # shipped files). Backend-only: there is no SPA in the package.
-          mkdir -p "$ROOT/repo/dist"
-          if [ -f "$ROOT/repo/chatd" ]; then
-            mv "$ROOT/repo/chatd" "$ROOT/repo/dist/chatd"
-          fi
+          # 当前发布包布局为 bin/chatd（旧包才是根 chatd）；install.sh 两种都查。
           echo "=== chatd binary size (real, from release) ==="
-          ls -la "$ROOT/repo/dist/chatd"
+          ls -la "$ROOT/repo/bin/chatd"
           cp -R "$ROOT/repo/deploy" "$ROOT/repo/deploy-run"
           echo "ROOT=$ROOT" >> "$GITHUB_ENV"
           echo "ROOT=$ROOT" >> "$GITHUB_ENV"
@@ -146,7 +143,7 @@ jobs:
           # 安装流程本身不配置 TLS —— TLS 属于额外服务，由部署方自行反代终结。
           # 这里只验证真实二进制能按安装落盘的配置启动并完成 DB 迁移。
           sudo env APP_ENV=dev UFOT_CONFIG="$UFOT_ETC/ufot.toml" \
-            "$ROOT/repo/dist/chatd" --config "$UFOT_ETC/ufot.toml" \
+            "$ROOT/repo/bin/chatd" --config "$UFOT_ETC/ufot.toml" \
             > "$ROOT/chatd-boot.log" 2>&1 &
           PID=$!
           ok=0
@@ -217,7 +214,7 @@ jobs:
             printf 'dev_otp = true\n'
           } > "$SC/chatd.toml"
           sudo env APP_ENV=dev UFOT_CONFIG="$SC/chatd.toml" \
-            "$ROOT/repo/dist/chatd" --config "$SC/chatd.toml" \
+            "$ROOT/repo/bin/chatd" --config "$SC/chatd.toml" \
             > "$ROOT/chatd-load.log" 2>&1 &
           CPID=$!
           ok=0

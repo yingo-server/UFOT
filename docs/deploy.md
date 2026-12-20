@@ -432,12 +432,12 @@ CORS 相关键在 `/etc/ufot/ufot.toml`（改后 `systemctl restart ufot`）：
 
 | 键 | 默认 | 说明 |
 |----|------|------|
-| `cors_mode` | `allow_any` | `allow_any`：反射任意合法 http(s) Origin + `Allow-Credentials: true`（独立前端跨域部署的默认姿态）；`allow_list`：只对 `public_origin` 与 `cors_origins` 精确匹配回 CORS 头（同域托管/受控来源时收紧）；`off`：不回任何 CORS 头 |
+| `cors_mode` | `allow_any` | `allow_any`：反射任意合法 http(s) Origin，但**绝不发 `Allow-Credentials`**（无凭据跨域读取）；需要浏览器 Cookie 凭据（登录/WS 后续 API）必须 `allow_list` 并列出 `public_origin`/`cors_origins`；`allow_list`：精确匹配回 CORS 头并允许凭据；`off`：不回任何 CORS 头 |
 | `cors_origins` | 空 | `allow_list` 模式下的额外 Origin，逗号分隔，如 `https://app.example.com,https://alt.example.com` |
-| `allow_any_origin` | `true` | WS 握手 Origin 校验：`true` 放行任意合法 Origin；独立前端默认保持 `true` |
+| `allow_any_origin` | `true` | WS 握手 Origin 校验：`true` 放行任意合法 Origin；但带 `access_token` Cookie 的浏览器握手仍只接受同 host 或 `public_origin`/`cors_origins`（防 CSWSH） |
 
 - `public_origin` 必须与实际对外域名一致（Cookie Secure/域、CORS 精确匹配、WS 握手都依赖它）。
-- Cookie 是 `HttpOnly; SameSite=Lax`：跨域浏览器客户端必须 `credentials: 'include'`；
+- Cookie 是 `HttpOnly; Secure; SameSite=Lax`（交付模板 `deploy/ufot.toml` 为 `cookie_same_site = "none"` 时依赖 HTTPS `public_origin`）：跨域浏览器客户端必须 `credentials: 'include'`；
   若客户端与后端不同站且浏览器策略阻止第三方 Cookie，最稳妥的是同级子域部署
   （如 `chat.example.com` + `app.example.com`，Cookie 域 `Domain=example.com` 需按部署调整）。
 - WS 握手不受浏览器 CORS 约束，但服务端校验 Origin（见 `allow_any_origin`）。

@@ -36,7 +36,9 @@ type phoneVerifyRequest struct {
 }
 
 type emailLinkRequest struct {
-	Email string `json:"email"`
+	Email        string `json:"email"`
+	CaptchaToken string `json:"captcha_token,omitempty"`
+	Captcha      string `json:"captcha,omitempty"`
 }
 
 type emailPollRequest struct {
@@ -360,7 +362,11 @@ func (s *Service) handleEmailLink(w http.ResponseWriter, r *http.Request) *apiEr
 	now := s.cfg.Now()
 	index := s.idIndex(IDTypeEmail, email)
 	ipHash := s.idIndex(IDTypeIP, s.clientIP(r))
-	if e := s.checkOTPSendAllowed(ctx, IDTypeEmail, index, ipHash, "magic-link", now); e != nil {
+	captchaToken := req.CaptchaToken
+	if captchaToken == "" {
+		captchaToken = req.Captcha
+	}
+	if e := s.checkOTPSendAllowed(ctx, IDTypeEmail, index, ipHash, captchaToken, now); e != nil {
 		return e
 	}
 

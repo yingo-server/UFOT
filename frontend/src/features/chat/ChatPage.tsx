@@ -56,22 +56,31 @@ export function ChatPage() {
 
   const list = messages ?? [];
 
-  // 切会话重置搜索面板。
+  const convIdRef = useRef(convId);
+  convIdRef.current = convId;
+  const searchSeq = useRef(0);
+
+  // 切会话重置搜索面板 + 回复态（replyStore 是全局单例，不清会把旧会话引用带过去）。
   useEffect(() => {
+    searchSeq.current += 1;
     setSearchOpen(false);
     setSearchQuery('');
     setSearchHits([]);
     setSearchBusy(false);
     setSearchDone(false);
+    useReplyStore.getState().setReplyTo(null);
   }, [convId]);
 
   const runSearch = async () => {
     const q = searchQuery.trim();
     if (!q || !convId) return;
+    const seq = ++searchSeq.current;
+    const cid = convId;
     setSearchBusy(true);
     setSearchDone(false);
     try {
       const res = await requestSearchMessages(convId, q, 30);
+      if (seq !== searchSeq.current || cid !== convIdRef.current) return;
       const body = (res.body ?? {}) as Record<string, unknown>;
       const raw = Array.isArray(body.items)
         ? body.items
@@ -94,9 +103,9 @@ export function ChatPage() {
       setSearchHits(hits);
       setSearchDone(true);
     } catch {
-      pushToast(t('error.requestFailed'), 'error');
+      if (seq === searchSeq.current) pushToast(t('error.requestFailed'), 'error');
     } finally {
-      setSearchBusy(false);
+      if (seq === searchSeq.current) setSearchBusy(false);
     }
   };
 
@@ -165,9 +174,12 @@ export function ChatPage() {
       const maxMsgId = current.reduce((max, m) => Math.max(max, m.msgId), 0);
       if (!maxMsgId) return;
       const since = readWatermark.current[convId] ?? 0;
+      // 只对最新一条他人消息发一次回执（打开 200 条历史不再瞬间打 200 帧）。
+      let maxOtherId = 0;
       for (const m of current) {
-        if (m.senderId !== userId && m.msgId > since) sendReceipt(convId, m.msgId, 0);
+        if (m.senderId !== userId && m.msgId > maxOtherId) maxOtherId = m.msgId;
       }
+      if (maxOtherId > since) sendReceipt(convId, maxOtherId, 0);
       readWatermark.current[convId] = Math.max(since, maxMsgId);
       useMsgStore.getState().markRead(convId, maxMsgId);
       useConvStore.getState().clearUnread(convId);
@@ -670,9 +682,12 @@ export function ConversationInfoDialog({
             icon={conv?.pinned ? 'pinOff' : 'pin'}
             onClick={() => {
               const next = !conv?.pinned;
-              togglePinned(convId);
-              pushToast(next ? t('chat.pinned') : t('chat.unpinned'), 'info');
-              void requestPin(convId, 0, next).catch(() => pushToast(t('error.requestFailed'), 'error'));
+              void requestPin(convId, 0, next)
+                .then(() => {
+                  togglePinned(convId);
+                  pushToast(next ? t('chat.pinned') : t('chat.unpinned'), 'info');
+                })
+                .catch(() => pushToast(t('error.requestFailed'), 'error'));
             }}
           >
             {conv?.pinned ? t('chat.unpin') : t('chat.pin')}

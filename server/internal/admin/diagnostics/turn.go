@@ -39,6 +39,20 @@ func ParseTURN(raw string) (transport, addr string, err error) {
 	if raw == "" {
 		return "", "", errors.New("turn url empty")
 	}
+	// 凭据剥离：turn:user:pass@host / turn://user:pass@host 的 userinfo 永不
+	// 进入 addr / 错误信息（diagnostics API 对 ops 可见）。
+	if i := strings.Index(raw, ":"); i >= 0 {
+		head, rest := raw[:i+1], raw[i+1:]
+		rest = strings.TrimPrefix(rest, "//")
+		slashes := ""
+		if strings.HasPrefix(raw[i+1:], "//") {
+			slashes = "//"
+		}
+		if at := strings.LastIndex(rest, "@"); at >= 0 {
+			rest = rest[at+1:]
+		}
+		raw = head + slashes + rest
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return "", "", fmt.Errorf("parse turn url: %w", err)
@@ -64,8 +78,8 @@ func ParseTURN(raw string) (transport, addr string, err error) {
 	if h == "" {
 		return "", "", errors.New("turn url missing host")
 	}
-	if _, err := strconv.Atoi(port); err != nil {
-		return "", "", fmt.Errorf("turn url bad port %q", port)
+	if pnum, aerr := strconv.Atoi(port); aerr != nil || pnum <= 0 || pnum > 65535 {
+		return "", "", errors.New("turn url bad port")
 	}
 	transport = u.Query().Get("transport")
 	if transport == "" {

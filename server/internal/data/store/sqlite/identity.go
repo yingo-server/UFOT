@@ -123,6 +123,9 @@ FROM identity_bans WHERE uid = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: get ban %d: %w", uid, err)
 	}
+	if b.Level <= 0 {
+		return nil, nil // lift record: not an effective ban
+	}
 	if b.Until != 0 && b.Until <= nowUnix() {
 		return nil, nil // expired: lazily ignored (api.go doc)
 	}

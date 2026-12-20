@@ -67,7 +67,8 @@ type Conn struct {
 	send SendFn
 
 	mu        sync.Mutex
-	cursor    int64     // 已确认游标（=max(kind105 累计, kind15.cursor)，§4.2）
+	cursor    int64     // 已发送水位 / Pump 读位置（兼容 Cursor() 观测与既有测试）
+	acked     int64     // 客户端已确认游标（持久化基准；只由 ACK 推进）
 	credit    int       // 剩余发送额度
 	inflight  int       // 已发未 ACK 条数
 	pausedAt  time.Time // credit==0 时刻；零值 = 未 PAUSED
@@ -154,6 +155,7 @@ func (p *Plane) Subscribe(uid int64, dev string, send SendFn) *Conn {
 	defer cancel()
 	if cur, err := p.reader.Cursor(rctx, uid); err == nil && cur > 0 {
 		c.cursor = cur
+		c.acked = cur
 		c.lastAcked = cur
 	}
 	p.mu.Lock()
@@ -261,7 +263,9 @@ func (p *Plane) Pump(ctx context.Context, c *Conn) PumpResult {
 				return res
 			}
 			c.mu.Lock()
-			c.cursor = e.MailboxSeq
+			if e.MailboxSeq > c.cursor {
+				c.cursor = e.MailboxSeq
+			}
 			c.credit--
 			c.inflight++
 			res.Sent++
@@ -335,29 +339,37 @@ func (p *Plane) OnAck(ctx context.Context, c *Conn, cursor int64, n int) error {
 		}
 	}
 	c.mu.Lock()
-	if cursor > c.cursor {
-		c.cursor = cursor
+	oldCursor := c.acked
+	newCursor := oldCursor
+	if cursor > newCursor {
+		newCursor = cursor
 	}
-	// credit 归还量由客户端计数决定，但严格受 inflight（已发未确认）上限
-	// 约束：伪造 n 最多 credit=inflight、inflight=0，不能凭空放大。
+	advanced := newCursor > c.lastAcked
 	grant := n
 	if grant > c.inflight {
 		grant = c.inflight
+	}
+	c.mu.Unlock()
+
+	// 先落盘确认游标，成功后才提交内存状态（失败时客户端重试仍可推进）。
+	if advanced && p.ack != nil {
+		if err := p.ack(ctx, c.uid, newCursor); err != nil {
+			return err
+		}
+	}
+	c.mu.Lock()
+	if newCursor > c.acked {
+		c.acked = newCursor
+	}
+	if advanced {
+		c.lastAcked = newCursor
 	}
 	c.credit += grant
 	c.inflight -= grant
 	if c.credit > 0 {
 		c.pausedAt = time.Time{}
 	}
-	advanced := c.cursor > c.lastAcked
-	if advanced {
-		c.lastAcked = c.cursor
-	}
 	c.mu.Unlock()
-
-	if advanced && p.ack != nil {
-		return p.ack(ctx, c.uid, c.cursor)
-	}
 	return nil
 }
 

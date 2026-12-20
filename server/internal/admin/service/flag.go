@@ -44,17 +44,35 @@ func (s *FlagService) List(ctx context.Context) ([]Flag, error) {
 	return flags, nil
 }
 
+// ValidateFlag checks the pure input constraints (key grammar + JSON value).
+func ValidateFlag(key, value string) error {
+	if !flagKeyRE.MatchString(key) {
+		return fmt.Errorf("%w: invalid flag key", ErrInvalid)
+	}
+	if len(value) > 4096 || !json.Valid([]byte(value)) {
+		return fmt.Errorf("%w: value must be valid JSON (<=4096 bytes)", ErrInvalid)
+	}
+	return nil
+}
+
 // Set validates and writes one flag, then injects a 971 frame. Value must be
-// valid JSON (policy documents are JSON values).
+// valid JSON (policy documents are JSON values). If the 971 fan-out fails the
+// local row is rolled back so DB and nodes/audit never diverge.
 func (s *FlagService) Set(ctx context.Context, actor *identity.Admin, key, value string) (*Flag, error) {
 	if s.store == nil {
 		return nil, ErrNotConfigured
 	}
-	if !flagKeyRE.MatchString(key) {
-		return nil, fmt.Errorf("%w: invalid flag key", ErrInvalid)
+	if err := ValidateFlag(key, value); err != nil {
+		return nil, err
 	}
-	if len(value) > 4096 || !json.Valid([]byte(value)) {
-		return nil, fmt.Errorf("%w: value must be valid JSON (<=4096 bytes)", ErrInvalid)
+	prevValue := ""
+	if list, lerr := s.store.ListFlags(ctx); lerr == nil {
+		for _, f := range list {
+			if f.Key == key {
+				prevValue = f.Value
+				break
+			}
+		}
 	}
 	f, err := auditshim.Do(ctx, s.audit, auditshim.Meta{
 		Actor: actorName(actor), Action: "flag.set", Subject: "flag:" + key,
@@ -66,6 +84,7 @@ func (s *FlagService) Set(ctx context.Context, actor *identity.Admin, key, value
 		if _, err := injectJSON(ctx, s.dispatch, kinds.KindFlagSet, bridgeproxy.Target{}, map[string]any{
 			"key": key, "value": value, "by": actorName(actor),
 		}); err != nil {
+			_ = s.store.SetFlag(ctx, key, prevValue)
 			return nil, err
 		}
 		return &Flag{Key: key, Value: value}, nil

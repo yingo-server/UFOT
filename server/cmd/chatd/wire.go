@@ -158,6 +158,8 @@ func buildRoutes() map[uint32][]router.Target {
 	rt[kinds.KindBlock] = toData("data.user.block")
 	rt[kinds.KindUnblock] = toData("data.user.unblock")
 	rt[kinds.KindSecurityRequest] = toData("data.960")
+	rt[kinds.KindSecurityResult] = toUser("sys.data.result")
+	rt[kinds.KindReport] = toData("data.report")
 	rt[kinds.KindFlagGet] = toData("data.970")
 	rt[kinds.KindFlagSet] = toData("data.971")
 	rt[kinds.KindJobTrigger] = toData("data.980")
@@ -196,7 +198,7 @@ func buildRoutes() map[uint32][]router.Target {
 	rt[kinds.KindWatermark] = toUser("sys.watermark")
 	rt[kinds.KindIdentityResult] = toUser("sys.data.result")
 	rt[kinds.KindFlagResult] = toUser("sys.data.result")
-	rt[kinds.KindJobStatus] = toData("data.981")
+	rt[kinds.KindJobStatus] = toUser("sys.job.status")
 	// 7 RESUME_RESULT / 9 SYNC_RESULT：仅数据层产生，按 user_id 回用户层。
 	rt[kinds.KindResumeResult] = toUser("sys.resume.result")
 	rt[kinds.KindSyncResult] = toUser("sys.sync.result")

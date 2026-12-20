@@ -95,8 +95,8 @@
   --sidebar-bg: #f4f2ee;
 
   --text-primary: #111110;
-  --text-secondary: #625e57;
-  --text-tertiary: #948e84;
+  --text-secondary: #56524b;
+  --text-tertiary: #68635b;
   /* 旧别名 */
   --text: var(--text-primary);
   --text-dim: var(--text-secondary);
@@ -159,8 +159,8 @@
   --sidebar-bg: #08090b;
 
   --text-primary: #f2f1ee;
-  --text-secondary: #adaca7;
-  --text-tertiary: #82817c;
+  --text-secondary: #b8b6b0;
+  --text-tertiary: #9a9892;
   --text: var(--text-primary);
   --text-dim: var(--text-secondary);
   --text-faint: var(--text-tertiary);

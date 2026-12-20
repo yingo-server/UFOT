@@ -40,6 +40,11 @@ type DB struct {
 	sqldriver string
 }
 
+// GetBySHA256 delegates to the media store (duplicate-upload lookup).
+func (db *DB) GetBySHA256(ctx context.Context, sha string) (*store.Media, error) {
+	return db.media.GetBySHA256(ctx, sha)
+}
+
 // ScanOlder delegates to the message reader's archive scan (see msgreader.go).
 // Promotion: DB composes per-domain implementations; *DB satisfies job.HotScanner.
 func (db *DB) ScanOlder(ctx context.Context, cutoff int64, limit int) ([]store.HotMsg, error) {
@@ -112,8 +117,12 @@ func openDriver(driverName, path string) (*DB, error) {
 	// honors the flusher's ACK-after-COMMIT durability promise. The two WAL
 	// sizing pragmas have no DSN key; they are database-wide and applied once
 	// below (journal_size_limit / wal_autocheckpoint persist in the -wal file).
+	// _txlock=immediate: every transaction takes the write lock up front so
+	// read-then-write transactions (CreateConv cid allocation etc.) do not fail
+	// with SQLITE_BUSY_SNAPSHOT under concurrent writers (busy_timeout does
+	// not apply to deferred→write lock upgrades).
 	dsn := fmt.Sprintf("file:%s?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=1"+
-		"&_synchronous=FULL&_auto_vacuum=2&_cache_size=-4000", path)
+		"&_synchronous=FULL&_auto_vacuum=2&_cache_size=-4000&_txlock=immediate", path)
 	db, err := sql.Open(driverName, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)

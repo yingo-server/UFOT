@@ -29,13 +29,13 @@ func NewSampler(period time.Duration) *Sampler {
 // ShouldLog 报告第 n 次同 key 事件是否应记录：前 3 条全记；之后只有
 // 2 的幂次（4、8、16…）才记。每次调用同时推进内部计数。
 func (s *Sampler) ShouldLog(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.counts == nil {
 		s.counts = map[string]int{}
 		s.lastRun = time.Now()
 		s.period = 30 * time.Second
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.decay()
 	n := s.counts[key] + 1
 	s.counts[key] = n

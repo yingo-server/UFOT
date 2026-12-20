@@ -19,6 +19,8 @@ export interface UserSearchBoxProps {
   autoFocus?: boolean;
   /** 允许把输入的数字直接当用户 ID 选用（未设显示名的用户只能这样找到） */
   allowManualId?: boolean;
+  id?: string;
+  'aria-describedby'?: string;
 }
 
 function initialOf(name: string): string {
@@ -32,6 +34,8 @@ export function UserSearchBox({
   ariaLabel,
   autoFocus,
   allowManualId = true,
+  id,
+  'aria-describedby': describedBy,
 }: UserSearchBoxProps) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<UserHit[]>([]);
@@ -102,6 +106,8 @@ export function UserSearchBox({
       <div className="uf-usersearch__box">
         <Icon name="search" size="sm" className="uf-usersearch__icon" />
         <TextInput
+          id={id}
+          aria-describedby={describedBy}
           className="uf-usersearch__input"
           value={query}
           type="search"

@@ -61,6 +61,7 @@ var builtInTrimRules = []builtInRule{
 	{table: "sys_rate_limit_penalty", column: "until", ttl: 0}, // absolute expiry: cutoff = now
 	{table: "identity_refresh", column: "expires_at", ttl: 0},  // ttl 0 = use the row's own expiry
 	{table: "media_media", column: "created_at", ttl: 0},       // ttl 0 = mediaRetentionDays
+	{table: "media_presigns", column: "expires_at", ttl: 0},    // WS presign reservations (300)
 }
 
 // builtInRule is one built-in expiry rule.

@@ -54,6 +54,7 @@ var trimStatements = map[string]string{
 	"identity_login_history": `DELETE FROM identity_login_history WHERE at < ?`,
 	"identity_refresh":       `DELETE FROM identity_refresh WHERE expires_at < ?`,
 	"media_media":            `DELETE FROM media_media WHERE created_at < ? AND ref_count = 0`,
+	"media_presigns":         `DELETE FROM media_presigns WHERE expires_at < ?`,
 }
 
 // TrimTable deletes expired rows of one whitelisted table. The table name is

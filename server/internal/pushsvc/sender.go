@@ -25,8 +25,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/crypto/hkdf"
-
 	"github.com/yingo-server/UFOT/server/internal/pkg/log"
 )
 
@@ -287,21 +285,29 @@ func (s *WebPushSender) encryptPayload(uaPub, authSecret, payload []byte) ([]byt
 	if err != nil {
 		return nil, fmt.Errorf("pushsvc: ecdh: %w", err)
 	}
-	cek := make([]byte, 16)
-	if _, err := io.ReadFull(hkdf.New(sha256.New, shared, authSecret, []byte("Content-Encoding: aes128gcm\x00")), cek); err != nil {
-		return nil, fmt.Errorf("pushsvc: hkdf cek: %w", err)
+	// RFC 8291 §3.3 derivation (not draft-03):
+	//   PRK_key = HMAC-SHA256(auth_secret, ecdh_secret)
+	//   IKM     = HKDF-Expand(PRK_key, "WebPush: info\x00" || ua_pub || as_pub, 32)
+	//   PRK     = HMAC-SHA256(salt, IKM)
+	//   CEK     = HKDF-Expand(PRK, "Content-Encoding: aes128gcm\x00", 16)
+	//   NONCE   = HKDF-Expand(PRK, "Content-Encoding: nonce\x00", 12)
+	prkKey := hmacSum(authSecret, shared)
+	info := make([]byte, 0, len("WebPush: info\x00")+len(uaPub)+len(s.pubBytes))
+	info = append(info, []byte("WebPush: info\x00")...)
+	info = append(info, uaPub...)
+	info = append(info, s.pubBytes...)
+	ikm := expand(prkKey, info, 32)
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, fmt.Errorf("pushsvc: salt: %w", err)
 	}
-	// PRK = HMAC-SHA-256(auth_secret, ecdh_secret) — the RFC 8291 value.
-	prk := hmacSum(authSecret, shared)
+	prk := hmacSum(salt, ikm)
+	cek := expand(prk, []byte("Content-Encoding: aes128gcm\x00"), 16)
 	nonce := expand(prk, []byte("Content-Encoding: nonce\x00"), 12)
 
 	block, err := aesGCM(cek, nonce, payload)
 	if err != nil {
 		return nil, err
-	}
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		return nil, fmt.Errorf("pushsvc: salt: %w", err)
 	}
 	out := make([]byte, 0, len(salt)+4+1+len(s.pubBytes)+len(block))
 	out = append(out, salt...)

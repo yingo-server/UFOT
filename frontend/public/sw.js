@@ -2,7 +2,8 @@
 
 /* install 不自动 skipWaiting：等待页面通过 postMessage 版本协商后接管，避免旧页面/旧订阅被打断。 */
 self.addEventListener('install', () => {
-  /* 等待 SKIP_WAITING 消息 */
+  /* 直接接管：页面侧没有协商发送方，旧 SW 否则永久停在 waiting。 */
+  void self.skipWaiting();
 });
 
 self.addEventListener('message', (event) => {
@@ -77,6 +78,8 @@ self.addEventListener('pushsubscriptionchange', (event) => {
             subscription: subscription.toJSON(),
             previous: event.oldSubscription ? event.oldSubscription.endpoint : undefined,
           }),
+        }).then((res) => {
+          if (!res.ok) throw new Error('subscribe ' + res.status);
         }),
       )
       .catch((err) => {

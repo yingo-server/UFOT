@@ -92,6 +92,22 @@ func cmdAuditVerify(ctx context.Context, e *environment, g globals, args []strin
 // is NULL/empty; every subsequent row must chain onto the previous
 // record_hash. Returns rows scanned and the id of the first bad row (0 = OK).
 func verifyAuditChain(ctx context.Context, db *sql.DB, from, limit int64) (int64, int64, error) {
+	var (
+		scanned  int64
+		expectPv string
+		firstBad int64
+	)
+	if from > 1 {
+		// 增量校验的锚点：id < from 的最后一行的 record_hash。
+		var prev sql.NullString
+		err := db.QueryRowContext(ctx,
+			`SELECT record_hash FROM sys.audit_log WHERE id < $1 ORDER BY id DESC LIMIT 1`, from).Scan(&prev)
+		if err == nil {
+			expectPv = prev.String
+		} else if err != sql.ErrNoRows {
+			return 0, 0, err
+		}
+	}
 	rows, err := db.QueryContext(ctx, `SELECT id, actor, action, subject,
  COALESCE(detail::text, ''), COALESCE(prev_hash, ''), record_hash, at
 FROM sys.audit_log WHERE id >= $1 ORDER BY id ASC LIMIT $2`, from, limit)
@@ -100,11 +116,6 @@ FROM sys.audit_log WHERE id >= $1 ORDER BY id ASC LIMIT $2`, from, limit)
 	}
 	defer rows.Close()
 
-	var (
-		scanned  int64
-		expectPv string
-		firstBad int64
-	)
 	for rows.Next() {
 		var r auditRow
 		if err := rows.Scan(&r.id, &r.actor, &r.action, &r.subject,
@@ -131,6 +142,18 @@ FROM sys.audit_log WHERE id >= $1 ORDER BY id ASC LIMIT $2`, from, limit)
 	}
 	if err := rows.Err(); err != nil {
 		return scanned, firstBad, err
+	}
+	// 窗口恰好装满时，校验下一行是否接在本窗口末行之后（尾部截断检测）。
+	if firstBad == 0 && scanned > 0 && scanned == limit {
+		var nextID int64
+		var nextPv sql.NullString
+		if nerr := db.QueryRowContext(ctx,
+			`SELECT id, COALESCE(prev_hash, '') FROM sys.audit_log WHERE id > ? ORDER BY id ASC LIMIT 1`,
+			from+limit-1).Scan(&nextID, &nextPv); nerr == nil {
+			if nextPv.String != expectPv {
+				return scanned, nextID, nil
+			}
+		}
 	}
 	return scanned, firstBad, nil
 }

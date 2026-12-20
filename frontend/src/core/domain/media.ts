@@ -67,7 +67,9 @@ export async function uploadMedia(file: File): Promise<MediaItem> {
     const pre = await requestMediaPresign(mime, file.size, file.name);
     const info = (pre.body ?? {}) as Record<string, unknown>;
     const mediaId = typeof info.mediaId === 'string' ? info.mediaId : '';
-    const uploadUrl = typeof info.uploadUrl === 'string' ? info.uploadUrl : '';
+    const rawUrl = typeof info.uploadUrl === 'string' ? info.uploadUrl : '';
+    // 只接受同源相对路径；绝不把带 Authorization 的 multipart 发往任意域。
+    const uploadUrl = rawUrl.startsWith('/') && !rawUrl.startsWith('//') ? rawUrl : '';
     if (pre.ok && mediaId && uploadUrl) {
       presignMediaId = mediaId;
       uploadPath = uploadUrl;
@@ -92,9 +94,12 @@ export async function uploadMedia(file: File): Promise<MediaItem> {
       name: file.name,
     };
   } catch (error) {
+    const status = Number((error as { status?: number; code?: number })?.status ?? 0);
     if (presignMediaId) {
       void expireMedia(presignMediaId).catch(() => undefined);
-      // presign 上传被拒时再用普通上传兜底一次（例如 presign 已过期）。
+      // 业务拒绝（400/401/403/413/415 等）不重试，避免浪费配额/掩盖错误；
+      // 仅 presign 失效类（404/409/410）或无状态网络错误用普通上传兜底一次。
+      if (status && status !== 404 && status !== 409 && status !== 410 && status < 500) throw error;
       const retry = new FormData();
       retry.append('file', file, file.name);
       const body = await request<UploadResult>('/api/media/upload', {

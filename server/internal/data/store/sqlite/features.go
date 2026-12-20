@@ -50,6 +50,20 @@ ON CONFLICT(cid, uid) DO UPDATE SET pinned_at = excluded.pinned_at`, cid, by, no
 		return nil
 	}
 	if pinned {
+		// 只允许置顶本会话内真实存在的消息；每会话上限 100 条防表膨胀。
+		var exists int
+		if err := db.QueryRowContext(ctx,
+			`SELECT 1 FROM msg_messages_hot WHERE cid = ? AND msg_id = ?`, cid, msgID).Scan(&exists); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("sqlite: pin message cid=%d msg=%d: %w", cid, msgID, store.ErrNotFound)
+			}
+			return fmt.Errorf("sqlite: check pin message: %w", err)
+		}
+		var cnt int
+		if err := db.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM conv_message_pins WHERE cid = ? AND msg_id <> ?`, cid, msgID).Scan(&cnt); err == nil && cnt >= 100 {
+			return fmt.Errorf("sqlite: pin message cid=%d: too many pinned messages", cid)
+		}
 		_, err := db.ExecContext(ctx,
 			`INSERT INTO conv_message_pins (cid, msg_id, pinned_by, pinned_at) VALUES (?, ?, ?, ?)
 ON CONFLICT(cid, msg_id) DO UPDATE SET pinned_by = excluded.pinned_by, pinned_at = excluded.pinned_at`,
@@ -195,10 +209,17 @@ func (db *DB) GetPresign(ctx context.Context, mediaID string) (uid int64, mime s
 	return
 }
 
-// MarkPresignUsed flips used=1 after the upload consumed the reservation.
+// MarkPresignUsed atomically consumes an unused, unexpired reservation.
+// Returns ErrNotFound when another upload already consumed it or it expired.
 func (db *DB) MarkPresignUsed(ctx context.Context, mediaID string) error {
-	if _, err := db.ExecContext(ctx, `UPDATE media_presigns SET used = 1 WHERE media_id = ?`, mediaID); err != nil {
+	res, err := db.ExecContext(ctx,
+		`UPDATE media_presigns SET used = 1 WHERE media_id = ? AND used = 0 AND expires_at >= ?`,
+		mediaID, time.Now().Unix())
+	if err != nil {
 		return fmt.Errorf("sqlite: use presign %s: %w", mediaID, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("sqlite: use presign %s: %w", mediaID, store.ErrNotFound)
 	}
 	return nil
 }

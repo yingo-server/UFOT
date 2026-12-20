@@ -67,7 +67,7 @@ export class WsClient {
   }
 
   get state(): ConnectionState {
-    if (!this.socket) return 'idle';
+    if (!this.socket) return this.manuallyClosed ? 'closed' : 'idle';
     switch (this.socket.readyState) {
       case WebSocket.OPEN:
         return 'open';
@@ -88,7 +88,14 @@ export class WsClient {
     if (this.socket && this.socket.readyState <= WebSocket.OPEN) return;
     if (Date.now() < this.cooldownUntil) {
       this.options.onState?.('reconnecting', t('ws.rateLimitCooldown'));
-      this.scheduleReconnect();
+      // 冷却重连不能走 scheduleReconnect（manuallyClosed 可能是 close() 留下的
+      // true 会被其首行吞掉）；直接在冷却结束后重新 connect。
+      if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+      const wait = Math.max(50, this.cooldownUntil - Date.now() + 50);
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = null;
+        this.connect();
+      }, wait);
       return;
     }
     this.options.onState?.('connecting');
@@ -157,10 +164,23 @@ export class WsClient {
       if (this.connectTimer) { clearTimeout(this.connectTimer); this.connectTimer = null; }
       this.stopHeartbeat();
       this.socket = null;
-      const willReconnect = !this.manuallyClosed && Date.now() >= this.cooldownUntil;
-      this.options.onState?.(willReconnect ? 'reconnecting' : 'closed', event.reason);
+      const now = Date.now();
+      const cooling = !this.manuallyClosed && now < this.cooldownUntil;
+      const willReconnect = !this.manuallyClosed && !cooling;
+      if (cooling) {
+        // 4290 冷却：断开是预期行为；等冷却结束再 connect（不能标 closed，
+        // 否则没人再触发重连，也绕开 scheduleReconnect 的 manuallyClosed 检查）。
+        this.options.onState?.('reconnecting', event.reason);
+        if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = setTimeout(() => {
+          this.reconnectTimer = null;
+          this.connect();
+        }, Math.max(50, this.cooldownUntil - now + 50));
+      } else {
+        this.options.onState?.(willReconnect ? 'reconnecting' : 'closed', event.reason);
+        if (willReconnect) this.scheduleReconnect();
+      }
       this.options.onClose?.({ code: event.code, reason: event.reason, willReconnect });
-      if (willReconnect) this.scheduleReconnect();
     };
   }
 
@@ -181,17 +201,18 @@ export class WsClient {
     this.options.onState?.('closed');
   }
 
-  /** 发送一帧；返回是否发送成功。 */
-  send(
+  /** 发送一帧；返回分配的帧 id（0 = 未发出）。 */
+  sendWithId(
     kind: number,
     payload?: unknown,
     options: { convId?: number; userId?: number; requestId?: string; ackId?: number } = {},
-  ): boolean {
+  ): number {
     const socket = this.socket;
-    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return 0;
+    const id = this.allocateId();
     const text = encodeFrame({
       kind,
-      id: this.allocateId(),
+      id,
       payload,
       convId: options.convId,
       userId: options.userId,
@@ -200,7 +221,7 @@ export class WsClient {
     });
     if (frameByteLength(text) > WS_MAX_FRAME_BYTES) {
       this.options.onState?.('failed', t('ws.frameTooLarge'));
-      return false;
+      return 0;
     }
     socket.send(text);
     void appendDebug({
@@ -208,7 +229,16 @@ export class WsClient {
       body: text.length > 2000 ? `${text.slice(0, 2000)}…` : text,
       error: `kind=${kind} req=${options.requestId || '-'}`,
     });
-    return true;
+    return id;
+  }
+
+  /** 发送一帧；返回是否发送成功。 */
+  send(
+    kind: number,
+    payload?: unknown,
+    options: { convId?: number; userId?: number; requestId?: string; ackId?: number } = {},
+  ): boolean {
+    return this.sendWithId(kind, payload, options) > 0;
   }
 
   private startHeartbeat(): void {
