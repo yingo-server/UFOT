@@ -15,6 +15,7 @@ import { requestUpdateProfile } from '@/core/store/bridge';
 import { copyText } from '@/features/chat/clipboard';
 import { getLang, setLang, t, useLang } from '@/core/i18n/messages';
 import type { ThemeMode } from '@/core/store/ui';
+import { usePwaStore } from '@/core/pwa/install';
 
 function base64UrlToUint8Array(base64: string): Uint8Array {
   const padding = '='.repeat((4 - (base64.length % 4)) % 4);
@@ -33,6 +34,7 @@ export function SettingsPage() {
   const pushToast = useUiStore((s) => s.pushToast);
   const confirm = useConfirm();
   const conn = useConnStore();
+  const { canInstall, installed, ios, install } = usePwaStore();
 
   const [displayName, setDisplayName] = useState(auth.session?.profile?.display_name ?? '');
   const [currentPassword, setCurrentPassword] = useState('');
@@ -137,7 +139,8 @@ export function SettingsPage() {
       return;
     }
     try {
-      const registration = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+      const registration = await navigator.serviceWorker.ready;
       const subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: base64UrlToUint8Array(env.vapidPublicKey) as BufferSource,
@@ -365,6 +368,27 @@ export function SettingsPage() {
             </Button>
           </div>
           <div className="uf-faint" style={{ marginTop: 'var(--sp-2)' }}>{t('settings.pushHelp')}</div>
+        </section>
+
+        <section className="uf-card">
+          <h3 className="uf-card__title">{t('settings.card.install')}</h3>
+          {installed ? (
+            <div className="uf-row">
+              <Icon name="check" />
+              <span className="uf-grow">{t('settings.installed')}</span>
+            </div>
+          ) : (
+            <>
+              <p className="uf-faint" style={{ margin: '0 0 var(--sp-2)' }}>{t('settings.installHint')}</p>
+              {canInstall ? (
+                <Button icon="download" onClick={() => void install()}>
+                  {t('settings.installButton')}
+                </Button>
+              ) : (
+                <div className="uf-faint">{ios ? t('settings.installIosHint') : t('settings.installManualHint')}</div>
+              )}
+            </>
+          )}
         </section>
 
         <section className="uf-card">

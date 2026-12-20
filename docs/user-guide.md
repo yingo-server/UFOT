@@ -6,11 +6,19 @@ HTTP 字段级细节见 [api-reference.md](api-reference.md)，WS 帧见 [ws-pro
 
 ## 1. 部署服务
 
-1. 到 [Releases](https://github.com/yingo-server/UFOT/releases) 下载产物并校验 SHA256。
-2. `sudo ./deploy/install-interactive` 交互式安装（无 TTY 自动降级为参数模式）。
-3. `sudo systemctl enable --now ufot` 启动；`curl -s https://你的域名/healthz` 应返回
+1. 到 [Releases](https://github.com/yingo-server/UFOT/releases) 下载产物并校验 SHA256、解包：
+   ```bash
+   V=$(curl -fsSL https://api.github.com/repos/yingo-server/UFOT/releases/latest \
+     | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+   curl -fLO https://github.com/yingo-server/UFOT/releases/download/v$V/ufot-v$V-linux-amd64.tar.gz
+   curl -fLO https://github.com/yingo-server/UFOT/releases/download/v$V/SHA256SUMS
+   sha256sum -c SHA256SUMS --ignore-missing && tar -xzf ufot-v$V-linux-amd64.tar.gz
+   ```
+2. `sudo ./deploy/install-interactive` 交互式安装（询问管理员用户名/密码与域名；无 TTY 自动降级为参数模式）。
+3. `sudo systemctl enable --now ufot` 启动（安装脚本默认已启动）；`curl -s https://你的域名/healthz` 应返回
    `{"ok":true,...}`。
-4. 服务器只提供 API/WS，不托管 UI。详细步骤（Caddy、备份、升级）见 [deploy.md](deploy.md)。
+4. 服务器只提供 API/WS，不托管 UI（`frontend/` 是官方 Web 客户端，可独立部署到静态托管）。
+   详细步骤（Caddy、管理员首启、备份、升级）见 [deploy.md](deploy.md)。
 
 ## 2. 验证服务可用
 
@@ -27,8 +35,8 @@ curl -s https://你的域名/api/auth/methods   # 当前开放的登录方式
 1. **配置两个地址**：API base（如 `https://chat.example.com`）与 WS url
    （如 `wss://chat.example.com/ws`）；推荐作为客户端 env/配置项暴露。
 2. **登录**：先 `GET /api/auth/methods` 探测开放的登录方式（四种：手机验证码 / 邮箱
-   魔法链接 / 账号密码 / 游客；由服务端 `policy.json` 的 `auth.methods` 控制，默认全部
-   关闭——部署后至少要打开一种）。登录成功得到会话对象与 `Set-Cookie: access_token`。
+   魔法链接 / 账号密码 / 游客；由服务端 `policy.json` 的 `auth.methods` 控制；模板默认仅
+   开启 `password`，其余默认关闭，按需开启）。登录成功得到会话对象与 `Set-Cookie: access_token`。
 3. **建连收发**：带 Cookie 握手 `wss://…/ws`，按 ws-protocol.md 收发帧；
    媒体走 `POST /api/media/upload`；推送订阅走 `POST /api/push/subscribe`。
 
@@ -38,7 +46,7 @@ curl -s https://你的域名/api/auth/methods   # 当前开放的登录方式
 
 - 四种登录方式由 `policy.json` 热更开关控制，被关闭的方式调用即
   `403 METHOD_DISABLED`。
-- 游客模式无需注册即可获得会话，之后可通过 `POST /api/auth/password/set`（≥10 字符）升级为正式账号。
+- 游客模式无需注册即可获得会话；游客没有邮箱/用户名身份，不能通过 `password/set` 变成可账号密码登录的正式账号——需要正式账号请使用 `/api/auth/register`（`password` 开关开启时）或手机/邮箱验证后设置密码。
 - 多设备：默认单用户 3 台并发设备；`POST /api/auth/refresh` 轮换令牌；
   `POST /api/auth/logout` 登出当前设备。
 - 验证码有频率限制（60s 间隔、单号 5/h + 10/day、单 IP 5/h）；密码登录连续失败 5 次锁定。

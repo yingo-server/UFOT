@@ -18,7 +18,7 @@
 - **要接入一个客户端**：[客户端契约](docs/client-contract.md)
 - **想读代码或参与开发**：架构与协议 → [面向开发者](#面向开发者)
 
-当前版本 **v2.1.0**。v2.1 起前端代码全部移出仓库（架构决策见
+当前版本 **v2.6.3**。`frontend/` 提供官方 Web 客户端（PWA，可安装到主屏幕），部署时可独立托管；
 [docs/architecture.md](docs/architecture.md) 的 ADR）；跨域客户端由 CORS 支持
 （默认 `allow_any`）。容量有明确边界（2 核约 512 并发 / ~3,500 msg/s 工作点，
 见[实测容量](#容量实测非估算)）；过载行为为**显式拒绝**（超限立即失败，不再静默挂起）。
@@ -120,22 +120,25 @@ Windows on ARM / ARM64 暂无产物（缺 mingw CGO 工具链），见 [已知�
 ### 安装
 
 ```bash
-# 1. 下载（版本号见 https://github.com/yingo-server/UFOT/releases）
-V=1.4.0
-curl -LO https://github.com/yingo-server/UFOT/releases/download/v$V/ufot-v$V-linux-amd64.tar.gz
-curl -LO https://github.com/yingo-server/UFOT/releases/download/v$V/SHA256SUMS
+# 1. 下载（自动取最新 tag；也可手动填 V=2.6.3）
+V=$(curl -fsSL https://api.github.com/repos/yingo-server/UFOT/releases/latest \
+  | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+curl -fLO https://github.com/yingo-server/UFOT/releases/download/v$V/ufot-v$V-linux-amd64.tar.gz
+curl -fLO https://github.com/yingo-server/UFOT/releases/download/v$V/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 tar -xzf ufot-v$V-linux-amd64.tar.gz
 
-# 2. 安装（交互式向导；无 TTY 时自动降级为参数模式）
+# 2. 安装（交互式向导会要求管理员用户名/密码与域名；无 TTY 时自动降级为参数模式）
 sudo ./deploy/install-interactive
 
-# 3. 启动
+# 3. 启动（安装向导默认已 enable/start；若用了 --no-start 再执行）
 sudo systemctl enable --now ufot
 ```
 
-首次启动会创建管理员账号并打印一次性的
-TOTP 密钥（用 `journalctl -u ufot | grep otpauth` 查看），请立即在认证器里登记。
+首启用安装时提供的管理员账号/密码创建管理账户（`--admin-user` + `--admin-pass-file`，交互向导会自动处理），
+并在日志打印一次性的 TOTP 密钥（`journalctl -u ufot -n 50 --no-pager | grep otpauth`），
+请立即在认证器中登记。未提供管理员参数的安装不会创建管理员；可重新运行
+`install-interactive` 或按部署手册 §4.3 引导。
 
 ## 部署与升级
 

@@ -121,7 +121,7 @@ sudo ./deploy/install.sh --prefix /opt/ufot --etc /etc/ufot --state /var/lib/ufo
 | 3 | 写环境变量文件（存在则不动） | `/etc/ufot/env`（0600 root:ufot） | `ls -l /etc/ufot/env` |
 | 4 | 生成密钥（存在则跳过，绝不覆盖） | `keys/{jwt_sign_key.pem,admin_jwt_key.pem,ipc_key,hmac_key,pii_key,phone_lookup_key,download_key,upload_secret,audit_chain_key,backup.key}`；`/etc/ufot/backup.key -> keys/backup.key` | `ls -l /etc/ufot/keys`；`openssl pkey -in .../jwt_sign_key.pem -pubout \| openssl dgst -sha256` |
 | 5 | 安装配置（存在则保留；`Caddyfile.reference` 每次覆盖） | `ufot.toml` 0640、`policy.json` 0640、`Caddyfile.reference` 0640；`config/chatd.toml -> ../ufot.toml` | `ls -l /etc/ufot` |
-| 6 | 安装二进制（纯后端，无静态资源） | `/opt/ufot/releases/bootstrap/bin/chatd`；`current -> releases/bootstrap`；`bin -> current/bin` | `ls -l /opt/ufot/current/bin/chatd` |
+| 6 | 安装二进制（纯后端，无静态资源） | `/opt/ufot/releases/bootstrap/bin/{chatd,ufotctl,chatd-pg?}`（后两者随包提供才装）；`current -> releases/bootstrap`；`bin -> current/bin` | `ls -l /opt/ufot/current/bin` |
 | 7 | 安装 unit 与 journald 配额 | `/etc/systemd/system/ufot.service`；`/etc/systemd/journald.conf.d/ufot.conf`（`SystemMaxUse=200M`） | `systemctl cat ufot`；`journalctl --disk-usage` |
 | 8 | `daemon-reload` + `enable --now`（`--no-start` 跳过） | 运行中的 unit | `systemctl is-active ufot` |
 | 9 | 红线自检：`find /etc/ufot /var/lib/ufot -perm /o+rwx` 必须为空，否则 **exit 1** | — | 手工重跑同一条命令 |
@@ -131,7 +131,7 @@ sudo ./deploy/install.sh --prefix /opt/ufot --etc /etc/ufot --state /var/lib/ufo
 （`install_cfg` 会打印「已存在，保持不变」）。所以**升级前先备份 `/etc/ufot`**（§8.1）。
 
 > 第 9 步失败时服务可能已经启动（第 8 步在前）。修完权限重跑脚本即可，不必先停服。
-> `install.sh` **不安装** `adminctl` / `ufotctl`，CLI 安装见 §9.1。
+> 随发布包提供的 `ufotctl` 会由 `install.sh` 安装到 `/opt/ufot/current/bin/ufotctl`（审计校验 timer 依赖它）；`adminctl` 不在安装包内，按 §9.1 单独安装。
 
 ---
 
@@ -834,7 +834,7 @@ sudo shred -u /var/tmp/oc-restore/chatd.db 2>/dev/null || sudo rm -f /var/tmp/oc
 ### 9.1 ufotctl（本机运维，直连 systemd/信号/热库）
 
 `ufotctl` 不说话给网络端口：它读 systemd 状态、给进程发信号、只读打开热库，因此**必须与
-`chatd` 同机、通常用 root 运行**。`install.sh` 不安装 CLI，从发布包或源码装一次：
+`chatd` 同机、通常用 root 运行**。随发布包安装的 `ufotctl` 位于 `/opt/ufot/current/bin/ufotctl`（`install.sh` 已装进 bootstrap release）；推荐软链到 `/usr/local/bin`，`adminctl` 需自行构建安装：
 
 ```bash
 # 从源码构建（任何安装方式都适用）
@@ -1120,7 +1120,7 @@ adminctl --server http://127.0.0.1:7781 audit --since-id $((N-5)) --limit 11 --o
 | # | 差异 | 现象 | 临时绕过 / 上线前要求 |
 |---|---|---|---|
 | A.2 | Prometheus `/metrics` 与 `metrics_listen` 已实现（`cmd/chatd/wire_metrics.go` 监听 9090；Caddy 仅白名单代理） | 本地 `curl 127.0.0.1:9090/metrics` 200；公网 404 | 用 `ufot.toml` 的 `metrics_listen` 配置；Caddy 配置 `UFOT_METRICS_PORT` 与之一致 |
-| A.3 | `install.sh` 只安装 `chatd`，不安装 `adminctl` / `ufotctl` | `command not found` | 按 §9.1 从 `current/bin` 或源码 `install` 到 `/usr/local/bin` |
+| A.3 | 发布包只带 `ufotctl`（`install.sh` 会装到 `current/bin/ufotctl`），不带 `adminctl` | `adminctl: command not found` | 用当前 `adminctl` 源码构建安装；`ufotctl` 可直接 `sudo ln -s /opt/ufot/current/bin/ufotctl /usr/local/bin/`（§9.1） |
 | A.4 | 管理 REST 已挂载：`/api/v1/*` 在 `admin_rest_listen`（默认 `127.0.0.1:7781`） | 启动日志出现 `rest_layer="admin_rest_listen"`，管理 API 由该监听提供（不再有 `not_wired`） | 无需绕过；本机/内网按 §4.4 验证。注意 REST 端口与 `admin_listen`（7780，帧注入）是两个监听 |
 | A.5 | `deploy/ufot.toml` 中部分契约字段当前二进制未消费 | 改了 `metrics_listen`/上传上限等无效果 | 见 §3.1 表后的「消费进度」注记 |
 | A.6 | 后端不托管 UI：`GET /` 返回 JSON 服务描述符，`/admin/` 等 HTML 路径不存在 | 浏览器打开站点首页是 JSON 而非网页（不是故障） | 客户端是独立程序，按 client-contract.md 接入；管理走 `adminctl` / `opchat` / REST |
