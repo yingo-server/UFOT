@@ -270,7 +270,13 @@ func (s *Service) handleRefresh(w http.ResponseWriter, r *http.Request) *apiErro
 	if row.Revoked {
 		return errUnauthorized("REFRESH_REVOKED")
 	}
-	if e := s.checkBan(r.Context(), row.UID); e != nil {
+	// Only a confirmed ban revokes every family. A transient ban-store failure
+	// must fail closed for this request but must not log the user out of all
+	// devices (the old helper mapped DB errors to 403/500 ambiguously).
+	if ban, berr := s.ident.GetBan(r.Context(), row.UID); berr != nil {
+		s.lg.Error("refresh ban lookup failed", "uid", row.UID, "err", berr.Error())
+		return errInternal()
+	} else if ban != nil {
 		_ = s.st.revokeAllForUID(r.Context(), row.UID, "banned", s.cfg.Now().Unix())
 		return errUnauthorized("BANNED")
 	}

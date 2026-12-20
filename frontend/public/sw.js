@@ -48,13 +48,13 @@ self.addEventListener('notificationclick', (event) => {
   const url = convId ? `/#/chats/${convId}` : '/#/chats';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      for (const client of clients) {
-        if ('focus' in client) {
-          /* 聚焦已有窗口并导航到对应会话，而不是只聚焦当前页面 */
-          client.navigate(url);
-          return client.focus();
-        }
-      }
+      // 已打开目标会话的窗口只聚焦，不强行导航/丢失正在编辑的草稿。
+      // 精确匹配 convId（`#/chats/1` 不能匹配 `#/chats/12`）。
+      const route = convId
+        ? new RegExp(`#/chats/${String(convId).replace(/[^0-9]/g, '')}(?:$|[/?#])`)
+        : /#\/chats(?:$|\?)/;
+      const exact = clients.find((c) => typeof c.url === 'string' && route.test(c.url));
+      if (exact && 'focus' in exact) return exact.focus();
       return self.clients.openWindow(url);
     }),
   );

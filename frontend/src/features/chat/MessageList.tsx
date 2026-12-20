@@ -457,13 +457,14 @@ export function MessageList({
   // 首次贴底瞬时完成；之后仅在底部附近跟随新消息（平滑）。
   useLayoutEffect(() => {
     const node = scrollRef.current;
-    if (!node || !atBottom || reduceMotion) return;
+    if (!node || !atBottom) return;
     if (firstScroll.current && messages.length > 0) {
       node.scrollTop = node.scrollHeight;
       firstScroll.current = false;
       return;
     }
-    node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' });
+    // reduced-motion 只把平滑滚动改成瞬时定位，不能跳过贴底逻辑。
+    node.scrollTo({ top: node.scrollHeight, behavior: reduceMotion ? 'auto' : 'smooth' });
   }, [messages, atBottom, reduceMotion]);
 
   // 用户在翻看历史时来了新消息：扩大窗口保持可见区不跳动。

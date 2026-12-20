@@ -127,8 +127,8 @@ cp deploy/install.sh deploy/release.sh deploy/backup.sh deploy/restore.sh deploy
 chmod 0755 "$STAGE/deploy/"*.sh 2>/dev/null || true
 chmod 0755 "$STAGE/deploy/install-interactive" 2>/dev/null || true
 
-# 第三方许可清单随包分发（罪 12.21：Apache-2.0 §4 redistribution 义务）
-for f in "$REPO_DIR/LICENSE" "$REPO_DIR/THIRD_PARTY_LICENSES"; do
+# 第三方许可/声明随包分发（Apache-2.0 §4：LICENSE+NOTICE，MIT/BSD 署名）
+for f in "$REPO_DIR/LICENSE" "$REPO_DIR/NOTICE" "$REPO_DIR/THIRD_PARTY_LICENSES"; do
   [ -f "$f" ] && install -m 0644 "$f" "$STAGE/$(basename "$f")"
 done
 
@@ -229,7 +229,7 @@ fi
 # 5. 记录 last 并清理旧 release（只留 current + last）
 # ---------------------------------------------------------------------------
 $SSH "$TARGET" "set -e
-  if [ -n '$PREV' ] && [ -d '$PREV' ] && [ '$(basename "$PREV")' != '$VERSION' ]; then
+  if [ -n '$PREV' ] && [ -d '$PREV' ] && [ '$PREV' != '$RELEASE_DIR' ]; then
     ln -sfn '$PREV' '$REMOTE_ROOT/last.new'
     mv -Tf '$REMOTE_ROOT/last.new' '$REMOTE_ROOT/last'
   fi
@@ -240,7 +240,7 @@ $SSH "$TARGET" "set -e
   for d in '$REMOTE_ROOT'/releases/*; do
     [ -d \"\$d\" ] || continue
     case \"\$d\" in
-      \"\$keep1\"|\"\$keep2\"|'$REMOTE_ROOT/releases/bootstrap') ;;
+      \"\$keep1\"|\"\$keep2\"|'$REMOTE_ROOT/releases/bootstrap'|'$PREV') ;;
       *) rm -rf \"\$d\" ;;
     esac
   done

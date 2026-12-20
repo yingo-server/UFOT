@@ -32,9 +32,10 @@ sudo cp /etc/ufot/Caddyfile.reference /etc/caddy/Caddyfile
 sudoedit /etc/caddy/Caddyfile          # UFOT_DOMAIN / remote_ip 白名单
 sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl restart caddy
 
-# 5) 首登：先在本机/跳板完成首个账号注册（自动成为管理员）→ /admin/ 开 TOTP
+# 5) 首启引导管理员（首个管理员不是用户注册产物；无 /admin/ 网页）
+#    安装时传 --admin-user --admin-pass-file；从 journalctl -u ufot 取一次性 TOTP secret
+journalctl -u ufot --no-pager | grep -E 'bootstrap|otpauth'
 curl -sI https://chat.example.com/ | head -1        # 200
-curl -s  https://chat.example.com/admin/ | grep -o '<title>[^<]*'
 ```
 
 ---
@@ -59,7 +60,7 @@ curl -s  https://chat.example.com/admin/ | grep -o '<title>[^<]*'
 | `127.0.0.1:8080` | 用户层 HTTP + WebSocket + `GET /`（服务描述符）（`listen`） | Caddy |
 | `127.0.0.1:7780` | 帧注入 AdminAPI（`admin_listen`） | Caddy + IP 白名单 |
 | `127.0.0.1:7781` | 管理 RBAC REST `/api/v1/*`（`admin_rest_listen` 默认值） | Caddy + IP 白名单 |
-| `127.0.0.1:9090` | Prometheus 指标（`metrics_listen`，当前版本未监听，见附录 A.2） | 本机/内网 |
+| `127.0.0.1:9090` | Prometheus 指标（`metrics_listen`，`/metrics` 由 chatd 监听） | 本机/内网 |
 | `22 / 80 / 443` | SSH / ACME / HTTPS | 公网（22 建议源 IP 白名单） |
 
 ---
@@ -73,20 +74,20 @@ cd /root
 sha256sum -c SHA256SUMS
 tar -xzf ufot-<version>-linux-amd64.tar.gz
 cd ufot-<version>
-ls -l dist/chatd deploy/install.sh docs/deploy.md
-sha256sum dist/chatd          # 与发布页 SHA256SUMS 对照
+ls -l bin/chatd bin/ufotctl deploy/install.sh docs/deploy.md
+sha256sum bin/chatd           # 与发布页 SHA256SUMS 对照
 ```
 
 包内布局（`make release-all` 与 `release.sh` 产物一致）：
 
 ```
 ufot-<version>/
-├── dist/chatd                 # 单二进制（纯后端，不含前端产物）
-├── deploy/{install.sh,release.sh,backup.sh,ufot.toml,policy.json,Caddyfile,
-│           systemd/,journald/,keygen/,logrotate.conf}
+├── bin/{chatd,ufotctl,chatd-pg?}   # 纯后端二进制（不含前端产物）
+├── deploy/{install.sh,release.sh,backup.sh,restore.sh,ufot.toml,policy.json,Caddyfile,
+│           systemd/,journald/,keygen/,lib/,logrotate.conf}
 ├── docs/deploy.md
 ├── README.md
-└── LICENSE
+├── LICENSE / NOTICE / THIRD_PARTY_LICENSES
 ```
 
 > **服务器只部署后端**：本仓库不含前端代码（客户端是外部独立程序，见 §「独立前端如何指向本服务」）。
@@ -262,27 +263,18 @@ curl -s  http://127.0.0.1:8080/healthz               # 期望 ok/200
 > unit 已是 `Type=simple`（chatd 不发 sd_notify，见 `deploy/systemd/ufot.service`），
 > 正常 `systemctl start` 即 active；不存在 `Type=notify` 超时问题。
 
-### 4.3 先堵抢注，再开放公网
+### 4.3 首启管理员引导（不是用户注册）
 
-**首个注册账号自动成为管理员**（见 [admin-guide.md](admin-guide.md)）。因此开放公网前必须
-先完成首登，否则任何人都可能抢到管理员：
-
-```bash
-# 方式 A（推荐）：只在本机操作
-ssh -L 8080:127.0.0.1:8080 ops@chat.example.com
-# 浏览器打开 http://127.0.0.1:8080 完成注册
-
-# 方式 B：防火墙临时只放行运维出口 IP
-sudo nft add rule inet filter input tcp dport {80,443} ip saddr != <你的IP> drop
-```
-
-完成 §4.4 后再放开公网。
+**首个管理员由安装时的 `--admin-user --admin-pass-file` 写入 env，首启读取并创建 `adm_admins` 记录**；
+用户面 `/api/auth/register` 只创建聊天账号，不会成为管理员。`install.sh` 把密码文件装到
+`/etc/ufot/admin-bootstrap.pass`（0600 ufot:ufot），首启成功后服务端会删除它；TOTP secret
+只打印一次到 journald。开放公网前请确认已拿到并登记该 secret（无浏览器 `/admin/` 后台）。
 
 ### 4.4 管理员引导（后端无管理 UI，走 CLI/REST）
 
 | 步 | 操作 | 期望结果 |
 |---|---|---|
-| 1 | 用任一客户端（或 curl）以手机号/邮箱注册第一个账号 | 账号创建成功，角色自动为管理员 |
+| 1 | 安装时提供 `--admin-user/--admin-pass-file` 并首启；从 journalctl 取 `otpauth://` 登记 TOTP | `adm_admins` 有 super 管理员，密码文件已被服务端删除 |
 | 2 | `adminctl whoami` 或 `POST /api/v1/login`（password + TOTP） | 首次登录要求绑定 TOTP；**立即抄下一次性恢复码**（服务端只存哈希，丢了只能重置） |
 | 3 | 核对身份与权限（`adminctl whoami` 返回同一管理员） | 角色/RBAC 正确 |
 | 4 | 审计链校验（`adminctl audit --since-id 0 --limit 1` 或 REST） | 返回 ok；记下当前最大 id 作为基线 |
@@ -303,7 +295,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://chat.example.com/metrics   # �
 # 4) 管理 REST 对非白名单 404（从白名单外的机器执行；7781 不直接暴露公网）
 curl -s -o /dev/null -w '%{http_code}\n' https://chat.example.com/api/admin/v1/whoami  # 期望 404
 # 5) 审计链基线
-adminctl --server http://127.0.0.1:7780 audit --since-id 0 --limit 1 --output json
+adminctl --server http://127.0.0.1:7781 audit --since-id 0 --limit 1 --output json
 ```
 
 ---
@@ -819,7 +811,7 @@ journalctl -u ufot -n 50 --no-pager
 # 7) 业务验证（四件事）
 sudo sqlite3 /var/lib/ufot/chatd.db "PRAGMA quick_check;"          # ok
 curl -sI https://chat.example.com/ | head -1                            # 200
-adminctl --server http://127.0.0.1:7780 audit --since-id 0 --limit 5 --output json
+adminctl --server http://127.0.0.1:7781 audit --since-id 0 --limit 5 --output json
 # 管理后台随机抽 3 个会话，确认最近消息时间点 = 备份时刻
 
 # 8) 清理明文
@@ -865,45 +857,45 @@ sudo install -m 0755 /opt/ufot/current/bin/ufotctl /usr/local/bin/ufotctl
 
 全局：`--json`、`--admin-url`、`--token`、`--csrf-token`、`--timeout`（默认 20s）。
 退出码：`0` 成功 / `1` 错误（doctor 有 FAIL）/ `64` 语法 / `77` 未授权或未登录。
-审计链校验没有 CLI 子命令，走管理后台「审计日志 → 校验哈希链」。
+审计链校验用 `ufotctl audit-verify`（需 `UFOT_COLD_DSN`）或管理 REST 审计读取；没有浏览器管理后台。
 
 ### 9.2 adminctl（走管理 API）
 
-> `admin_listen` 默认 `127.0.0.1:7780`，`adminctl` / `ufotctl` 的内置默认地址也是
-> `http://127.0.0.1:7780`，开箱即用；如需连接其它端口（如经 SSH 隧道），显式传 `--server`
+> `admin_listen` 默认 `127.0.0.1:7780`（帧注入面），管理 REST `/api/v1/*` 在
+> `admin_rest_listen` `127.0.0.1:7781`；`adminctl` / `ufotctl` 内置默认地址是 `http://127.0.0.1:7781`；如需连接其它端口（如经 SSH 隧道），显式传 `--server`
 > 或导出环境变量覆盖：
 >
 > ```bash
-> export UFOT_ADMIN_URL=http://127.0.0.1:7780   # 与 ufot.toml 的 admin_listen 一致
+> export UFOT_ADMIN_URL=http://127.0.0.1:7781   # 与 ufot.toml 的 admin_listen 一致
 > ```
 >
 > `adminctl` 的路径前缀是 `/api/v1/*`（不经 Caddy 的 `/api/admin/*` 白名单），因此只在
-> 本机/内网使用；远程运维先开隧道：`ssh -L 7780:127.0.0.1:7780 ops@chat.example.com`。
+> 本机/内网使用；远程运维先开隧道：`ssh -L 7781:127.0.0.1:7781 ops@chat.example.com`。
 
 ```bash
 # 登录（交互式密码 + TOTP；凭据默认落 ~/.config/ufot/adminctl.json）
-adminctl --server http://127.0.0.1:7780 login
+adminctl --server http://127.0.0.1:7781 login
 
 # 我是谁 / 当前 token 是否有效
-adminctl --server http://127.0.0.1:7780 whoami
+adminctl --server http://127.0.0.1:7781 whoami
 
 # 用户查询与封禁（uid 是位置参数；level 1..3，days=0 永久）
-adminctl --server http://127.0.0.1:7780 users list --q alice --limit 20
-adminctl --server http://127.0.0.1:7780 users ban 10086 --level 2 --days 7 --reason "spam"
-adminctl --server http://127.0.0.1:7780 kick 10086
+adminctl --server http://127.0.0.1:7781 users list --q alice --limit 20
+adminctl --server http://127.0.0.1:7781 users ban 10086 --level 2 --days 7 --reason "spam"
+adminctl --server http://127.0.0.1:7781 kick 10086
 
 # 举报队列（status: 0 待处理 / 1 处理中 / 2 已结）
-adminctl --server http://127.0.0.1:7780 reports list --status 0 --limit 20
-adminctl --server http://127.0.0.1:7780 reports handle 42 --action resolve --note "已警告"
+adminctl --server http://127.0.0.1:7781 reports list --status 0 --limit 20
+adminctl --server http://127.0.0.1:7781 reports handle 42 --action resolve --note "已警告"
 
 # 审计游标流（since_id 只进不退；JSON 便于 jq）
-adminctl --server http://127.0.0.1:7780 audit --since-id 0 --limit 100 --output json
+adminctl --server http://127.0.0.1:7781 audit --since-id 0 --limit 100 --output json
 
 # 归档与开关
-adminctl --server http://127.0.0.1:7780 archive status
-adminctl --server http://127.0.0.1:7780 archive run --dry-run
-adminctl --server http://127.0.0.1:7780 flags list
-adminctl --server http://127.0.0.1:7780 flags set registration false
+adminctl --server http://127.0.0.1:7781 archive status
+adminctl --server http://127.0.0.1:7781 archive run --dry-run
+adminctl --server http://127.0.0.1:7781 flags list
+adminctl --server http://127.0.0.1:7781 flags set registration false
 ```
 
 全局开关：`--output json|table`、`--token`（env `UFOT_ADMIN_TOKEN`）、`--csrf-token`、
@@ -1019,7 +1011,7 @@ df -h /var/lib/ufot; df -i /var/lib/ufot
 stat -c '%a %U:%G %n' /var/lib/ufot/chatd.db /var/lib/ufot
 
 # 5) 冷库归档滞后（只影响历史，不影响新消息落热库）
-adminctl --server http://127.0.0.1:7780 archive status
+adminctl --server http://127.0.0.1:7781 archive status
 ```
 
 | 现象 | 原因 | 处置 |
@@ -1040,7 +1032,7 @@ adminctl --server http://127.0.0.1:7780 archive status
 
 ```bash
 # 1) 立即冻结写入风险：开全站只读（后台开关或 adminctl）
-adminctl --server http://127.0.0.1:7780 flags set readonly true
+adminctl --server http://127.0.0.1:7781 flags set readonly true
 
 # 2) 保全现场（顺序很重要：先快照/拷贝，再分析）
 sudo systemctl stop ufot
@@ -1049,7 +1041,7 @@ sudo journalctl -u ufot -n 2000 --no-pager > /var/log/ufot-incident-$(date -u +%
 
 # 3) 定位断点：从 broken_at 往前取 5 条，记录 id/ts/type/prev_hash
 #    （走管理 API，不依赖热库表名；N 换成页面显示的断链 id）
-adminctl --server http://127.0.0.1:7780 audit --since-id $((N-5)) --limit 11 --output json \
+adminctl --server http://127.0.0.1:7781 audit --since-id $((N-5)) --limit 11 --output json \
   | jq -c '.events[] | {id,ts,type,prev_hash}'
 
 # 4) 判断性质（三选一，必须写进事故记录）
@@ -1067,7 +1059,7 @@ adminctl --server http://127.0.0.1:7780 audit --since-id $((N-5)) --limit 11 --o
 {
   date -u; uname -a
   systemctl is-active ufot; systemctl show ufot -p NRestarts -p ExecMainStatus
-  adminctl --server http://127.0.0.1:7780 whoami 2>/dev/null || true
+  adminctl --server http://127.0.0.1:7781 whoami 2>/dev/null || true
   sqlite3 /var/lib/ufot/chatd.db "PRAGMA wal_checkpoint(PASSIVE); PRAGMA quick_check;"
   df -h /var/lib/ufot; du -sh /var/lib/ufot/*
   ss -lntp | grep -E ':(8080|7780|9090)'
@@ -1127,7 +1119,7 @@ adminctl --server http://127.0.0.1:7780 audit --since-id $((N-5)) --limit 11 --o
 
 | # | 差异 | 现象 | 临时绕过 / 上线前要求 |
 |---|---|---|---|
-| A.2 | Prometheus `/metrics` 与 `metrics_listen` 未实现（管理 API 只有 `/api/v1/metrics` 摘要） | Caddy `/metrics` 对白名单内来源 502、对公网 404 | 先从管理 API 取指标；上线前接入 Prometheus handler 并监听 9090 |
+| A.2 | Prometheus `/metrics` 与 `metrics_listen` 已实现（`cmd/chatd/wire_metrics.go` 监听 9090；Caddy 仅白名单代理） | 本地 `curl 127.0.0.1:9090/metrics` 200；公网 404 | 用 `ufot.toml` 的 `metrics_listen` 配置；Caddy 配置 `UFOT_METRICS_PORT` 与之一致 |
 | A.3 | `install.sh` 只安装 `chatd`，不安装 `adminctl` / `ufotctl` | `command not found` | 按 §9.1 从 `current/bin` 或源码 `install` 到 `/usr/local/bin` |
 | A.4 | 管理 REST 已挂载：`/api/v1/*` 在 `admin_rest_listen`（默认 `127.0.0.1:7781`） | 启动日志出现 `rest_layer="admin_rest_listen"`，管理 API 由该监听提供（不再有 `not_wired`） | 无需绕过；本机/内网按 §4.4 验证。注意 REST 端口与 `admin_listen`（7780，帧注入）是两个监听 |
 | A.5 | `deploy/ufot.toml` 中部分契约字段当前二进制未消费 | 改了 `metrics_listen`/上传上限等无效果 | 见 §3.1 表后的「消费进度」注记 |

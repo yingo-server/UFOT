@@ -6,6 +6,7 @@ import { Button } from '@/ui/primitives/controls';
 import { Icon } from '@/ui/primitives/Icon';
 import { useConvStore } from '@/core/store/conv';
 import { useAuthStore } from '@/core/store/auth';
+import { useConnStore } from '@/core/store/bridge';
 import { useProfileStore } from '@/core/store/profiles';
 import { t } from '@/core/i18n/messages';
 import { conversationTitle } from './titleUtil';
@@ -29,6 +30,7 @@ export function ForwardDialog({ open, convId, onClose, onForward }: ForwardDialo
   );
   const [target, setTarget] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const online = useConnStore((s) => s.state === 'open');
 
   // 每次打开重置选择，避免残留上一次的目标。
   useEffect(() => {
@@ -36,7 +38,7 @@ export function ForwardDialog({ open, convId, onClose, onForward }: ForwardDialo
   }, [open]);
 
   const submit = async () => {
-    if (!target || busy) return;
+    if (!target || busy || !online) return;
     setBusy(true);
     try {
       await onForward(target);
@@ -53,13 +55,14 @@ export function ForwardDialog({ open, convId, onClose, onForward }: ForwardDialo
       actions={
         <>
           <Button onClick={onClose}>{t('common.cancel')}</Button>
-          <Button variant="primary" disabled={!target} loading={busy} onClick={() => void submit()}>
+          <Button variant="primary" disabled={!target || !online} loading={busy} onClick={() => void submit()}>
             {t('msg.forward')}
           </Button>
         </>
       }
     >
       <div className="uf-col" style={{ gap: 'var(--sp-2)' }}>
+        {!online ? <p className="uf-faint">{t('conn.disconnected')}</p> : null}
         {targets.length === 0 ? <p className="uf-faint">{t('msg.forwardNoTarget')}</p> : null}
         {targets.map((c) => {
           const active = target === c.convId;

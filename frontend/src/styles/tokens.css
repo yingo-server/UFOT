@@ -127,6 +127,7 @@
   --shadow-composer: 0 2px 12px rgba(17, 17, 16, 0.07), 0 0 1px rgba(17, 17, 16, 0.10);
 
   --error: #c2410c;
+  --danger-bg: #c2410c;
   --accent: var(--error);
   --accent-dark: #9a3412;
   --accent-text: var(--error);
@@ -190,6 +191,7 @@
   --shadow-composer: 0 2px 14px rgba(0, 0, 0, 0.45), 0 0 1px rgba(255, 255, 255, 0.08);
 
   --error: #f87171;
+  --danger-bg: #b91c1c;
   --accent: var(--error);
   --accent-dark: #ef4444;
   --accent-text: var(--error);

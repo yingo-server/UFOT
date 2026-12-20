@@ -171,9 +171,29 @@ func MigrationKey(domain string, version int) string {
 
 // VerifyChecksum checks one migration against an applied map (domain/version
 // key -> stored checksum). Not-applied verifies trivially.
+//
+// The one historical exception is sys/0006 (media_ref_backfill): its original
+// bytes lacked the j.type='object' guard and could fail on scalar $.media
+// rows during upgrade. A deployment that already applied the old bytes records
+// the exact legacy hash below; that hash is accepted while new databases apply
+// the corrected file. Any other mismatch still fails hard.
+var legacyChecksums = map[string]map[string]bool{
+	MigrationKey("sys", 6): {
+		"457e4174831864dadeb1a6b01121eec485df417340f15c7a072169acfcbeabbd": true, // v2.6.1-v2.6.3 legacy
+		"05b5f372a030bcf74b51f574e070553615c165b51151accb9c890dd9c6581539": true, // brief 6a4159a intermediate
+	},
+}
+
 func VerifyChecksum(applied map[string]string, m Migration) bool {
-	cs, ok := applied[MigrationKey(m.Domain, m.Version)]
-	return !ok || cs == m.Checksum
+	key := MigrationKey(m.Domain, m.Version)
+	cs, ok := applied[key]
+	if !ok || cs == m.Checksum {
+		return true
+	}
+	if legacy, ok := legacyChecksums[key]; ok && legacy[cs] {
+		return true
+	}
+	return false
 }
 
 // SortMigrations orders by (domain asc, version asc) and is pure.

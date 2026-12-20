@@ -26,7 +26,7 @@
 .uf-btn--primary:hover:not(:disabled) { background: var(--action-primary); opacity: 0.85; }
 .uf-btn--danger {
   border-color: transparent;
-  background: var(--error);
+  background: var(--danger-bg);
   color: #ffffff;
 }
 .uf-btn--danger:hover:not(:disabled) { opacity: 0.88; }
@@ -123,7 +123,7 @@
   font-size: 11px; font-weight: 600; line-height: 1;
 }
 .uf-badge--blue { background: var(--action-primary); color: var(--action-primary-text); }
-.uf-badge--red { background: var(--error); color: #fff; }
+.uf-badge--red { background: var(--danger-bg); color: #fff; }
 .uf-badge--warn { background: var(--warn); color: #fff; }
 
 /* 头像（仅用于会话条目的首字母；消息行内不使用头像） */
@@ -197,6 +197,6 @@
   from { transform: translateY(12px); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
-.uf-toast--error { background: var(--error); border-color: transparent; color: #fff; }
+.uf-toast--error { background: var(--danger-bg); border-color: transparent; color: #fff; }
 .uf-toast--warn { background: var(--warn); border-color: transparent; color: #fff; }
 .uf-toast--info { background: var(--surface); color: var(--text-primary); }

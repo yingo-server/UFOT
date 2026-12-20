@@ -6,11 +6,10 @@ licensed under the Apache License, Version 2.0 (the "License"); you may not
 use this product except in compliance with the License. A copy of the License
 is included in the LICENSE file at the root of this distribution.
 
-This distribution contains modified versions of the following Apache-2.0
-licensed components; modifications are marked with "UFOT:" comments or noted
-in the repository history:
-- server/internal/proto/gen/chatpb/chatpb.go (hand-maintained wire-compatible
-  codec derived from protoc-gen-go output)
+This distribution contains a hand-maintained, wire-compatible protobuf codec
+at server/internal/proto/gen/chatpb/chatpb.go derived from protoc-gen-go
+output; its provenance and modifications are recorded in the repository
+history and generator (server/internal/proto/gen/gen_chatpb.py).
 
 --------------------------------------------------------------------------------
 THIRD-PARTY NOTICES
@@ -44,6 +43,6 @@ TRADEMARK
 --------------------------------------------------------------------------------
 
 UFOT is an independent project and is not affiliated with, endorsed by,
-or authorized by Discord Inc. "Discord" is a trademark of its respective owner.
-The use of "Discord" in this project name is descriptive only; no trademark
-rights are claimed.
+or authorized by Discord Inc. or any third party. "Discord" is a trademark
+of its respective owner; the UFOT project name does not use any third-party
+mark and no trademark rights are claimed.

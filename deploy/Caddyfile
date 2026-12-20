@@ -102,7 +102,7 @@
 	#    非白名单返回 404 而不是 403 —— 不暴露管理端存在。
 	# ------------------------------------------------------------------
 	@adminApi {
-		path /api/admin/*
+		path /api/admin/* /api/v1/*
 	}
 
 	handle @adminApi {
@@ -122,7 +122,10 @@
 		#     }
 		# }
 
-		reverse_proxy 127.0.0.1:7780 {
+		# 管理 REST 在 7781（/api/v1/*）；7780 是帧注入面，不能收管理 REST。
+		# /api/admin/* 作为对外别名重写到 /api/v1/*。
+		uri replace /api/admin/ /api/v1/
+		reverse_proxy 127.0.0.1:7781 {
 			header_up X-Real-IP {remote_host}
 			transport http {
 				dial_timeout 5s

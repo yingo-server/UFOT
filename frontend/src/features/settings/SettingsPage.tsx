@@ -35,6 +35,7 @@ export function SettingsPage() {
   const conn = useConnStore();
 
   const [displayName, setDisplayName] = useState(auth.session?.profile?.display_name ?? '');
+  const [currentPassword, setCurrentPassword] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
@@ -97,7 +98,8 @@ export function SettingsPage() {
     }
     setPasswordBusy(true);
     try {
-      await auth.setPassword(password);
+      await auth.setPassword(password, currentPassword);
+      setCurrentPassword('');
       setPassword('');
       pushToast(t('auth.passwordUpdated'), 'info');
     } catch (error) {
@@ -259,6 +261,19 @@ export function SettingsPage() {
 
         <section className="uf-card">
           <h3 className="uf-card__title">{t('settings.card.security')}</h3>
+          <Field label={t('settings.currentPasswordLabel')} hint={t('settings.currentPasswordHint')}>
+            {(id, describedBy) => (
+              <TextInput
+                id={id}
+                type="password"
+                value={currentPassword}
+                autoComplete="current-password"
+                enterKeyHint="next"
+                aria-describedby={describedBy}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+              />
+            )}
+          </Field>
           <Field label={t('settings.newPasswordLabel')} hint={t('settings.newPasswordHint')}>
             {(id, describedBy) => (
               <div className="uf-affix">

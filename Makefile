@@ -76,29 +76,32 @@ kinds:
 release:
 	mkdir -p $(DIST_DIR)/bin
 	go build -trimpath -ldflags "-s -w -X main.version=$(shell git describe --tags --always --dirty 2>/dev/null || echo dev)" -o $(DIST_DIR)/bin/$(BIN) ./server/cmd/chatd
+	go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/ufotctl ./server/cmd/ufotctl
 
 # ---------------------------------------------------------------------------
 # release-all: release + 自包含 tar.gz + SHA256SUMS
 #
 # 包内布局与 install.sh 的假设一致（REPO_DIR 的上一级即包根）：
-#   dist/chatd            install.sh 从 dist/ 取二进制
+#   dist/bin/chatd        包内 bin/chatd（install.sh 查找 bin/ 布局）
 #   deploy/*              安装脚本 / unit / 配置样例
 #   docs/deploy.md        部署手册
 # 后端专用包：不含任何前端产物（前端是独立程序，通过 env 指向本服务）。
 # ---------------------------------------------------------------------------
 release-all: release
-	@ver="$$(printf '%s' '$(VERSION)' | tr -c 'A-Za-z0-9._-' '-')"; \
+	@set -e; ver="$$(printf '%s' '$(VERSION)' | tr -c 'A-Za-z0-9._-' '-')"; \
 	stage="$(DIST_DIR)/pkg-$$ver"; \
 	rm -rf "$$stage"; \
-	mkdir -p "$$stage/dist" "$$stage/deploy" "$$stage/docs"; \
-	install -m 0755 "$(DIST_DIR)/$(BIN)" "$$stage/dist/$(BIN)"; \
+	mkdir -p "$$stage/bin" "$$stage/deploy" "$$stage/docs"; \
+	install -m 0755 "$(DIST_DIR)/bin/$(BIN)" "$$stage/bin/$(BIN)"; \
+	[ -f "$(DIST_DIR)/ufotctl" ] && install -m 0755 "$(DIST_DIR)/ufotctl" "$$stage/bin/ufotctl"; \
+	[ -f "$(DIST_DIR)/chatd-pg" ] && install -m 0755 "$(DIST_DIR)/chatd-pg" "$$stage/bin/chatd-pg"; \
 	cp -R deploy/systemd deploy/journald deploy/keygen deploy/lib "$$stage/deploy/"; \
-	for f in install.sh install-interactive release.sh backup.sh ufot.toml policy.json Caddyfile logrotate.conf; do \
+	for f in install.sh install-interactive release.sh backup.sh restore.sh ufot.toml policy.json Caddyfile logrotate.conf; do \
 		cp "deploy/$$f" "$$stage/deploy/$$f"; \
 	done; \
-	chmod 0755 "$$stage/deploy/install.sh" "$$stage/deploy/release.sh" "$$stage/deploy/backup.sh"; \
+	chmod 0755 "$$stage/deploy/install.sh" "$$stage/deploy/release.sh" "$$stage/deploy/backup.sh" "$$stage/deploy/restore.sh" "$$stage/deploy/install-interactive"; \
 	cp docs/deploy.md "$$stage/docs/deploy.md"; \
-	cp README.md LICENSE "$$stage/"; \
+	cp README.md LICENSE NOTICE THIRD_PARTY_LICENSES "$$stage/"; \
 	tar -czf "$(DIST_DIR)/ufot-$$ver-linux-$(ARCH).tar.gz" -C "$$stage" .; \
 	( cd "$(DIST_DIR)" && sha256sum "ufot-$$ver-linux-$(ARCH).tar.gz" > SHA256SUMS ); \
 	echo "release artifact: $(DIST_DIR)/ufot-$$ver-linux-$(ARCH).tar.gz"; \

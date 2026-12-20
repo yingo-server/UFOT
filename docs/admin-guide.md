@@ -13,12 +13,15 @@
 ### 初始化
 
 ```bash
-sudo ./install.sh                    # 部署二进制/单元/配置/密钥
-sudoedit /etc/ufot/ufot.toml # 填写域名、冷库连接、短信供应商
+# 生成临时密码文件（0600）后交互安装；首个管理员只能经 install.sh 显式引导创建
+umask 077; printf '%s' '至少14位的强密码' > /tmp/ufot-admin.pass
+sudo ./deploy/install.sh --admin-user admin --admin-pass-file /tmp/ufot-admin.pass --cold-dsn 'postgres://...'
+rm -f /tmp/ufot-admin.pass
+sudoedit /etc/ufot/ufot.toml      # 填写域名、冷库连接、供应商等
 sudo systemctl enable --now ufot
 ```
 
-首次注册的账号自动成为管理员。**务必立即**：管理后台 → 设置 → 开启 TOTP 二步验证、配置 IP 白名单。
+**首个管理员不是由用户注册产生的**（用户面 `/api/auth/register` 只创建聊天账号）：首启引导读取 `UFOT_ADMIN_USER` / `UFOT_ADMIN_PASS_FILE`，创建 `adm_admins` 记录并把一次性 TOTP secret **只打印一次到 journald**；随后安装脚本把密码文件复制为 `/etc/ufot/admin-bootstrap.pass`，首启成功后服务端删除该文件。请在首次启动日志中取得 `otpauth://`，立即在认证器登记 TOTP，然后从 `/etc/ufot/env` 中移除 `UFOT_ADMIN_USER` / `UFOT_ADMIN_PASS_FILE`（`systemctl restart ufot`）。管理面无浏览器后台：请使用 `adminctl` / `opchat` / 管理 REST（默认 `127.0.0.1:7781`，经 Caddy 白名单反代）。
 
 ## 日常运维
 
@@ -28,25 +31,25 @@ ufotctl backup          # 立即备份（热库 + 配置 + 密钥清单）
 journalctl -u ufot -f   # 跟随日志；-g trace_id=xxx 排查单条消息
 ```
 
-热库 SQLite 保留最近 90 天，每日 04:00 自动归档至冷库，备份每日 05:30 自动执行（策略见 `/etc/ufot/policy.json`，改完 `systemctl reload ufot` 生效）。
+热库 SQLite 保留最近 90 天，每日 04:00 自动归档至冷库，备份每日 05:30 自动执行（策略见 `/etc/ufot/policy.json`，改完 `systemctl reload ufot` 生效）。`ufot-audit-verify.timer` 需要 `UFOT_COLD_DSN`（`--cold-dsn`）；未配置冷库 DSN 时安装脚本**不会启用**该 timer，`ufotctl audit-verify` 也会以退出码 77 明确报“未配置冷库 DSN”，而不是假装校验通过。
 
 ## 内容治理
 
-- **封禁**：后台用户页或 `ufotctl ban <uid> --level 2 --days 7`。封禁立即断开其全部连接并撤销登录凭证
-- **举报**：后台举报队列按时间倒序；普通举报 24h 内处理，涉未成年人/人身威胁 2h 内升级
-- **紧急下架**：涉即时人身危险内容，值班管理员单人可即时下架并全端撤回，事后 24h 补双人复核
-- **广播**：后台编写 → 预览触达人数 → 发送；支持定时
+- **封禁/解封**：`ufotctl ban <uid> --level 2 --days 7` / `ufotctl unban <uid>`（或 `adminctl`）。封禁撤销其 refresh 家族，既有 access 会在过期/下次刷新时被拒绝
+- **举报**：`adminctl reports list|handle` 查看与管理举报队列；普通举报 24h 内处理，涉未成年人/人身威胁 2h 内升级
+- **紧急下架**：值班管理员可经管理 REST/CLI 立即撤回消息并封禁；事后 24h 补双人复核并核对审计链
+- **广播/公告/维护**：`adminctl broadcast preview --text "..."` 预览触达人数，`adminctl broadcast send --text "..."` 发送；公告/维护通过管理 REST `POST /api/v1/announce` / `/api/v1/maintenance`，均写审计
 
 ## 应急
 
 | 场景 | 操作 |
 |---|---|
-| 注册被刷 | 后台开关：禁注册（游客通道同步关闭） |
-| 数据事故 | 后台开关：全站只读（可收不可发），随后排查 |
-| 安全事故 | `sudo systemctl stop ufot`，防火墙只留 SSH，通知用户 |
-| 单用户盗号 | 立即封禁（撤销全部登录凭证），联系用户核实后解封 |
+| 注册被刷 | `ufotctl flags set auth.methods.password=false`（或用管理 REST 设开关；游客开关 `auth.methods.guest` 同步关闭） |
+| 数据事故 | 先备份热库，再按需关闭写入相关开关并排查；`ufotctl doctor` + 日志 |
+| 安全事故 | `sudo systemctl stop ufot`，防火墙只留 SSH，通知用户并保留 `/var/lib/ufot` 证据 |
+| 单用户盗号 | `ufotctl ban <uid> --level 2 --days 7` 封禁并撤销 refresh 家族，联系用户核实后解封 |
 
-以上开关须 5 分钟内可执行；全部操作自动写入审计日志（防篡改哈希链，每日校验）。
+以上开关须 5 分钟内可执行；全部管理操作写入审计日志（防篡改哈希链；配置冷库 DSN 后由 timer 周期校验）。
 
 ## 合规要点
 
@@ -56,18 +59,19 @@ journalctl -u ufot -f   # 跟随日志；-g trace_id=xxx 排查单条消息
 
 ## 升级与回滚
 
-> ⚠️ 未实现：`ufotctl upgrade` / `upgrade --rollback` 尚不存在（CLI 无该子命令）。升级/回滚请手工执行：
+> `server/cmd/ufotctl/upgrade.go` 有升级计划实现与单测，但 `ufotctl` 的 `main.go` **未接入 `upgrade` 子命令**（直接调用会按未知命令退出 64）；`docs/cli-reference.md` 也按此记录。日常升级/回滚请使用已发布的 `deploy/release.sh` 流程（保留 `current` 与 `last` 两个 release 目录，健康检查失败自动回滚）：
 
 ```bash
-# 升级：替换二进制 + 滚动重启（连接优雅排空，用户无感）
-sudo install -m 0755 /opt/ufot/current/bin/ufotctl /usr/local/bin/ufotctl
-sudo install -m 0755 /opt/ufot/current/bin/chatd        /usr/local/bin/chatd
-sudo systemctl restart ufot
+# 升级（在仓库/发布机上，带自动回滚）
+./deploy/release.sh --target root@chat.example.com --skip-build   # 发布包已构建时
 
-# 回滚：切回上一版本二进制后重启
-sudo install -m 0755 /opt/ufot/previous/bin/chatd /usr/local/bin/chatd
+# 手工回滚：切换 current 到 last 后重启
+sudo ln -sfn /opt/ufot/releases/<上一版本> /opt/ufot/current.new
+sudo mv -Tf /opt/ufot/current.new /opt/ufot/current
 sudo systemctl restart ufot
 ```
+
+安装布局中不存在 `/opt/ufot/previous` 目录；回滚点是 `/opt/ufot/last` 指向的 release。
 
 详细架构与开发信息见 [开发文档](README.md)。
 
@@ -84,9 +88,9 @@ sudo systemctl restart ufot
 
 ### TURN 连通性自检
 
-通话沿用「自备 TURN」策略。管理后台新增一键自检（挂在现有诊断面，`GET /api/v1/diagnostics/turn`，需 `metrics.read` 权限）：
+通话沿用「自备 TURN」策略。管理面诊断端点（`GET /api/v1/diagnostics/turn`，需 `metrics.read` 权限，经管理 REST 调用）：
 
 1. 在 chatd 配置加 `turn_url = "turn:turn.example.com:3478?transport=udp"`（或 `turns:`）
-2. reload 后在管理后台诊断页点击「测试 TURN 连通性」；TCP 探测为一次成功连接，UDP 探测发送一个最小 STUN Binding Request，收到任意合法应答即视为存活
+2. `systemctl reload ufot` 后用 `adminctl`/curl 调管理 REST `GET /api/v1/diagnostics/turn` 测试 TURN 连通性；TCP 探测为一次成功连接，UDP 探测发送一个最小 STUN Binding Request，收到任意合法应答即视为存活
 3. 整体预算 3 秒；结果（ok / transport / addr / detail / duration_ms）只在管理面显示，不暴露凭据、不影响用户面
 4. 未配置 `turn_url` 时返回 `ok=false, detail="turn not configured"`，不会报错

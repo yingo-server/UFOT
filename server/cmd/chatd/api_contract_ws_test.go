@@ -251,7 +251,9 @@ func contractWS(s *suite, _ contractUsers) {
 		}
 		if c2, _, _ := dialWS(addr, alice.Token); c2 != nil {
 			defer c2.Close()
-			waitUserSessions(t, s, 5)
+			// MaxConnsPerUser=3: the new Alice connection closes the oldest,
+			// so total live sessions stay <= 3 Alice + Bob = 4 (not 5).
+			waitUserSessions(t, s, 4)
 			mp, _ := (&chatpb.MessagePayload{ClientMsgId: "contract-msg-1", Text: "hello"}).Marshal()
 			_ = writeEnv(c2, &chatpb.Envelope{Id: 11, Kind: kinds.KindMsgSend, RequestId: "contract-send",
 				Target: &chatpb.Envelope_ConvId{ConvId: uint64(cid)}, Payload: mp})
@@ -280,7 +282,7 @@ func contractWS(s *suite, _ contractUsers) {
 		c, _, _ := dialWS(addr, bob.Token)
 		if c != nil {
 			defer c.Close()
-			waitUserSessions(t, s, 6)
+			waitUserSessions(t, s, 5)
 			syncP, _ := (&chatpb.SyncRequest{ConvId: uint64(cid), SinceSeq: 0, Limit: 100}).Marshal()
 			_ = writeEnv(c, &chatpb.Envelope{Id: 21, Kind: kinds.KindSyncRequest, RequestId: "contract-sync",
 				Target: &chatpb.Envelope_ConvId{ConvId: uint64(cid)}, Payload: syncP})
@@ -312,7 +314,7 @@ func contractWS(s *suite, _ contractUsers) {
 		c, _, _ := dialWS(addr, carol.Token)
 		if c != nil {
 			defer c.Close()
-			waitUserSessions(t, s, 7)
+			waitUserSessions(t, s, 6)
 			mp, _ := (&chatpb.MessagePayload{ClientMsgId: "contract-403", Text: "intrude"}).Marshal()
 			_ = writeEnv(c, &chatpb.Envelope{Id: 31, Kind: kinds.KindMsgSend, RequestId: "contract-403",
 				Target: &chatpb.Envelope_ConvId{ConvId: uint64(cid)}, Payload: mp})
@@ -341,7 +343,7 @@ func contractWS(s *suite, _ contractUsers) {
 		c, _, _ := dialWS(addr, alice.Token)
 		if c != nil {
 			defer c.Close()
-			waitUserSessions(t, s, 8)
+			waitUserSessions(t, s, 6)
 			go func() {
 				for i := 0; i < 400; i++ {
 					mp, _ := (&chatpb.MessagePayload{ClientMsgId: fmt.Sprintf("rl-%d", i), Text: "burst"}).Marshal()

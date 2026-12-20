@@ -62,6 +62,10 @@ type Policy struct {
 type AuthConfig struct {
 	// Methods gates the login entry points.
 	Methods AuthMethodsConfig `json:"methods"`
+	// RegisterIPHourlyCap / RegisterIPDailyCap 每源 IP 新账号/新游客配额
+	// （0 使用 authsvc 默认 5/hour、20/day）。
+	RegisterIPHourlyCap int `json:"register_ip_hourly_cap"`
+	RegisterIPDailyCap  int `json:"register_ip_daily_cap"`
 	// MethodsProbePerIPPerMin is the per-IP budget of the public discovery
 	// endpoint (GET /api/auth/methods). 0 = use the built-in default (60/min).
 	MethodsProbePerIPPerMin int `json:"methods_probe_per_ip_per_min"`

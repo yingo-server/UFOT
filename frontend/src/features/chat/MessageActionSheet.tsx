@@ -47,6 +47,8 @@ export function MessageActionSheet({
 }: MessageActionSheetProps) {
   const firstRef = useRef<HTMLButtonElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const pushToast = useUiStore((s) => s.pushToast);
 
   useEffect(() => {
@@ -55,7 +57,7 @@ export function MessageActionSheet({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab') return;
@@ -79,7 +81,8 @@ export function MessageActionSheet({
       document.removeEventListener('keydown', onKey, true);
       previous?.focus?.();
     };
-  }, [onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const copy = async (withTime: boolean) => {
     const time = formatTime(message.sentAt);

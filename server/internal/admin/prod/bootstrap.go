@@ -113,6 +113,15 @@ func BootstrapAdmin(db *sql.DB, cfg admin.Config, opts Options, lg *log.Logger) 
 		"totp_secret", secret,
 		"otpauth", otpauthURI(user, secret),
 		"next", "用该 secret 在认证器中登记后，从环境中移除 "+EnvAdminPassword)
+	// One-shot secret file: remove it after the admin row exists so the
+	// plaintext bootstrap password does not linger on disk.
+	if path := strings.TrimSpace(opts.Getenv(EnvAdminPasswordFile)); path != "" {
+		if rerr := os.Remove(path); rerr != nil && !os.IsNotExist(rerr) {
+			lg.Warn("bootstrap: 删除密码文件失败，请手工移除", "path", path, "err", rerr.Error())
+		} else {
+			lg.Info("bootstrap: 已删除一次性管理员密码文件", "path", path)
+		}
+	}
 	return nil
 }
 

@@ -39,6 +39,17 @@ function openDB(): Promise<IDBDatabase> {
 const pending: DebugEntry[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** 调试日志默认关闭（避免每次请求写 IndexedDB、并把请求体长期留在磁盘）。
+ *  开启：localStorage['ufot.debug']='1'，或打开 #/debug 页面；密码/令牌字段脱敏。 */
+export function debugEnabled(): boolean {
+  try {
+    if (localStorage.getItem('ufot.debug') === '1') return true;
+    return typeof location !== 'undefined' && location.hash.startsWith('#/debug');
+  } catch {
+    return false;
+  }
+}
+
 /** 保留最近 N 条，超出部分按主键（插入顺序）从最旧开始裁剪。 */
 const MAX_ENTRIES = 5000;
 let insertedSincePrune = 0;
@@ -71,6 +82,7 @@ async function prune(db: IDBDatabase): Promise<void> {
 }
 
 export async function appendDebug(entry: DebugEntry): Promise<void> {
+  if (!debugEnabled()) return;
   const e = { ...entry, at: entry.at ?? Date.now() };
   pending.push(e);
   if (flushTimer) return;
@@ -158,7 +170,8 @@ export function summarizeBody(body: unknown, max = 2000): string | undefined {
   else {
     try { text = JSON.stringify(body); } catch { text = String(body); }
   }
-  // strip JWT-like tokens
+  // strip JWT-like tokens and credential fields
   text = text.replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '<jwt>');
+  text = text.replace(/("(?:password|current_password|old_password|new_password|refresh_token|access_token|token|csrf_token)"\s*:\s*)"(?:[^"\\]|\\.)*"/g, '$1"<redacted>"');
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }

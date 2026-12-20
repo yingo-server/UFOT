@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -45,7 +46,7 @@ type Hasher struct {
 	// dummy 是"假哈希"占位：编码非法/用户不存在时对固定盐做完整计算，
 	// 保证错误路径与正常路径耗时一致（防时序枚举，security-spec §2.4）。
 	dummy     string
-	dummyOnce bool
+	dummyOnce sync.Once
 }
 
 // NewHasher 构造。params 为零值时使用安全默认值。
@@ -108,19 +109,17 @@ func (h *Hasher) fakeCompare(password string) {
 
 // ensureDummy 惰性构造一个合法假哈希（使用固定盐，避免每次 rand 开销）。
 func (h *Hasher) ensureDummy() string {
-	if h.dummyOnce {
-		return h.dummy
-	}
-	salt := make([]byte, h.Params.SaltLength)
-	for i := range salt {
-		salt[i] = byte(i + 1)
-	}
-	key := argon2.IDKey([]byte("dummy-password-for-timing"), salt, h.Params.Iterations, h.Params.Memory, h.Params.Parallelism, h.Params.KeyLength)
-	h.dummy = fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
-		argon2.Version, h.Params.Memory, h.Params.Iterations, h.Params.Parallelism,
-		base64.RawStdEncoding.EncodeToString(salt),
-		base64.RawStdEncoding.EncodeToString(key))
-	h.dummyOnce = true
+	h.dummyOnce.Do(func() {
+		salt := make([]byte, h.Params.SaltLength)
+		for i := range salt {
+			salt[i] = byte(i + 1)
+		}
+		key := argon2.IDKey([]byte("dummy-password-for-timing"), salt, h.Params.Iterations, h.Params.Memory, h.Params.Parallelism, h.Params.KeyLength)
+		h.dummy = fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
+			argon2.Version, h.Params.Memory, h.Params.Iterations, h.Params.Parallelism,
+			base64.RawStdEncoding.EncodeToString(salt),
+			base64.RawStdEncoding.EncodeToString(key))
+	})
 	return h.dummy
 }
 

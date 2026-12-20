@@ -43,9 +43,13 @@ func adminKeyPath(cfg *config) string {
 func newAdminREST(cfg *config, hot *sqlite.DB, adminDB *adminstore.DB, cold *pg.ColdDB,
 	pol *policy.Store, key []byte, lg *log.Logger) (*admin.Server, error) {
 
+	signer := adminapi.NewHMACSigner(key)
+	// Bind the nonce into the MAC (hardened canonical form); the loopback
+	// verifier below uses the same setting.
+	signer.BindNonce = true
 	proxy, err := bridgeproxy.New(bridgeproxy.Config{
 		BaseURL:    "http://" + cfg.AdminListen,
-		Authorizer: adminapi.NewHMACSigner(key),
+		Authorizer: signer,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("chatd: admin bridge proxy: %w", err)

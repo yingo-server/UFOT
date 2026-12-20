@@ -229,7 +229,7 @@ func newAssembly(cfg *config, lg *log.Logger) (*assembly, error) {
 		Signals:       neverFires(), // chatd owns signal handling (cross-layer drain order)
 		// Loopback is not an authorization boundary: the injector verifies the
 		// same HMAC the REST layer signs (docs/security-spec.md §3.2).
-		AdminAuth: adminapi.NewHMACAuthorizer([][]byte{adminKey}),
+		AdminAuth: adminapi.NewHMACAuthorizer([][]byte{adminKey}).BindNonce(true),
 	}, br.Peer())
 	if err != nil {
 		return nil, fmt.Errorf("chatd: assemble bridge: %w", err)
@@ -380,6 +380,8 @@ func newAssembly(cfg *config, lg *log.Logger) (*assembly, error) {
 		// The login-method switches live in policy.json ("auth.methods").
 		// The closure reads the LIVE snapshot, so a policy reload (SIGHUP)
 		// flips a login method without a restart.
+		RegisterIPHourlyCap: a.policy.Current().Policy.Auth.RegisterIPHourlyCap,
+		RegisterIPDailyCap:  a.policy.Current().Policy.Auth.RegisterIPDailyCap,
 		Methods: func() authsvc.MethodFlags {
 			m := a.policy.Current().Policy.Auth.Methods
 			return authsvc.MethodFlags{

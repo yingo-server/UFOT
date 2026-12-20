@@ -106,12 +106,12 @@ export async function pollEmailLink(email: string, challengeId?: string): Promis
   }
 }
 
-/** 已登录状态下设置/替换密码（≥10 字符）。 */
-export async function setPassword(password: string): Promise<{ ok: boolean }> {
-  return request<{ ok: boolean }>('/api/auth/password/set', {
+/** 已登录状态下设置/替换密码（≥10 字符）；替换已有密码必须带当前密码。 */
+export async function setPassword(password: string, currentPassword = ''): Promise<Session> {
+  return request<Session>('/api/auth/password/set', {
     method: 'POST',
     base: env.apiBase,
-    body: { password },
+    body: { password, current_password: currentPassword },
   });
 }
 

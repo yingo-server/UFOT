@@ -254,11 +254,11 @@ func TestRegisterQuotaPerIP(t *testing.T) {
 	if code, resp := e.postFrom(t, ip, "/api/auth/register", body, &eb); code != http.StatusTooManyRequests || eb.Code != "REGISTER_RATE_LIMIT" {
 		t.Fatalf("3rd register: %d %s", code, resp)
 	}
-	// An existing account's login probe is not a creation and must not be
-	// throttled by the registration quota.
-	var conflict errorBody
+	// Existing-account probes consume the same per-IP budget before any
+	// identity lookup (no unthrottled account-existence oracle).
+	var limited errorBody
 	if code, resp := e.postFrom(t, ip, "/api/auth/register",
-		`{"email":"q0@example.com","username":"quotaX","password":"correct horse battery"}`, &conflict); code != http.StatusConflict || conflict.Code != "EMAIL_TAKEN" {
+		`{"email":"q0@example.com","username":"quotaX","password":"correct horse battery"}`, &limited); code != http.StatusTooManyRequests || limited.Code != "REGISTER_RATE_LIMIT" {
 		t.Fatalf("existing-email probe after quota: %d %s", code, resp)
 	}
 	// Another IP is unaffected.
@@ -281,9 +281,11 @@ func TestRegisterRefusesBannedEmail(t *testing.T) {
 	if _, err := e.db.DB.Exec(`INSERT INTO identity_bans (uid, level, reason, until, created_by, created_at) VALUES (?, 1, 'test', 0, 'test', ?)`, s.UserID, e.clock.Now().Unix()); err != nil {
 		t.Fatalf("insert ban: %v", err)
 	}
+	// Banned status is not revealed during registration: a banned email gets
+	// the same generic EMAIL_TAKEN conflict as any taken address.
 	var eb errorBody
 	if code, body := e.post(t, "/api/auth/register",
-		`{"email":"banned@example.com","username":"banned2","password":"correct horse battery"}`, &eb); code != http.StatusForbidden || eb.Code != "BANNED" {
+		`{"email":"banned@example.com","username":"banned2","password":"correct horse battery"}`, &eb); code != http.StatusConflict || eb.Code != "EMAIL_TAKEN" {
 		t.Fatalf("banned re-register: %d %s", code, body)
 	}
 }

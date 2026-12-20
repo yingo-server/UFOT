@@ -201,6 +201,7 @@ if [ -n "${UFOT_BACKUP_RSYNC:-}" ]; then
   command -v rsync >/dev/null 2>&1 || die "配置了 UFOT_BACKUP_RSYNC 但缺少 rsync"
   rsync -az --partial --timeout=300 \
     "$BACKUP_DIR/$ENC_FILE" "$BACKUP_DIR/$ENC_FILE.sha256" \
+    "$BACKUP_DIR/$BASE.manifest.json" \
     "${UFOT_BACKUP_RSYNC%/}/"
   OFFSITE_DONE=1
   log "     rsync → $UFOT_BACKUP_RSYNC"
@@ -210,9 +211,11 @@ if [ -n "${UFOT_BACKUP_S3:-}" ]; then
   if command -v aws >/dev/null 2>&1; then
     aws s3 cp "$BACKUP_DIR/$ENC_FILE" "${UFOT_BACKUP_S3%/}/$ENC_FILE" --only-show-errors
     aws s3 cp "$BACKUP_DIR/$ENC_FILE.sha256" "${UFOT_BACKUP_S3%/}/$ENC_FILE.sha256" --only-show-errors
+    aws s3 cp "$BACKUP_DIR/$BASE.manifest.json" "${UFOT_BACKUP_S3%/}/$BASE.manifest.json" --only-show-errors
   elif command -v rclone >/dev/null 2>&1; then
     rclone copyto "$BACKUP_DIR/$ENC_FILE" "${UFOT_BACKUP_S3%/}/$ENC_FILE"
     rclone copyto "$BACKUP_DIR/$ENC_FILE.sha256" "${UFOT_BACKUP_S3%/}/$ENC_FILE.sha256"
+    rclone copyto "$BACKUP_DIR/$BASE.manifest.json" "${UFOT_BACKUP_S3%/}/$BASE.manifest.json"
   else
     die "配置了 UFOT_BACKUP_S3 但既无 aws 也无 rclone"
   fi

@@ -49,6 +49,7 @@ export function UserSearchBox({
     if (timerRef.current) clearTimeout(timerRef.current);
     const keyword = query.trim();
     if (!keyword) {
+      seqRef.current += 1; // 作废在途响应，清空输入后不得回填旧结果
       setResults([]);
       setLoading(false);
       setFailed(false);

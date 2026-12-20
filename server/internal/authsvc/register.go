@@ -37,6 +37,8 @@ import (
 const (
 	actionRegisterHourly = "register_hour"
 	actionRegisterDaily  = "register_day"
+	actionGuestHourly    = "guest_hour"
+	actionGuestDay       = "guest_day"
 )
 
 const (
@@ -121,15 +123,23 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) *apiErr
 	emailIndex := s.idIndex(IDTypeEmail, email)
 	usernameIndex := s.idIndex(IDTypeUsername, normalizeUsername(username))
 
-	// Resolve existing identifiers BEFORE hashing or creating anything: this
-	// (a) answers the frontend's "register, else password-login" probe cheaply,
-	// (b) re-checks the ban of the account that owns the email, so a banned
-	// user cannot re-register the same identity, and (c) keeps the quota /
-	// captcha gate below from ever blocking a normal login probe.
-	if uid, err := s.ident.LookupByIdentity(ctx, IDTypeEmail, emailIndex); err == nil {
-		if e := s.checkBan(ctx, uid); e != nil {
-			return e
-		}
+	// Per-IP quota/captcha runs BEFORE any identity lookup: existing-email /
+	// username probes must consume the same budget and cannot be used as an
+	// unthrottled account-existence oracle.
+	ipHash := s.idIndex(IDTypeIP, s.clientIP(r))
+	captchaToken := req.CaptchaToken
+	if captchaToken == "" {
+		captchaToken = req.Captcha
+	}
+	if e := s.checkRegisterAllowed(ctx, ipHash, captchaToken, s.cfg.Now()); e != nil {
+		return e
+	}
+
+	// Resolve existing identifiers before hashing or creating anything. Do not
+	// reveal ban state here: a taken email (including a banned one) gets the
+	// same generic EMAIL_TAKEN conflict; ban status is only revealed after
+	// successful credential verification on the login endpoint.
+	if _, err := s.ident.LookupByIdentity(ctx, IDTypeEmail, emailIndex); err == nil {
 		return errConflict("EMAIL_TAKEN", "email already registered")
 	} else if !errors.Is(err, store.ErrNotFound) {
 		s.lg.Error("register: email lookup failed", "err", err.Error())
@@ -140,15 +150,6 @@ func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) *apiErr
 	} else if !errors.Is(err, store.ErrNotFound) {
 		s.lg.Error("register: username lookup failed", "err", err.Error())
 		return errInternal()
-	}
-
-	ipHash := s.idIndex(IDTypeIP, s.clientIP(r))
-	captchaToken := req.CaptchaToken
-	if captchaToken == "" {
-		captchaToken = req.Captcha
-	}
-	if e := s.checkRegisterAllowed(ctx, ipHash, captchaToken, s.cfg.Now()); e != nil {
-		return e
 	}
 
 	hash, err := s.hasher.Hash(req.Password)
@@ -194,6 +195,36 @@ func (s *Service) checkRegisterAllowed(ctx context.Context, ipHash, captchaToken
 	}
 	// Captcha from the 2nd creation of the day, only when a verifier is wired
 	// (without one, the per-IP quotas above are the enforcement).
+	if daily.Count >= 2 && s.captcha != nil {
+		if captchaToken == "" {
+			return &apiError{Status: http.StatusBadRequest, Code: "CAPTCHA_REQUIRED", Message: "captcha required"}
+		}
+		if err := s.captcha.Verify(ctx, captchaToken, ""); err != nil {
+			return &apiError{Status: http.StatusBadRequest, Code: "CAPTCHA_INVALID", Message: "captcha verification failed"}
+		}
+	}
+	return nil
+}
+
+// checkGuestAllowed bounds new guest account creation per source IP using the
+// same hourly/daily caps as registration. Reuse of an existing guest device is
+// not counted (the caller checks lookup first).
+func (s *Service) checkGuestAllowed(ctx context.Context, ipHash, captchaToken string, now time.Time) *apiError {
+	subject := ipSubject(ipHash)
+	hourly, err := s.sys.RateLimitIncr(ctx, subject, actionGuestHourly, now.Truncate(time.Hour).Unix())
+	if err != nil {
+		s.lg.Error("guest hourly counter failed", "err", err.Error())
+		return errInternal()
+	}
+	daily, err := s.sys.RateLimitIncr(ctx, subject, actionGuestDay, now.Truncate(24*time.Hour).Unix())
+	if err != nil {
+		s.lg.Error("guest daily counter failed", "err", err.Error())
+		return errInternal()
+	}
+	if hourly.Count > int64(s.cfg.RegisterIPHourlyCap) || daily.Count > int64(s.cfg.RegisterIPDailyCap) {
+		return errRateLimited("GUEST_RATE_LIMIT", time.Hour)
+	}
+	// Captcha from the 2nd new guest of the day when a verifier is wired.
 	if daily.Count >= 2 && s.captcha != nil {
 		if captchaToken == "" {
 			return &apiError{Status: http.StatusBadRequest, Code: "CAPTCHA_REQUIRED", Message: "captcha required"}

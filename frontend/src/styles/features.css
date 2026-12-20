@@ -208,16 +208,19 @@
 /* 消息操作条（低调小图标，hover/focus 显示；触屏常显） */
 .uf-msg__actions {
   display: flex; align-items: center; gap: 2px;
-  opacity: 0; visibility: hidden; pointer-events: none;
-  transition: opacity var(--t-fast), visibility var(--t-fast);
+  /* 不用 visibility:hidden：操作按钮需可 Tab 聚焦（键盘/读屏用户），
+     由 :focus-within 显示；pointer-events 仅限制鼠标误触。 */
+  opacity: 0; pointer-events: none;
+  transition: opacity var(--t-fast);
 }
 .uf-msg:hover .uf-msg__actions,
+.uf-msg:focus-within .uf-msg__actions,
 .uf-msg__actions:focus-within,
-.uf-msg__actions--open { opacity: 1; visibility: visible; pointer-events: auto; }
+.uf-msg__actions--open { opacity: 1; pointer-events: auto; }
 /* 触屏：操作条只留「更多」一个按钮（其余动作走长按/点按弹出的操作面板） */
 .uf-msg__more-touch { display: none; }
 @media (hover: none) {
-  .uf-msg__actions { opacity: 1; visibility: visible; pointer-events: auto; }
+  .uf-msg__actions { opacity: 1; pointer-events: auto; }
   .uf-msg__act:not(.uf-msg__more-touch) { display: none; }
   .uf-msg__more-touch { display: inline-flex; }
 }

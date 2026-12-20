@@ -29,7 +29,7 @@ interface AuthState {
   register: (input: RegisterInput) => Promise<boolean>;
   loginWithPassword: (input: LoginInput) => Promise<boolean>;
   logout: () => Promise<void>;
-  setPassword: (password: string) => Promise<void>;
+  setPassword: (password: string, currentPassword?: string) => Promise<void>;
   updateProfile: (patch: { display_name?: string }) => void;
   clearError: () => void;
   setNotice: (notice: string | null) => void;
@@ -83,11 +83,17 @@ function clearRefreshTimer(): void {
 }
 
 /** 依据会话到期时间排一次续期；失败按网络错误退避重排，鉴权错误回登录态。 */
-function armRefresh(session: Session | null): void {
+let refreshFailures = 0;
+
+function armRefresh(session: Session | null, retryFloorMs = 0): void {
   clearRefreshTimer();
   if (!session) return;
   const lead = 60_000;
-  const delay = Math.max(5_000, session.expires_at - Date.now() - lead);
+  const remaining = session.expires_at - Date.now();
+  // 不要用固定 5s 兜底把「剩余不足 60s 的有效会话」立刻再轮换（跨标签页会触发
+  // 后端整族重放吊销）。过期时：首次立即续期；失败重试按 retryFloorMs 退避，
+  // 避免已过期 + 网络错误时 0ms 死循环。
+  const delay = remaining <= 0 ? retryFloorMs : Math.max(retryFloorMs, remaining - lead, 1_000);
   refreshTimer = setTimeout(() => {
     refreshTimer = null;
     const current = useAuthStore.getState().session;
@@ -95,6 +101,7 @@ function armRefresh(session: Session | null): void {
     refreshOnce(current)
       .then((next) => {
         if (next) {
+          refreshFailures = 0;
           useAuthStore.setState({ session: next, status: 'authenticated' });
           armRefresh(next);
         } else {
@@ -103,13 +110,20 @@ function armRefresh(session: Session | null): void {
         }
       })
       .catch(() => {
-        // 网络抖动：保留会话，稍后再试（不清空，避免误踢）。
-        armRefresh(current);
+        // 网络抖动：保留会话，指数退避后再试（不清空，避免误踢）。
+        refreshFailures = Math.min(refreshFailures + 1, 4);
+        armRefresh(current, Math.min(60_000, 5_000 * 2 ** (refreshFailures - 1)));
       });
   }, Math.min(delay, 2_147_000_000));
 }
 
 async function refreshOnce(session: Session): Promise<Session | null> {
+  // 其它标签页可能已轮换同一 refresh 家族：先采用存储里的新会话，避免拿旧
+  // token 触发后端重放检测（整族吊销）。
+  const stored = loadPersisted();
+  if (stored && stored.refresh_token !== session.refresh_token && stored.expires_at > Date.now()) {
+    return stored;
+  }
   if (!refreshInFlight) {
     refreshInFlight = authApi
       .refreshSession(session.refresh_token)
@@ -226,11 +240,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ session: null, status: 'anonymous' });
   },
 
-  async setPassword(password) {
+  async setPassword(password, currentPassword = '') {
     set({ busy: true, error: null });
     try {
-      await authApi.setPassword(password);
-      set({ busy: false, notice: t('auth.passwordUpdated') });
+      // 服务端修改密码后会撤销全部旧 refresh 家族并为当前设备签发新会话。
+      const session = await authApi.setPassword(password, currentPassword);
+      persist(session);
+      set({ session, status: 'authenticated', busy: false, notice: t('auth.passwordUpdated') });
+      armRefresh(session);
     } catch (error) {
       set({ error: userMessage(error, 'auth.passwordChangeFailed'), busy: false });
       throw error;

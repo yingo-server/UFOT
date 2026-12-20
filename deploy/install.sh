@@ -300,8 +300,11 @@ if [ -n "$DOMAIN" ]; then
   if [ -f "$ETC/ufot.toml" ]; then
     if grep -q '^[[:space:]]*public_origin[[:space:]]*=' "$ETC/ufot.toml"; then
       # 用 awk -v 按字面写入（DOMAIN 已过白名单，不进入 sed 表达式）。
-      awk -v v="$DOMAIN" 'BEGIN{FS=OFS=""} /^[[:space:]]*public_origin[[:space:]]*=/{print "public_origin = \"" v "\""; next} {print}' \
-        "$ETC/ufot.toml" > "$ETC/ufot.toml.tmp" && mv -f "$ETC/ufot.toml.tmp" "$ETC/ufot.toml"
+      ( umask 077; awk -v v="$DOMAIN" 'BEGIN{FS=OFS=""} /^[[:space:]]*public_origin[[:space:]]*=/{print "public_origin = \"" v "\""; next} {print}' \
+        "$ETC/ufot.toml" > "$ETC/ufot.toml.tmp" )
+      chmod 0640 "$ETC/ufot.toml.tmp"
+      chown root:ufot "$ETC/ufot.toml.tmp" 2>/dev/null || true
+      mv -f "$ETC/ufot.toml.tmp" "$ETC/ufot.toml"
       ok "  public_origin = $DOMAIN"
     else
       printf '\npublic_origin = "%s"\n' "$DOMAIN" >> "$ETC/ufot.toml"
@@ -391,11 +394,11 @@ elif [ "$START" -eq 1 ]; then
   # 备份 + 审计链校验 timer（timer 单元 enable；service 由 timer 拉起）
   systemctl enable --now ufot-backup.timer 2>/dev/null \
     || warn "ufot-backup.timer 启用失败（检查 unit 是否安装）"
-  if [ -x "$PREFIX/current/bin/ufotctl" ]; then
+  if [ -x "$PREFIX/current/bin/ufotctl" ] && grep -q '^UFOT_COLD_DSN=.' "$ETC/env" 2>/dev/null; then
     systemctl enable --now ufot-audit-verify.timer 2>/dev/null \
-      || warn "ufot-audit-verify.timer 启用失败（无冷库时可 systemctl disable）"
+      || warn "ufot-audit-verify.timer 启用失败（检查冷库 DSN 与 unit）"
   else
-    warn "未安装 ufotctl：跳过 ufot-audit-verify.timer（审计链校验未启用）"
+    warn "未配置 UFOT_COLD_DSN 或未安装 ufotctl：跳过 ufot-audit-verify.timer（审计链校验未启用）"
     systemctl disable --now ufot-audit-verify.timer 2>/dev/null || true
   fi
   if [ ! -x "$PREFIX/deploy/backup.sh" ]; then

@@ -86,7 +86,7 @@ GET /api/auth/methods    （公开、不鉴权、按 IP 限流 60/min）
 | POST /api/auth/guest | `{"nickname":"可选","device_id":"..."?}` | 会话对象 |
 | POST /api/auth/refresh | `{"refresh_token":"...","device_id":"..."?}` | 会话对象（access/refresh 均轮换） |
 | POST /api/auth/logout | `{}` | `{"ok":true,"revoked":bool}` |
-| POST /api/auth/password/set | `{"password":"..."}`（需登录，≥10 字符） | 会话对象 |
+| POST /api/auth/password/set | `{"password":"...","current_password":"..."}`（需登录，≥10 字符；已有密码凭证时 `current_password` 必填，首次设置可空） | 会话对象（旧 refresh 家族全部吊销并为当前设备重发） |
 
 四个登录端点（phone/code、email/link、password、guest）受 `auth.methods` 开关门控（§2.1）。
 `POST /api/auth/register`（email + username + password 注册）只受 `auth.methods.password`

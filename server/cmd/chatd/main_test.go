@@ -71,6 +71,10 @@ func testConfig(t *testing.T) *config {
 	pol.Auth.Methods.Password = true
 	pol.Auth.Methods.Phone = true
 	pol.Auth.Methods.Email = true
+	// Contract/e2e suites create many guests from 127.0.0.1; keep the default
+	// production quota (5/h) tested in authsvc, not tripped here.
+	pol.Auth.RegisterIPHourlyCap = 1000
+	pol.Auth.RegisterIPDailyCap = 5000
 	// V3_TEST=1：契约测试在 v3 全量开启下运行（enabled=true, percent=100）。
 	// 这是投递链路的守门模式：任何"数据帧被抑制旧直投却没从 mailbox 投出"
 	// 的回归都会在这里以 202/103/102 断言失败的形式暴露。

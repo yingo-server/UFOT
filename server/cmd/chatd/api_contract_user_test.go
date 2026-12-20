@@ -62,7 +62,7 @@ func contractAuth(s *suite) {
 	// --- password/set then password login (phone user) ---
 	const pw = "contract-strong-pw-123"
 	setCode, setBody := s.postJSONAuth("/api/auth/password/set", phoneSess.AccessToken, fmt.Sprintf(`{"password":%q}`, pw))
-	s.expect(http.MethodPost, "/api/auth/password/set", setCode, setBody, http.StatusOK, "200", `"ok":true`)
+	s.expect(http.MethodPost, "/api/auth/password/set", setCode, setBody, http.StatusOK, "200", "access_token", "user_id")
 
 	loginCode, loginBody := s.postJSON("/api/auth/password", fmt.Sprintf(`{"account":%q,"password":%q}`, phone, pw))
 	s.expect(http.MethodPost, "/api/auth/password (correct)", loginCode, loginBody, http.StatusOK, "200", "access_token")

@@ -59,6 +59,9 @@ jobs:
           # 当前发布包布局为 bin/chatd（旧包才是根 chatd）；install.sh 两种都查。
           echo "=== chatd binary size (real, from release) ==="
           ls -la "$ROOT/repo/bin/chatd"
+          # 用当前提交的 deploy/ 覆盖发布包里的旧部署脚本：否则 push deploy/**
+          # 触发时实际验证的是上一个已发布版本，HEAD 的脚本从未被执行。
+          cp -R "$GITHUB_WORKSPACE/deploy/." "$ROOT/repo/deploy/"
           cp -R "$ROOT/repo/deploy" "$ROOT/repo/deploy-run"
           echo "ROOT=$ROOT" >> "$GITHUB_ENV"
           echo "ROOT=$ROOT" >> "$GITHUB_ENV"

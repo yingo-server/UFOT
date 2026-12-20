@@ -616,7 +616,8 @@ function handleFrame(frame: {
       // 未在读这个会话（或页面在后台）时累计未读；静音会话不计数。
       const selfId = useAuthStore.getState().session?.user_id ?? 0;
       const hash = typeof location !== 'undefined' ? location.hash : '';
-      const viewing = hash.includes(`/chats/${convId}`) && typeof document !== 'undefined' && !document.hidden;
+      const activeMatch = /^#\/chats\/(\d+)/.exec(hash);
+      const viewing = Number(activeMatch?.[1] ?? 0) === convId && typeof document !== 'undefined' && !document.hidden;
       if (applied && applied.senderId !== selfId) {
         if (!viewing) useConvStore.getState().bumpUnread(convId);
         if (document.hidden) notifyIncoming(convId, applied as ChatMessage);

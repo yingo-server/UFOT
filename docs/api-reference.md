@@ -203,13 +203,14 @@ HTTP 409
 | 方法 | 路径 | 鉴权 | 请求体 | 成功响应 |
 |------|------|------|--------|---------|
 | POST | /api/auth/password | 无 | `account`、`password`、`captcha?`、`captcha_token?`、`device_id?` | 200 会话对象 |
-| POST | /api/auth/password/set | Bearer/Cookie | `password` | 200 会话对象（重置密码） |
-| POST | /api/auth/guest | 无 | `device_id?`、`nickname?` | 200 会话对象（`guest=true`） |
+| POST | /api/auth/password/set | Bearer/Cookie | `password`、`current_password`（已有密码时必填；首次设置可空） | 200 会话对象（吊销全部旧 refresh 家族并给当前设备重发会话） |
+| POST | /api/auth/guest | 无 | `device_id?`、`nickname?`、`captcha_token?` | 200 会话对象（`guest=true`；新设备按 IP 配额，超限 429 `GUEST_RATE_LIMIT`） |
 | POST | /api/auth/refresh | refresh_token | `refresh_token`、`device_id?` | 200 会话对象（轮换 refresh） |
 | POST | /api/auth/logout | Bearer/Cookie | 无 | 200 |
 
 - 密码登录账号锁定：连续失败 5 次 → 15m/1h/24h 递增，返回 `ACCOUNT_LOCKED`（429）。
-- `password/set` 密码长度 `< 10` 字符 → 400 `WEAK_PASSWORD`（`minPasswordLen=10`）。
+- `password/set` 密码长度 `< 10` 字符 → 400 `WEAK_PASSWORD`（`minPasswordLen=10`）；已有凭证未带当前密码 → 403 `CURRENT_PASSWORD_REQUIRED`；当前密码错误 → 403 `INVALID_CURRENT_PASSWORD`。
+- `password/set` 成功后吊销全部旧 refresh 家族，并在响应中为当前设备签发新的会话对象与 Cookie。
 - `refresh` 检测到 refresh 令牌重放（旧令牌再用）→ 401 `REFRESH_REPLAY`，整族令牌吊销。
 - 密码错误 / 账号不存在统一 `INVALID_CREDENTIALS`（防枚举，等时 argon2id 假校验）。
 
@@ -486,7 +487,7 @@ HTTP 200
 
 ## 7. WS 帧协议实测（v2.1.0 生产 2026-11-23）
 
-握手：`GET /ws`，带 `Cookie: access_token=…`（也接受 `?token=`，但浏览器客户端只用 Cookie）。
+握手：`GET /ws`，仅接受 `Cookie: access_token=…`，或非浏览器客户端用 `Sec-WebSocket-Protocol: bearer, <access_token>`；**禁止 `?token=` query 传递**（会被计入 URL 日志）。
 `HTTP/1.1 101 Switching Protocols` 即建连成功（实测响应含 `Server: Caddy`，生产经 Caddy 反代）。
 
 帧格式（`server/internal/user/net/frame/codec.go`）：首字节 `{` = JSON 形态，否则 protobuf。

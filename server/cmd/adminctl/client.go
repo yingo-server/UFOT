@@ -86,7 +86,9 @@ func newClient(g globals) (*client, error) {
 	c := &client{
 		base:  strings.TrimRight(g.Server, "/"),
 		token: g.Token, csrf: g.CSRF, idem: g.IdemKey,
-		client: &http.Client{Timeout: 15 * time.Second},
+		// Double-submit cookie name must match admin/middleware/csrf.go.
+		csrfCookie: "oc_admin_csrf",
+		client:     &http.Client{Timeout: 15 * time.Second},
 	}
 	if c.base == "" {
 		return nil, &usageError{msg: "admin server URL is empty"}

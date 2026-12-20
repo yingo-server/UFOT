@@ -327,6 +327,24 @@ func (s *Service) Add(ctx context.Context, uid int64, sub Subscription) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// DB Upsert 将 endpoint_hash 唯一行重认领到新 uid；内存索引必须同步清理
+	// 其它账号持有的同一 endpoint，否则旧账号仍会向已切号的浏览器推送。
+	for other, list := range s.subs {
+		if other == uid {
+			continue
+		}
+		kept := list[:0]
+		for _, x := range list {
+			if x.Endpoint != sub.Endpoint {
+				kept = append(kept, x)
+			}
+		}
+		if len(kept) == 0 {
+			delete(s.subs, other)
+		} else {
+			s.subs[other] = kept
+		}
+	}
 	list := s.subs[uid]
 	for i := range list {
 		if list[i].Endpoint == sub.Endpoint {

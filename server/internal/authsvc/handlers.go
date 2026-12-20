@@ -4,9 +4,12 @@ package authsvc
 // handlers live in otp.go, the refresh / logout handlers in tokens.go.
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"unicode"
+
+	"github.com/yingo-server/UFOT/server/internal/data/store"
 )
 
 type passwordRequest struct {
@@ -22,12 +25,16 @@ type passwordRequest struct {
 }
 
 type guestRequest struct {
-	DeviceID string `json:"device_id,omitempty"`
-	Nickname string `json:"nickname,omitempty"`
+	DeviceID     string `json:"device_id,omitempty"`
+	Nickname     string `json:"nickname,omitempty"`
+	CaptchaToken string `json:"captcha_token,omitempty"`
+	Captcha      string `json:"captcha,omitempty"`
 }
 
 type passwordSetRequest struct {
-	Password string `json:"password"`
+	Password        string `json:"password"`
+	CurrentPassword string `json:"current_password,omitempty"`
+	OldPassword     string `json:"old_password,omitempty"`
 }
 
 // handlePasswordLogin authenticates account + password (account may be a
@@ -128,6 +135,24 @@ func (s *Service) handleGuest(w http.ResponseWriter, r *http.Request) *apiError 
 		}
 		deviceID = id
 	}
+	// Self-service guest creation is bounded per source IP just like
+	// registration: a new device id otherwise mints unlimited accounts/sessions
+	// (rate-limit counters + captcha from the 2nd creation of the day). Reusing
+	// an existing guest device is not creation and is not counted.
+	guestIndex := s.idIndex(IDTypeGuest, deviceID)
+	if _, lerr := s.ident.LookupByIdentity(ctx, IDTypeGuest, guestIndex); errors.Is(lerr, store.ErrNotFound) {
+		ipHash := s.idIndex(IDTypeIP, s.clientIP(r))
+		captchaToken := req.CaptchaToken
+		if captchaToken == "" {
+			captchaToken = req.Captcha
+		}
+		if e := s.checkGuestAllowed(ctx, ipHash, captchaToken, s.cfg.Now()); e != nil {
+			return e
+		}
+	} else if lerr != nil {
+		s.lg.Error("guest identity lookup failed", "err", lerr.Error())
+		return errInternal()
+	}
 	name := sanitizeNickname(req.Nickname)
 	uid, isNew, display, e := s.resolveUser(ctx, IDTypeGuest, deviceID, true, name)
 	if e != nil {
@@ -163,6 +188,28 @@ func (s *Service) handlePasswordSet(w http.ResponseWriter, r *http.Request) *api
 		return errBadRequest("password too long")
 	}
 	ctx := r.Context()
+	// Re-authentication (security-spec §2.4): replacing an existing password
+	// requires the current password. First-time provisioning on an account with
+	// no credential yet (OTP/guest-created) has nothing to verify here.
+	current := req.CurrentPassword
+	if current == "" {
+		current = req.OldPassword
+	}
+	existing, cerr := s.st.credential(ctx, id.UserID)
+	if cerr == nil {
+		if current == "" {
+			return &apiError{Status: http.StatusForbidden, Code: "CURRENT_PASSWORD_REQUIRED",
+				Message: "current password required to change password"}
+		}
+		ok, verr := s.hasher.Verify(current, existing)
+		if verr != nil || !ok {
+			return &apiError{Status: http.StatusForbidden, Code: "INVALID_CURRENT_PASSWORD",
+				Message: "current password is incorrect"}
+		}
+	} else if !errors.Is(cerr, store.ErrNotFound) {
+		s.lg.Error("credential lookup failed", "err", cerr.Error())
+		return errInternal()
+	}
 	hash, err := s.hasher.Hash(req.Password)
 	if err != nil {
 		s.lg.Error("hash password failed", "err", err.Error())
@@ -177,8 +224,13 @@ func (s *Service) handlePasswordSet(w http.ResponseWriter, r *http.Request) *api
 		s.lg.Warn("revoke families after password change failed", "err", err.Error())
 	}
 	s.lg.Info("password set", "uid", id.UserID)
-	s.writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-	return nil
+	// Issue a fresh pair for the calling device so a legitimate password
+	// change does not log the operator out; old families are revoked above.
+	display := ""
+	if u, gerr := s.ident.GetUser(ctx, id.UserID); gerr == nil && u != nil {
+		display = u.DisplayName
+	}
+	return s.issueSession(w, ctx, id.UserID, id.DeviceID, "", false, false, display)
 }
 
 // sanitizeNickname keeps guest display names printable and short.

@@ -133,16 +133,15 @@ VAPID ES256 JWT / aes128gcm 下发，并接到数据层 flusher 的每条已提�
 
 ## 运维注意
 
-### 11. 升级到 v1.1 必须做一次热库 auto_vacuum 转换 —— 已修（自动化）
+### 11. 升级到 v1.1 必须做一次热库 auto_vacuum 转换 —— 部分未接入
 
-`ufotctl upgrade`（v1.4 新增）启动检测 `auto_vacuum=0` 自动生成一次性
-迁移计划（停服 → 备份 → `PRAGMA auto_vacuum=INCREMENTAL; VACUUM;` → 校验返回 2），
-`--run` 执行、默认 dry-run。手工路径 `docs/deploy.md §7.4` 保留为回退手段。
+`server/cmd/ufotctl/upgrade.go` 有升级计划实现（默认 dry-run），但 `ufotctl` 的 `main.go`
+尚未接入 `upgrade` 子命令，直接调用会退出 64。升级/回滚请用 `deploy/release.sh`
+（`current`/`last` 保留与自动回滚）或 `docs/deploy.md §7.4` 手工路径。
 
-### 12. 旧版 `thumb_data` 需要手工迁移 —— 已修（自动化）
+### 12. 旧版 `thumb_data` 迁移 —— `ufotctl upgrade` 未接入
 
-并入 `ufotctl upgrade`（默认 dry-run，`--run` 执行）。独立的
-`ufotctl migrate thumbs --dry-run/--run` 仍可用。
+`ufotctl migrate thumbs --dry-run/--run` 可用；`ufotctl upgrade` 的 thumb 步骤目前不能经 CLI 触发。
 
 ## 容量：扇出写放大是主要约束 —— 未解决（S-1/S-2 缺口，转入架构重设专项）
 

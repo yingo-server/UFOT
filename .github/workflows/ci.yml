@@ -209,7 +209,7 @@ jobs:
               go build -trimpath -ldflags "$LDF" -o "stage/ufotctl" ./server/cmd/ufotctl
           fi
           mkdir -p stage/bin stage/docs stage/deploy
-          cp README.md LICENSE stage/
+          cp README.md LICENSE NOTICE THIRD_PARTY_LICENSES stage/
           # 二进制统一放 stage/bin/：与 deploy/release.sh 的 $1/bin/chatd 布局
           # 及 install.sh 的安装布局一致（曾因包根 vs bin/ 不一致导致换版失败）。
           mkdir -p stage/bin && mv stage/chatd stage/bin/chatd 2>/dev/null || true

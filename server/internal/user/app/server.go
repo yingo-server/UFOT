@@ -151,6 +151,21 @@ func New(cfg Config, authn AuthnFunc, peer transport.Peer) (*Server, error) {
 		done:   make(chan struct{}),
 	}
 	acc.OnConnect = func(c *ws.Conn) {
+		// Per-uid connection cap (security-spec §2.3: default 3). Close the
+		// oldest connection when a new one would exceed the cap.
+		if maxConns := srv.pol.Snapshot().MaxConnsPerUser; maxConns > 0 {
+			if existing := sess.GetByUser(c.UserID()); len(existing) >= maxConns {
+				var oldest session.Conn
+				for _, conn := range existing {
+					if oldest == nil || conn.ID() < oldest.ID() {
+						oldest = conn
+					}
+				}
+				if oldest != nil {
+					_ = oldest.Close()
+				}
+			}
+		}
 		if err := sess.Register(c); err != nil {
 			if logger != nil {
 				logger.Warn("session register failed", "conn", c.ID(), "err", err.Error())
