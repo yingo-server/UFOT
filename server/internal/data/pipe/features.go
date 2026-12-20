@@ -2,8 +2,12 @@ package pipe
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
+	"net/url"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/yingo-server/UFOT/server/internal/data/cache"
@@ -271,3 +275,205 @@ func (p *Pipe) onBlock(ctx context.Context, req Req) {
 
 // store import kept for doc references in signatures.
 var _ = store.ErrNotFound
+
+// onBlockList answers 940 op6: the authenticated user's blocked uid list.
+func (p *Pipe) onBlockList(ctx context.Context, req Req, uid uint64, requestID string) {
+	if uid <= 0 {
+		p.reply(buildErrEnv(req, 401, "unauthenticated"))
+		return
+	}
+	type lister interface {
+		ListBlocked(ctx context.Context, uid int64) ([]int64, error)
+	}
+	body := []byte(`{"items":[]}`)
+	if ls, ok := p.hot.(lister); ok {
+		if ids, err := ls.ListBlocked(ctx, int64(uid)); err == nil {
+			if b, merr := json.Marshal(struct {
+				Items []int64 `json:"items"`
+			}{Items: ids}); merr == nil {
+				body = b
+			}
+		}
+	}
+	pl, _ := wire.Marshal(wire.DataResult{Op: 6, Ok: true, Body: body, RequestID: requestID})
+	p.reply(buildResultEnv(req, uint32(kinds.KindIdentityResult), pl))
+}
+
+// ----------------------------------------------------------------- presign (300-304)
+
+// presignStore is the media presign storage extension (*sqlite.DB satisfies).
+type presignStore interface {
+	CreatePresign(ctx context.Context, mediaID string, uid int64, mime string, maxSize, now, expiresAt int64) error
+	GetPresign(ctx context.Context, mediaID string) (uid int64, mime string, maxSize, expiresAt int64, used int, err error)
+	MarkPresignUsed(ctx context.Context, mediaID string) error
+	DeletePresign(ctx context.Context, mediaID string, uid int64) error
+}
+
+func newPresignID() (string, error) {
+	buf := make([]byte, 18) // 24 base64url chars (validMediaID wants >=22)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+func presignCapForMime(mime string) int64 {
+	m := strings.ToLower(strings.TrimSpace(mime))
+	switch {
+	case strings.HasPrefix(m, "image/"):
+		return 8 << 20
+	case strings.HasPrefix(m, "audio/"):
+		return 2 << 20
+	default:
+		return 20 << 20
+	}
+}
+
+// onMediaPresign handles 300 MEDIA_PRESIGN_REQUEST → 301 MEDIA_PRESIGN_RESULT.
+// The reservation lives in media_presigns; the client then POSTs multipart to
+// the returned upload_url (?presign_id=...) and mediasvc validates/consumes it.
+func (p *Pipe) onMediaPresign(ctx context.Context, req Req) {
+	uid := int64(req.UserID)
+	if uid <= 0 {
+		p.reply(buildErrEnv(req, 401, "unauthenticated"))
+		return
+	}
+	var raw struct {
+		Mime      string `json:"mime"`
+		MimeSnake string `json:"mime_type"`
+		Size      int64  `json:"size"`
+		Name      string `json:"name"`
+	}
+	if err := json.Unmarshal(req.Payload, &raw); err != nil {
+		p.reply(buildErrEnv(req, 400, "bad payload"))
+		return
+	}
+	mime := strings.ToLower(strings.TrimSpace(raw.Mime))
+	if mime == "" {
+		mime = strings.ToLower(strings.TrimSpace(raw.MimeSnake))
+	}
+	if mime == "" || raw.Size <= 0 {
+		p.reply(buildErrEnv(req, 400, "mime and size required"))
+		return
+	}
+	cap := presignCapForMime(mime)
+	if raw.Size > cap {
+		p.reply(buildErrEnv(req, 413, "file too large"))
+		return
+	}
+	st, ok := p.hot.(presignStore)
+	if !ok {
+		p.reply(buildErrEnv(req, 501, "presign unsupported"))
+		return
+	}
+	mediaID, err := newPresignID()
+	if err != nil {
+		p.reply(buildErrEnv(req, 500, "id gen failed"))
+		return
+	}
+	now := time.Now().Unix()
+	expiresAt := now + 600
+	if err := st.CreatePresign(ctx, mediaID, uid, mime, cap, now, expiresAt); err != nil {
+		p.reply(buildErrEnv(req, 500, "presign failed"))
+		return
+	}
+	res := wire.MediaPresignResult{
+		MediaID:   mediaID,
+		Method:    "POST",
+		UploadURL: "/api/media/upload?presign_id=" + url.QueryEscape(mediaID),
+		Headers:   map[string]string{},
+		ExpiresAt: expiresAt,
+	}
+	pl, _ := wire.Marshal(res)
+	p.reply(&env{Kind: uint32(kinds.KindMediaPresignResult), UserID: req.UserID,
+		RequestID: req.RequestID, Payload: pl})
+}
+
+// onMediaReady handles 302 MEDIA_READY {mediaId}: confirms the uploaded media
+// exists and belongs to the actor; replies 931 DataResult (request_id paired).
+func (p *Pipe) onMediaReady(ctx context.Context, req Req) {
+	uid := int64(req.UserID)
+	if uid <= 0 {
+		p.reply(buildErrEnv(req, 401, "unauthenticated"))
+		return
+	}
+	var ref wire.MediaRef
+	if err := json.Unmarshal(req.Payload, &ref); err != nil || ref.MediaID == "" {
+		// accept snake media_id too
+		var raw struct {
+			MediaIDSnake string `json:"media_id"`
+		}
+		_ = json.Unmarshal(req.Payload, &raw)
+		ref.MediaID = raw.MediaIDSnake
+	}
+	if ref.MediaID == "" {
+		p.reply(buildErrEnv(req, 400, "media_id required"))
+		return
+	}
+	m, err := p.hot.Get(ctx, ref.MediaID)
+	if err != nil || m == nil || m.UID != uid {
+		p.reply(buildErrEnv(req, 404, "media not found"))
+		return
+	}
+	pl, _ := wire.Marshal(wire.DataResult{Op: 302, Ok: true, RequestID: req.RequestID})
+	p.reply(buildResultEnv(req, uint32(kinds.KindConvDataResult), pl))
+}
+
+// onMediaExpire handles 303 MEDIA_EXPIRE {mediaId}: drops the actor's pending
+// reservation (owner-scoped); replies 931.
+func (p *Pipe) onMediaExpire(ctx context.Context, req Req) {
+	uid := int64(req.UserID)
+	if uid <= 0 {
+		p.reply(buildErrEnv(req, 401, "unauthenticated"))
+		return
+	}
+	var ref wire.MediaRef
+	if err := json.Unmarshal(req.Payload, &ref); err != nil || ref.MediaID == "" {
+		var raw struct {
+			MediaIDSnake string `json:"media_id"`
+		}
+		_ = json.Unmarshal(req.Payload, &raw)
+		ref.MediaID = raw.MediaIDSnake
+	}
+	if ref.MediaID == "" {
+		p.reply(buildErrEnv(req, 400, "media_id required"))
+		return
+	}
+	if st, ok := p.hot.(presignStore); ok {
+		_ = st.DeletePresign(ctx, ref.MediaID, uid)
+	}
+	pl, _ := wire.Marshal(wire.DataResult{Op: 303, Ok: true, RequestID: req.RequestID})
+	p.reply(buildResultEnv(req, uint32(kinds.KindConvDataResult), pl))
+}
+
+// onMediaThumb handles 304 MEDIA_THUMB {mediaId}: returns stored thumbnail
+// and waveform metadata (owner-only; reply uses the same kind addressed back
+// to the user via the fromData route override).
+func (p *Pipe) onMediaThumb(ctx context.Context, req Req) {
+	uid := int64(req.UserID)
+	if uid <= 0 {
+		p.reply(buildErrEnv(req, 401, "unauthenticated"))
+		return
+	}
+	var ref wire.MediaRef
+	if err := json.Unmarshal(req.Payload, &ref); err != nil || ref.MediaID == "" {
+		var raw struct {
+			MediaIDSnake string `json:"media_id"`
+		}
+		_ = json.Unmarshal(req.Payload, &raw)
+		ref.MediaID = raw.MediaIDSnake
+	}
+	if ref.MediaID == "" {
+		p.reply(buildErrEnv(req, 400, "media_id required"))
+		return
+	}
+	m, err := p.hot.Get(ctx, ref.MediaID)
+	if err != nil || m == nil || m.UID != uid {
+		p.reply(buildErrEnv(req, 404, "media not found"))
+		return
+	}
+	res := wire.MediaThumbResult{MediaID: m.MediaID, Thumb: m.ThumbData, Waveform: m.Waveform}
+	pl, _ := wire.Marshal(res)
+	p.reply(&env{Kind: uint32(kinds.KindMediaThumb), UserID: req.UserID,
+		RequestID: req.RequestID, Payload: pl})
+}

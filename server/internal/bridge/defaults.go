@@ -30,6 +30,8 @@ func defaultCaps() map[string][]kinds.Kind {
 			kinds.KindMsgSync, kinds.KindMsgSearch, kinds.KindProfileUpdate,
 			kinds.KindBlock, kinds.KindUnblock, kinds.KindRoleSet,
 			kinds.KindMute, kinds.KindPin, kinds.KindDraft,
+			kinds.KindMediaPresignRequest, kinds.KindMediaPresignResult,
+			kinds.KindMediaReady, kinds.KindMediaExpire, kinds.KindMediaThumb,
 			// 回执/输入中/presence/撤回：上行请求与下行事件共用这些 kind
 			// （能力表按层不按方向区分；回程帧 SrcLayer=data 也须通过）。
 			kinds.KindMsgRead, kinds.KindMsgDelivered, kinds.KindMsgDelete, kinds.KindMsgRecall,
@@ -69,7 +71,8 @@ func allUserKinds() []kinds.Kind {
 		// 读写自己的资料（940）——此前这三者只对服务端内部可达，
 		// 独立客户端没有任何办法列出自己的会话。
 		kinds.KindConvDataRequest, kinds.KindReadHistory, kinds.KindIdentityRequest,
-		kinds.KindMediaPresignRequest, kinds.KindMediaReady, kinds.KindMediaExpire, kinds.KindMediaThumb,
+		kinds.KindMediaPresignRequest, kinds.KindMediaPresignResult,
+		kinds.KindMediaReady, kinds.KindMediaExpire, kinds.KindMediaThumb,
 		kinds.KindPresenceUpdate, kinds.KindPresenceOnline, kinds.KindPresenceOffline,
 		kinds.KindProfileUpdate, kinds.KindBlock, kinds.KindUnblock, kinds.KindReport,
 		kinds.KindAdminBroadcast, kinds.KindAnnounce, kinds.KindMaintenance,

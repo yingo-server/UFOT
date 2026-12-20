@@ -181,6 +181,25 @@ func (s *Service) unauthorized(w http.ResponseWriter) {
 	writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized", "code": "UNAUTHORIZED"})
 }
 
+// presignStore is the WS MEDIA_PRESIGN reservation table (*sqlite.DB satisfies).
+type presignStore interface {
+	GetPresign(ctx context.Context, mediaID string) (uid int64, mime string, maxSize, expiresAt int64, used int, err error)
+	MarkPresignUsed(ctx context.Context, mediaID string) error
+}
+
+// mimeFamily groups mime types for presign validation (image/audio/file).
+func mimeFamily(m string) string {
+	m = strings.ToLower(strings.TrimSpace(m))
+	switch {
+	case strings.HasPrefix(m, "image/"):
+		return "image"
+	case strings.HasPrefix(m, "audio/"):
+		return "audio"
+	default:
+		return "file"
+	}
+}
+
 // @authz: checked — upload binds the row to the cookie uid; GET is guarded by
 // unguessable media_id only (no conversation ACL yet, see known-issues 1.0).
 func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
@@ -188,6 +207,28 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		s.unauthorized(w)
 		return
+	}
+	// 300-304 presign 上传：?presign_id= 必须与当前用户/声明类型/过期时间吻合。
+	presignID := strings.TrimSpace(r.URL.Query().Get("presign_id"))
+	var presignMime string
+	var presignStoreHandle presignStore
+	if presignID != "" {
+		if !validMediaID(presignID) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid presign id", "code": "BAD_REQUEST"})
+			return
+		}
+		ps, ok := s.deps.Media.(presignStore)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "presign unsupported", "code": "BAD_REQUEST"})
+			return
+		}
+		puid, pmime, _, pexp, pused, perr := ps.GetPresign(r.Context(), presignID)
+		if perr != nil || pused != 0 || puid != id.UserID || pexp < s.deps.Now().Unix() {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "presign invalid or expired", "code": "PRESIGN_INVALID"})
+			return
+		}
+		presignMime = pmime
+		presignStoreHandle = ps
 	}
 	// 总量上限：ParseMultipartForm 的 1MiB 只是内存阈值，更大的字段会落
 	// 临时文件；不计总量会让攻击者用巨型 junk 字段填满磁盘。
@@ -246,6 +287,19 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": "file too large", "code": "FILE_TOO_LARGE"})
 		return
 	}
+	if presignStoreHandle != nil {
+		// re-fetch reservation to get its max_size (validated above for owner/expiry/used).
+		if _, _, pmax, _, _, perr := presignStoreHandle.GetPresign(r.Context(), presignID); perr == nil {
+			if int64(len(body)) > pmax {
+				writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": "file exceeds presigned size", "code": "FILE_TOO_LARGE"})
+				return
+			}
+		}
+		if mimeFamily(presignMime) != mimeFamily(mime) {
+			writeJSON(w, http.StatusUnsupportedMediaType, map[string]any{"error": "mime does not match presign", "code": "UNSUPPORTED_TYPE"})
+			return
+		}
+	}
 
 	// Per-user daily cap via sys_rate_limit (50 uploads/day fixed window).
 	if err := s.checkRate(r.Context(), id.UserID); err != nil {
@@ -262,10 +316,13 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mediaID, err := newMediaID(sha)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal error", "code": "INTERNAL"})
-		return
+	mediaID := presignID
+	if mediaID == "" {
+		mediaID, err = newMediaID(sha)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal error", "code": "INTERNAL"})
+			return
+		}
 	}
 	if err := s.storeFile(sha, body); err != nil {
 		s.deps.Logger.Error("media write failed", "err", err.Error())
@@ -312,6 +369,9 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, store.ErrDuplicate) {
 			// Same content uploaded twice from this account: fine, hand back
 			// the fresh id (path is content-addressed, bytes already there).
+			if presignStoreHandle != nil {
+				_ = presignStoreHandle.MarkPresignUsed(r.Context(), presignID)
+			}
 			writeJSON(w, http.StatusOK, uploadOKBody(mediaID, rec, thumbData))
 			return
 		}
@@ -323,6 +383,9 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if presignStoreHandle != nil {
+		_ = presignStoreHandle.MarkPresignUsed(r.Context(), presignID)
+	}
 	writeJSON(w, http.StatusCreated, uploadOKBody(mediaID, rec, thumbData))
 }
 

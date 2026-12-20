@@ -317,6 +317,10 @@ type ConvPayload struct {
 	// 列表为空"，不会解析失败。
 	MembersOmitted bool   `json:"membersOmitted,omitempty"`
 	MemberCount    uint32 `json:"memberCount,omitempty"`
+	// 221 PIN 的按用户投影（只在 listMine 中携带）：会话是否置顶、
+	// 已置顶消息 id 列表。
+	Pinned     bool     `json:"pinned,omitempty"`
+	PinnedMsgs []uint64 `json:"pinnedMsgs,omitempty"`
 }
 
 // Watermark mirrors chat.v1.Watermark (kind 14, 拉取模式水位线).
@@ -411,6 +415,8 @@ type MsgSearchResult struct {
 type MutePayload struct {
 	ConvID uint64 `json:"convId,omitempty"`
 	Until  int64  `json:"until,omitempty"`
+	// UserID 非 0 时由群主/管理员禁言目标成员（0 = 对自己生效）。
+	UserID uint64 `json:"userId,omitempty"`
 }
 
 // PinPayload (221)：置顶（msg_id=0 表示会话置顶，>0 表示置顶消息）。
@@ -439,3 +445,41 @@ type BlockPayload struct {
 }
 
 // RoleSetPayload (213)：与 MemberOp 同形（convId/userIds/role）。
+
+// ---------------------------------------------------------------------------
+// 300-304 媒体 presign / ready / expire / thumb
+// ---------------------------------------------------------------------------
+type MediaPresignRequest struct {
+	Mime string `json:"mime,omitempty"`
+	Size int64  `json:"size,omitempty"`
+	Name string `json:"name,omitempty"`
+}
+
+type MediaPresignResult struct {
+	MediaID   string            `json:"mediaId,omitempty"`
+	Method    string            `json:"method,omitempty"`
+	UploadURL string            `json:"uploadUrl,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	ExpiresAt int64             `json:"expiresAt,omitempty"`
+}
+
+type MediaRef struct {
+	MediaID string `json:"mediaId,omitempty"`
+}
+
+type MediaThumbResult struct {
+	MediaID  string `json:"mediaId,omitempty"`
+	Thumb    string `json:"thumb,omitempty"`
+	Waveform string `json:"waveform,omitempty"`
+}
+
+// PinList is the 930 op11 result body (conversation message pins).
+type PinItem struct {
+	MsgID    uint64 `json:"msgId,omitempty"`
+	PinnedBy uint64 `json:"pinnedBy,omitempty"`
+	PinnedAt int64  `json:"pinnedAt,omitempty"`
+}
+
+type PinList struct {
+	Items []PinItem `json:"items,omitempty"`
+}

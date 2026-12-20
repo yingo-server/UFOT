@@ -535,8 +535,8 @@ JSON 形态字段：`id, ack_id, kind, version, request_id, flags, sent_at, conv
 | `GET/POST /api/admin/*`（injector 端口的旧 RBAC 路径） | ⚠️ 未实现 | `chatd/admin.go` 注释：`/api/admin/*` 在 injector 端口返回 `WRONG_SURFACE`；RBAC REST 实际在 `admin_rest_listen` 的 `/api/v1/*`。 |
 | 管理面 RBAC REST 挂在 `/api/admin/*` 的旧设计 | ⚠️ 未实现 | 旧注释说返回 `501 NOT_IMPLEMENTED`，实际已改为 `/api/v1/*` 且已实现；此处仅记录历史差异。 |
 | 冷库 Postgres 读路径 | ⚠️ 未实现 | `cold_dsn=""` 默认不连接；读退化为纯热库（`chatd/config.go` 注释）。 |
-| WS 媒体 presign（kinds 300/301 MEDIA_PRESIGN_*） | ⚠️ 未实现 | 常量已定义，但数据层/网关未接处理；媒体走 HTTP `/api/media/*`。 |
-| 消息编辑/删除/转发/搜索/回执类 WS kind（106/107/109/110/111 等） | ⚠️ 部分 | 106/107/108/104/105/109 在 `data/pipe` 有处理分支；106/109（及 453 举报）由 `msg_domain_v2_enabled` 门控（编译默认 true，pipe 层回退 false，DB flag 值优先——生产实际行为以 sys_feature_flags 为准）；110/111 仍无 handler 分支。 |
+| WS 媒体 presign（kinds 300-304） | ✅ 已实现（v2.6） | 300 预约→301；上传仍走 HTTP `/api/media/upload?presign_id=…`（校验并消费预约）；302 READY / 303 EXPIRE / 304 THUMB（仅所有者）。 |
+| 消息编辑/删除/转发/搜索/回执类 WS kind（106/107/109/110/111 等） | ✅ 已实现（v2.6） | 106/107/108/104/105/109 在 `data/pipe` 有处理分支（106/109/453 由 `msg_domain_v2_enabled` 门控）；110 复用 SYNC 补拉；111 MSG_SEARCH 成员校验后扫描最近 2000 条。 |
 | 用户举报 453 REPORT 上行链路 | ⚠️ 部分（flag 门控） | 数据层 `onReport` 处理分支与 `sys_reports` 入库代码在位（`data/pipe/msgdomain.go`，`msg_domain_v2_enabled` 门控，编译默认 true / pipe 回退 false）。 |
 | 通话 kinds 350–354 | ⚠️ 默认关闭（flag 门控） | 处理分支已实现（`data/pipe/call.go` `onCall`），由 `call_enabled` 门控，**默认 false**；开启前上行回 403 "calls disabled"。 |
 | Presence kinds 400–402 | ⚠️ 部分 | 400 由客户端上报、数据层处理；401/402 为**服务端产生的连接生命周期事件**（连接建立/断开向同会话对端广播，上行发送回 `ERROR 4003`），非客户端订阅机制（`kinds.go` 注释）。 |

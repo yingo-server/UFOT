@@ -43,7 +43,14 @@ const (
 	convOpMute  = 8
 	convOpPin   = 9
 	convOpDraft = 10
+	// 11 = LIST_PINS：列出会话内置顶消息（930 op11，供客户端渲染置顶条）。
+	convOpListPins = 11
 )
+
+// pinListStore 是 930 op11 listPins 的可选存储扩展。
+type pinListStore interface {
+	ListMessagePins(ctx context.Context, cid int64) ([]store.PinRow, error)
+}
 
 // convPrefsStore 是未来 kinds 的可选存储扩展。sqlite.DB 实现了它；
 // 老的测试 fake 没有实现时按 "unsupported" 返回错误而不影响编译。
@@ -51,6 +58,8 @@ type convPrefsStore interface {
 	SetMemberMutedUntil(ctx context.Context, cid, uid, until int64) error
 	SetMessagePin(ctx context.Context, cid, msgID, by int64, pinned bool) error
 	SetDraft(ctx context.Context, cid, uid int64, text string) error
+	PinnedConversation(ctx context.Context, cid, uid int64) (bool, error)
+	PinnedMessages(ctx context.Context, cid int64) ([]int64, error)
 }
 
 // Conversation types (proto chat.v1: 1 direct, 2 group).
@@ -125,6 +134,8 @@ func (d *convDomain) handle(ctx context.Context, senderUID int64, op uint32, cid
 		return d.setPin(ctx, senderUID, int64(cid), body)
 	case convOpDraft:
 		return d.setDraft(ctx, senderUID, int64(cid), body)
+	case convOpListPins:
+		return d.listPins(ctx, senderUID, int64(cid))
 	}
 	return convResult{Op: op, Error: "unknown op"}
 }
@@ -381,20 +392,33 @@ func (d *convDomain) setMute(ctx context.Context, actor, cid int64, body []byte)
 	if cid == 0 || actor <= 0 {
 		return convResult{Op: convOpMute, Error: "missing conv"}
 	}
-	if _, err := d.conv.CheckMember(ctx, cid, actor); err != nil {
+	actorMember, err := d.conv.CheckMember(ctx, cid, actor)
+	if err != nil {
 		return convResult{Op: convOpMute, Error: "forbidden: not a member"}
 	}
 	if p.Until < 0 {
 		return convResult{Op: convOpMute, Error: "bad until"}
 	}
+	target := actor
+	if p.UserID != 0 && int64(p.UserID) != actor {
+		// 禁言他人：群主/管理员，且目标角色必须低于操作者。
+		target = int64(p.UserID)
+		tm, terr := d.conv.CheckMember(ctx, cid, target)
+		if terr != nil {
+			return convResult{Op: convOpMute, Error: "target not a member"}
+		}
+		if actorMember.Role < 1 || tm.Role >= actorMember.Role {
+			return convResult{Op: convOpMute, Error: "forbidden: requires higher role"}
+		}
+	}
 	st := d.prefs()
 	if st == nil {
 		return convResult{Op: convOpMute, Error: "mute unsupported"}
 	}
-	if err := st.SetMemberMutedUntil(ctx, cid, actor, p.Until); err != nil {
+	if err := st.SetMemberMutedUntil(ctx, cid, target, p.Until); err != nil {
 		return convResult{Op: convOpMute, Error: err.Error()}
 	}
-	d.cache.InvalidateMember(cache.MemberKey{Cid: cid, UID: actor})
+	d.cache.InvalidateMember(cache.MemberKey{Cid: cid, UID: target})
 	return convResult{Op: convOpMute, OK: true, Cid: cid}
 }
 
@@ -450,6 +474,32 @@ func (d *convDomain) setDraft(ctx context.Context, actor, cid int64, body []byte
 		return convResult{Op: convOpDraft, Error: err.Error()}
 	}
 	return convResult{Op: convOpDraft, OK: true, Cid: cid}
+}
+
+// listPins (930 op11) 列出会话内被置顶的消息（成员校验后返回 PinList JSON body）。
+func (d *convDomain) listPins(ctx context.Context, actor, cid int64) convResult {
+	if cid == 0 || actor <= 0 {
+		return convResult{Op: convOpListPins, Error: "missing conv"}
+	}
+	if _, err := d.conv.CheckMember(ctx, cid, actor); err != nil {
+		return convResult{Op: convOpListPins, Error: "forbidden: not a member"}
+	}
+	st, ok := d.conv.(pinListStore)
+	if !ok {
+		return convResult{Op: convOpListPins, Error: "pins unsupported"}
+	}
+	rows, err := st.ListMessagePins(ctx, cid)
+	if err != nil {
+		return convResult{Op: convOpListPins, Error: err.Error()}
+	}
+	out := wire.PinList{Items: make([]wire.PinItem, 0, len(rows))}
+	for _, r := range rows {
+		out.Items = append(out.Items, wire.PinItem{
+			MsgID: uint64(r.MsgID), PinnedBy: uint64(r.PinnedBy), PinnedAt: r.PinnedAt,
+		})
+	}
+	pl, _ := wire.Marshal(out)
+	return convResult{Op: convOpListPins, OK: true, Cid: cid, Payload: pl}
 }
 
 func (d *convDomain) listMembers(ctx context.Context, actor int64, cid uint64) convResult {
@@ -511,6 +561,16 @@ func (d *convDomain) listMine(ctx context.Context, actor int64) convResult {
 		}
 		item.Version = convVersion(len(ms))
 		item.LastSeq = d.lastSeqFor(ctx, meta.Cid)
+		if st := d.prefs(); st != nil {
+			if pinned, err := st.PinnedConversation(ctx, int64(meta.Cid), actor); err == nil && pinned {
+				item.Pinned = true
+			}
+			if pins, err := st.PinnedMessages(ctx, int64(meta.Cid)); err == nil && len(pins) > 0 {
+				for _, id := range pins {
+					item.PinnedMsgs = append(item.PinnedMsgs, uint64(id))
+				}
+			}
+		}
 		items = append(items, item)
 	}
 	pl, _ := wire.Marshal(wire.ConvList{Items: items})

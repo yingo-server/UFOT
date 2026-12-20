@@ -475,11 +475,14 @@ func convKindToPipe(env *chatpb.Envelope) (uint32, []byte, bool) {
 	case kinds.KindMute:
 		cid := env.GetConvId()
 		var until int64
+		var userID uint64
 		if isJSONPayload(env.Payload) {
 			var raw struct {
 				ConvID      uint64 `json:"conv_id"`
 				ConvIDCamel uint64 `json:"convId"`
 				Until       int64  `json:"until"`
+				UserID      uint64 `json:"user_id"`
+				UserIDCamel uint64 `json:"userId"`
 			}
 			if err := json.Unmarshal(env.Payload, &raw); err != nil {
 				return 0, nil, false
@@ -491,6 +494,10 @@ func convKindToPipe(env *chatpb.Envelope) (uint32, []byte, bool) {
 				}
 			}
 			until = raw.Until
+			userID = raw.UserID
+			if userID == 0 {
+				userID = raw.UserIDCamel
+			}
 		} else {
 			var p chatpb.MutePayload
 			if err := p.Unmarshal(env.Payload); err != nil {
@@ -501,7 +508,7 @@ func convKindToPipe(env *chatpb.Envelope) (uint32, []byte, bool) {
 			}
 			until = int64(p.GetUntil())
 		}
-		body, err := wire.Marshal(wire.MutePayload{ConvID: cid, Until: until})
+		body, err := wire.Marshal(wire.MutePayload{ConvID: cid, Until: until, UserID: userID})
 		if err != nil {
 			return 0, nil, false
 		}

@@ -545,6 +545,14 @@ func (p *Pipe) dispatch(ctx context.Context, req Req) {
 		p.lg.Debug("pipe: unhandled kind", "kind", kinds.KindName(req.Kind))
 	case uint32(kinds.KindResume): // 6 → 7 RESUME_RESULT
 		p.onResume(ctx, req)
+	case uint32(kinds.KindMediaPresignRequest): // 300 → 301
+		p.onMediaPresign(ctx, req)
+	case uint32(kinds.KindMediaReady): // 302
+		p.onMediaReady(ctx, req)
+	case uint32(kinds.KindMediaExpire): // 303
+		p.onMediaExpire(ctx, req)
+	case uint32(kinds.KindMediaThumb): // 304
+		p.onMediaThumb(ctx, req)
 	case uint32(kinds.KindMsgSync): // 110 会话内 SYNC（与 8 同一实现）
 		p.onSyncRequest(ctx, req)
 	case uint32(kinds.KindMsgSearch): // 111 会话内消息搜索
@@ -759,6 +767,10 @@ func (p *Pipe) onIdentity(ctx context.Context, req Req) {
 	uid := raw.UserID
 	if uid == 0 {
 		uid = req.UserID
+	}
+	if raw.Op == 6 { // 940 op6：列出我的黑名单（identity 域之外的 451 扩展）
+		p.onBlockList(ctx, req, uid, raw.RequestID)
+		return
 	}
 	r := p.ident.Handle(ctx, raw.Op, uid, raw.Body)
 	// Body must carry the domain payload: without it the client receives

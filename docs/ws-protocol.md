@@ -68,10 +68,10 @@
 | 3 | AUTH_RESULT | system | 实现（本地应答） |
 | 4 | PING | system | 实现（本地→PONG） |
 | 5 | PONG | system | 实现（本地） |
-| 6 | RESUME | system | 部分（本地白名单仅免限流，转发桥接；数据层无 handler） |
-| 7 | RESUME_RESULT | system | ⚠️ 未实现（无生产者） |
-| 8 | SYNC_REQUEST | system | 实现（数据层 onSyncRequest→补拉 MSG_NEW） |
-| 9 | SYNC_RESULT | system | ⚠️ 未实现（常量存在，SYNC 实际回 102 而非 9） |
+| 6 | RESUME | system | 实现（转发→数据层 onResume，回 7 RESUME_RESULT 高水位） |
+| 7 | RESUME_RESULT | system | 实现（数据层产出：convId/fromSeq/serverSeq） |
+| 8 | SYNC_REQUEST | system | 实现（数据层 onSyncRequest→补拉 MSG_NEW，终态回 9 SYNC_RESULT） |
+| 9 | SYNC_RESULT | system | 实现（补拉完成后下发，带 fromSeq/toSeq/hasMore） |
 | 10 | ERROR | system | 实现（错误应答） |
 | 11 | KICKED | system | 实现（下行 executeKicked：写帧+断连） |
 | 12 | FEATURE_FLAGS | system | 实现（本地回 flag 快照） |
@@ -95,8 +95,8 @@
 | 107 | MSG_DELETE | message | 实现（数据层 onRecall，持久化） |
 | 108 | MSG_RECALL | message | 实现（数据层 onRecall，持久化；管理端召回另走 REST） |
 | 109 | MSG_FORWARD | message | 实现（`msg_domain_v2_enabled` 门控，v1.4 默认 true；关闭时丢弃） |
-| 110 | MSG_SYNC | message | ⚠️ 未实现 |
-| 111 | MSG_SEARCH | message | ⚠️ 未实现（搜索走管理面 REST `/api/v1/messages/search`） |
+| 110 | MSG_SYNC | message | 实现（复用 8 SYNC 补拉实现） |
+| 111 | MSG_SEARCH | message | 实现（成员校验 + 扫描最近 2000 条消息文本） |
 
 **200–299 会话层**
 
@@ -107,22 +107,22 @@
 | 202 | CONV_PAYLOAD | conv | 实现（成员变更事件 fan-out） |
 | 210 | MEMBER_ADD | conv | 实现（→930 op2 addMember） |
 | 211 | MEMBER_REMOVE | conv | 实现（→930 op3 removeMember） |
-| 212 | MEMBER_UPDATE | conv | ⚠️ 未实现（无翻译分支） |
-| 213 | ROLE_SET | conv | ⚠️ 未实现 |
-| 220 | MUTE | conv | ⚠️ 未实现 |
-| 221 | PIN | conv | ⚠️ 未实现 |
+| 212 | MEMBER_UPDATE | conv | 实现（下行单条成员变更；客户端应用） |
+| 213 | ROLE_SET | conv | 实现（→930 op4 SET_ROLE） |
+| 220 | MUTE | conv | 实现（→930 op8；自身或群主/管理员禁言成员） |
+| 221 | PIN | conv | 实现（→930 op9；msg_id=0 会话置顶 / >0 置顶消息） |
 | 230 | TYPING | conv | 实现（数据层 onTyping，瞬时事件） |
-| 231 | DRAFT | conv | ⚠️ 未实现 |
+| 231 | DRAFT | conv | 实现（→930 op10；草稿落库） |
 
 **300–349 媒体层**
 
 | kind | 名称 | 层 | 状态 |
 |------|------|----|------|
-| 300 | MEDIA_PRESIGN_REQUEST | media | ⚠️ 未实现（媒体走 HTTP `/api/media/*`） |
-| 301 | MEDIA_PRESIGN_RESULT | media | ⚠️ 未实现 |
-| 302 | MEDIA_READY | media | ⚠️ 未实现 |
-| 303 | MEDIA_EXPIRE | media | ⚠️ 未实现 |
-| 304 | MEDIA_THUMB | media | ⚠️ 未实现 |
+| 300 | MEDIA_PRESIGN_REQUEST | media | 实现（预约 media_id → 301；HTTP upload?presign_id 消费） |
+| 301 | MEDIA_PRESIGN_RESULT | media | 实现（upload_url/method/headers/expires_at） |
+| 302 | MEDIA_READY | media | 实现（校验归属并回 931） |
+| 303 | MEDIA_EXPIRE | media | 实现（删除自己的 presign 预约并回 931） |
+| 304 | MEDIA_THUMB | media | 实现（仅所有者；回 thumb/waveform 元数据） |
 
 **350–399 通话预留**
 
@@ -148,9 +148,9 @@
 
 | kind | 名称 | 层 | 状态 |
 |------|------|----|------|
-| 450 | PROFILE_UPDATE | user | ⚠️ 未实现 |
-| 451 | BLOCK | user | ⚠️ 未实现 |
-| 452 | UNBLOCK | user | ⚠️ 未实现 |
+| 450 | PROFILE_UPDATE | user | 实现（白名单字段自更新 → 941；替代直打 940 op1） |
+| 451 | BLOCK | user | 实现（identity_blocks；单聊发送/新建拦截 → 941） |
+| 452 | UNBLOCK | user | 实现（解除拉黑 → 941） |
 | 453 | REPORT | user | 实现（`msg_domain_v2_enabled` 门控：`data/pipe/msgdomain.go` `onReport`→`sys_reports`；关闭时丢弃） |
 
 **500–599 管理下行**
@@ -158,8 +158,8 @@
 | kind | 名称 | 层 | 状态 |
 |------|------|----|------|
 | 500 | ADMIN_BROADCAST | admin | 部分（注入链路存在，按 user_id 投递） |
-| 501 | ANNOUNCE | admin | ⚠️ 未实现（无生产者） |
-| 502 | MAINTENANCE | admin | ⚠️ 未实现（无生产者） |
+| 501 | ANNOUNCE | admin | 实现（POST /api/v1/announce → 全局广播 → 客户端横幅） |
+| 502 | MAINTENANCE | admin | 实现（POST /api/v1/maintenance → 全局广播 → 客户端横幅） |
 
 **900–909 层间控制（不出 Bridge）**
 
@@ -376,12 +376,10 @@ payload 在 JSON 线格式下是 base64；解析后按下列结构（`wire.go` �
 
 ## 9. 未实现清单（协议层）
 
-- `SYNC_RESULT(9)`、`RESUME_RESULT(7)`：常量存在但无生产者（SYNC 实际回 102，RESUME 仅转发）。
-- 消息类 `110 MSG_SYNC`、`111 MSG_SEARCH`：无用例处理（104/105/106/107/108/109 已实现，106/109 由 `msg_domain_v2_enabled` 门控）。
-- 会话类 `212 MEMBER_UPDATE`、`213 ROLE_SET`、`220 MUTE`、`221 PIN`、`231 DRAFT`：无翻译/处理分支（230 TYPING 已实现）。
-- 媒体 WS `300–304`：媒体一律走 HTTP，WS presign 未接。
-- 通话 `350–354`：处理分支已实现但由 `call_enabled` 门控，默认关闭（上行回 403 "calls disabled"）。
-- 用户 `450 PROFILE_UPDATE / 451 BLOCK / 452 UNBLOCK`：常量已定义，无处理器；`453 REPORT` 已实现（`msg_domain_v2_enabled` 门控）。
-- 管理下行 `501 ANNOUNCE`、`502 MAINTENANCE`：无生产者（仅 `500 ADMIN_BROADCAST` 有注入链路）。
-- 高风险：以上未实现 kind 若客户端上行，网关会因"能力外/无 handler"被丢弃或转 `ERROR`——**客户端不应假设其可用**。
-�其可用**。
+v2.6 起上表标 ⚠️ 的 WS kind 已全部补齐（6/7/8/9/110/111/212/213/220/221/231/300-304/450/451/452/501/502）。
+仍保持未实现/受限的边界：
+
+- 350-354 通话：处理分支已实现但由 `call_enabled` 门控（默认 false；关闭时上行回 403 "calls disabled"）。
+- 401/402 为服务端连接生命周期事件；客户端上行被拒 4003；客户端订阅概念 `PresenceSubscribe` 未启用。
+- 600-899 全预留（未来业务号段），协议无定义，任何实现均不得占用。
+- 管理面旧路径 `/api/admin/*`、冷库读路径默认关闭、Captcha 强制校验、媒体异步入库扫描（ClamAV）等属部署/基础设施项，见 `docs/api-reference.md §8`。

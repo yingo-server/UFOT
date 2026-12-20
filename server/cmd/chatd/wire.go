@@ -133,6 +133,12 @@ func buildRoutes() map[uint32][]router.Target {
 	rt[kinds.KindMsgSync] = toData("data.sync")
 	// 111 MSG_SEARCH：上行 data.search，下行由 buildRoutesFromData 覆盖回 user。
 	rt[kinds.KindMsgSearch] = toData("data.search")
+	// 300-304 媒体 WS presign / ready / expire / thumb。
+	rt[kinds.KindMediaPresignRequest] = toData("data.media.presign")
+	rt[kinds.KindMediaPresignResult] = toUser("sys.media.presign")
+	rt[kinds.KindMediaReady] = toData("data.media.ready")
+	rt[kinds.KindMediaExpire] = toData("data.media.expire")
+	rt[kinds.KindMediaThumb] = toData("data.media.thumb")
 	// SYNC_REQUEST (8): gap recovery (断线补拉); dispatched to pipe.onSyncRequest.
 	rt[kinds.KindSyncRequest] = toData("data.8")
 	// Conversation user kinds are translated to 930 by the FrameSource.
@@ -246,6 +252,8 @@ func buildRoutesFromData() map[uint32][]router.Target {
 		kinds.KindWatermark: toUser("sys.watermark"),
 		// 111 MSG_SEARCH 的应答复用同一 kind（按来源层区分：上行→data，下行→user）。
 		kinds.KindMsgSearch: toUser("sys.search.result"),
+		// 304 MEDIA_THUMB 同一 kind 双向：上行→data，data 回程→user。
+		kinds.KindMediaThumb: toUser("sys.media.thumb"),
 	}
 }
 
