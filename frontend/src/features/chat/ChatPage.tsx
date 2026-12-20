@@ -21,7 +21,7 @@ import { useProfileStore } from '@/core/store/profiles';
 import { useMsgStore } from '@/core/store/msg';
 import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
-import { requestSync, requestMemberOp, requestListMembers, requestSetRole, requestSearchMessages, requestBlock, sendReceipt, sendMutation, sendForward, sendMessage, sendEdit, useConnStore } from '@/core/store/bridge';
+import { requestSync, requestMemberOp, requestListMembers, requestSetRole, requestSearchMessages, requestBlock, requestListBlocks, requestPin, requestListPins, requestMute, sendReceipt, sendMutation, sendForward, sendMessage, sendEdit, useConnStore } from '@/core/store/bridge';
 import { UserSearchBox } from './UserSearchBox';
 import type { UserHit } from './userSearch';
 import type { ChatMessage } from '@/core/domain/types';
@@ -52,6 +52,7 @@ export function ChatPage() {
   const [searchHits, setSearchHits] = useState<
     { msgId: number; senderId: number; sentAt: number; text: string }[]
   >([]);
+  const [pinnedIds, setPinnedIds] = useState<number[]>([]);
 
   const list = messages ?? [];
 
@@ -133,6 +134,21 @@ export function ChatPage() {
     requestSync(convId, 0, 200);
   }, [convId, connState]);
 
+  // 221 PIN：进入会话后拉取置顶消息列表（930 op11）。
+  useEffect(() => {
+    setPinnedIds([]);
+    if (!convId || connState !== 'open') return;
+    let alive = true;
+    requestListPins(convId)
+      .then((ids) => {
+        if (alive) setPinnedIds(ids);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [convId, connState]);
+
   // 进入会话 + 收到新消息：只对「本次新增」的他人消息补发已读回执。
   // 用 msgId 水位避免每来一条新消息就把整屏历史回执重发一遍。
   const readWatermark = useRef<Record<number, number>>({});
@@ -206,6 +222,18 @@ export function ChatPage() {
   const handleEdit = (msgId: number) => {
     setEditMsgId(msgId);
     setEditOpen(true);
+  };
+
+  const toggleMessagePin = async (msgId: number, pinned: boolean) => {
+    try {
+      await requestPin(convId, msgId, pinned);
+      setPinnedIds((prev) =>
+        pinned ? (prev.includes(msgId) ? prev : [msgId, ...prev]) : prev.filter((id) => id !== msgId),
+      );
+      pushToast(t(pinned ? 'chat.messagePinned' : 'chat.messageUnpinned'), 'info');
+    } catch {
+      pushToast(t('error.requestFailed'), 'error');
+    }
   };
 
   const submitEdit = async (text: string) => {
@@ -355,6 +383,39 @@ export function ChatPage() {
         </section>
       ) : null}
 
+      {pinnedIds.length > 0 ? (
+        <div className="uf-pinnedbar" aria-label={t('chat.pinnedMessages')}>
+          {pinnedIds.slice(0, 3).map((id) => {
+            const target = list.find((m) => m.msgId === id);
+            const label = target
+              ? target.tombstone
+                ? t('msg.tombstone')
+                : target.text || t('msg.mediaPlaceholder')
+              : t('chat.pinnedMsgId', { id });
+            return (
+              <div key={id} className="uf-pinnedbar__item">
+                <button
+                  type="button"
+                  className="uf-pinnedbar__jump"
+                  onClick={() =>
+                    window.dispatchEvent(new CustomEvent('ufot:jump-msg', { detail: { msgId: id } }))
+                  }
+                >
+                  <Icon name="pin" size="sm" />
+                  <span className="truncate">{label}</span>
+                </button>
+                <IconButton
+                  icon="close"
+                  label={t('chat.unpinMessage')}
+                  size="sm"
+                  onClick={() => void toggleMessagePin(id, false)}
+                />
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
       <ConversationInfoDialog convId={convId} open={infoOpen} onClose={() => setInfoOpen(false)} />
 
       <MessageList
@@ -365,6 +426,8 @@ export function ChatPage() {
         senderName={userLabel}
         typing={typing}
         loading={historyLoading}
+        pinnedIds={pinnedIds}
+        onTogglePin={(id, pinned) => void toggleMessagePin(id, pinned)}
         onOpenActions={setSheetMsg}
         onRecall={handleRecall}
         onForward={handleForward}
@@ -383,6 +446,10 @@ export function ChatPage() {
           onEdit={() => handleEdit(sheetMsg.msgId)}
           onForward={() => handleForward(sheetMsg.msgId)}
           onRecall={() => void handleRecall(sheetMsg.msgId)}
+          pinned={pinnedIds.includes(sheetMsg.msgId)}
+          onTogglePin={() =>
+            void toggleMessagePin(sheetMsg.msgId, !pinnedIds.includes(sheetMsg.msgId))
+          }
         />
       ) : null}
 
@@ -437,6 +504,7 @@ export function ConversationInfoDialog({
   const [membersLoading, setMembersLoading] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [blockBusy, setBlockBusy] = useState(false);
+  const [muteBusyId, setMuteBusyId] = useState(0);
 
   useEffect(() => {
     if (open) {
@@ -482,6 +550,40 @@ export function ConversationInfoDialog({
   const myRole = members.find((m) => m.userId === selfId)?.role ?? 0;
   const canManage = isGroup && myRole >= 1;
   const peerId = !isGroup ? members.find((m) => m.userId !== selfId)?.userId ?? 0 : 0;
+
+  // 451/452：打开单聊信息时读取黑名单状态（940 op6），刷新后不再显示旧状态。
+  useEffect(() => {
+    if (!open || !peerId) {
+      setBlocked(false);
+      return;
+    }
+    let alive = true;
+    requestListBlocks()
+      .then((ids) => {
+        if (alive) setBlocked(ids.includes(peerId));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [open, peerId]);
+
+  const toggleMemberMute = async (userId: number, muted: boolean) => {
+    setMuteBusyId(userId);
+    try {
+      const until = muted ? 0 : Math.floor(Date.now() / 1000) + 3600;
+      await requestMute(convId, until, userId);
+      useConvStore.getState().applyMemberMute(convId, userId, until);
+      pushToast(
+        t(muted ? 'chat.unmuteMemberDone' : 'chat.muteMemberDone'),
+        'info',
+      );
+    } catch {
+      pushToast(t('chat.muteMemberFailed'), 'error');
+    } finally {
+      setMuteBusyId(0);
+    }
+  };
 
   const toggleBlock = async () => {
     if (!peerId || blockBusy) return;
@@ -567,8 +669,10 @@ export function ConversationInfoDialog({
           <Button
             icon={conv?.pinned ? 'pinOff' : 'pin'}
             onClick={() => {
+              const next = !conv?.pinned;
               togglePinned(convId);
-              pushToast(conv?.pinned ? t('chat.unpinned') : t('chat.pinned'), 'info');
+              pushToast(next ? t('chat.pinned') : t('chat.unpinned'), 'info');
+              void requestPin(convId, 0, next).catch(() => pushToast(t('error.requestFailed'), 'error'));
             }}
           >
             {conv?.pinned ? t('chat.unpin') : t('chat.pin')}
@@ -631,7 +735,10 @@ export function ConversationInfoDialog({
                   const removable = canManage && other && member.role < myRole;
                   const canPromote = canManage && other && member.role === 0;
                   const canDemote = canManage && other && member.role === 1 && myRole >= 2;
-                  const busy = roleBusyId === member.userId || removingId === member.userId;
+                  const mutedNow = member.mutedUntil > Date.now() / 1000;
+                  const canMute = canManage && other && member.role < myRole;
+                  const busy =
+                    roleBusyId === member.userId || removingId === member.userId || muteBusyId === member.userId;
                   return (
                     <div key={member.userId} className="uf-row uf-memberrow">
                       <Avatar name={userLabel(member.userId)} size="sm" />
@@ -639,7 +746,19 @@ export function ConversationInfoDialog({
                         {userLabel(member.userId)}
                         {member.userId === selfId ? ` (${t('msg.you')})` : ''}
                       </span>
-                      <span className="uf-faint uf-memberrole">{roleLabel(member.role)}</span>
+                      <span className="uf-faint uf-memberrole">
+                        {roleLabel(member.role)}
+                        {mutedNow ? ` · ${t('chat.mutedTag')}` : ''}
+                      </span>
+                      {canMute ? (
+                        <IconButton
+                          icon={mutedNow ? 'volume' : 'volumeOff'}
+                          label={`${mutedNow ? t('chat.unmuteMember') : t('chat.muteMember')}: ${userLabel(member.userId)}`}
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => void toggleMemberMute(member.userId, mutedNow)}
+                        />
+                      ) : null}
                       {canDemote ? (
                         <IconButton
                           icon="shield"

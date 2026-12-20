@@ -495,8 +495,12 @@ export async function requestSetRole(
 }
 
 /** 220 MUTE：设置自己在会话内的禁言截止时间（秒，0=解除）。 */
-export function requestMute(convId: number, until: number): Promise<{ ok: boolean; body?: unknown }> {
-  return requestWithReply(Kind.MUTE, { convId, until }, { convId });
+export function requestMute(
+  convId: number,
+  until: number,
+  targetUserId = 0,
+): Promise<{ ok: boolean; body?: unknown }> {
+  return requestWithReply(Kind.MUTE, { convId, until, userId: targetUserId }, { convId });
 }
 
 /** 221 PIN：msgId=0 会话置顶 / >0 置顶消息。 */
@@ -745,6 +749,15 @@ function handleFrame(frame: {
       }
       break;
     }
+    case Kind.MEDIA_PRESIGN_RESULT:
+    case Kind.MEDIA_THUMB: {
+      serverV26 = true;
+      // 301 presign 应答 / 304 thumb 应答：同一 kind 承载回复体（按 request_id 配对）。
+      if (frame.requestId) {
+        settlePending(frame.requestId, true, undefined, frame.payload ?? {});
+      }
+      break;
+    }
     case Kind.MEMBER_UPDATE: {
       serverV26 = true;
       // 212 MEMBER_UPDATE：单条成员变更（与 202 快照幂等）。
@@ -801,4 +814,51 @@ function handleFrame(frame: {
       // 未知 kind 静默忽略：服务端会继续扩展号段。
       break;
   }
+}
+
+/** 930 op11：会话内置顶消息列表（成员校验）。 */
+export async function requestListPins(convId: number): Promise<number[]> {
+  const res = await requestWithReply(Kind.CONV_DATA_REQUEST, { op: 11, convId }, { convId });
+  const body = (res.body ?? {}) as Record<string, unknown>;
+  const items = Array.isArray(body.items) ? body.items : [];
+  return items
+    .map((it) => Number((it as Record<string, unknown>).msgId ?? 0))
+    .filter((id) => Number.isInteger(id) && id > 0);
+}
+
+/** 940 op6（数据层拦截）：当前账号的黑名单 uid 列表。 */
+export async function requestListBlocks(): Promise<number[]> {
+  const res = await requestWithReply(Kind.IDENTITY_REQUEST, { op: 6 });
+  const body = (res.body ?? {}) as Record<string, unknown>;
+  const items = Array.isArray(body.items) ? body.items : [];
+  return items.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+}
+
+/** 300 MEDIA_PRESIGN_REQUEST → 301 MEDIA_PRESIGN_RESULT。 */
+export function requestMediaPresign(
+  mime: string,
+  size: number,
+  name = '',
+): Promise<{ ok: boolean; body?: unknown }> {
+  return requestWithReply(Kind.MEDIA_PRESIGN_REQUEST, { mime, size, name });
+}
+
+/** 302 MEDIA_READY：上传完成后确认媒资就绪（931 回执配对）。 */
+export async function sendMediaReady(mediaId: string): Promise<boolean> {
+  try {
+    const res = await requestWithReply(Kind.MEDIA_READY, { mediaId });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** 303 MEDIA_EXPIRE：放弃未使用的 presign 预约。 */
+export function expireMedia(mediaId: string): Promise<{ ok: boolean; body?: unknown }> {
+  return requestWithReply(Kind.MEDIA_EXPIRE, { mediaId });
+}
+
+/** 304 MEDIA_THUMB：读取缩略图/波形元数据（仅所有者）。 */
+export function requestMediaThumb(mediaId: string): Promise<{ ok: boolean; body?: unknown }> {
+  return requestWithReply(Kind.MEDIA_THUMB, { mediaId });
 }

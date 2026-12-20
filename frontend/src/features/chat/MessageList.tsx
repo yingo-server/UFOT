@@ -202,6 +202,8 @@ interface MessageRowProps {
   senderLabel?: string;
   reply?: ChatMessage;
   replyLabel?: string;
+  pinned?: boolean;
+  onTogglePin?: () => void;
   onJumpToReply: (msgId: number) => void;
   onOpenActions?: (message: ChatMessage) => void;
   onReply: () => void;
@@ -217,6 +219,8 @@ function MessageRow({
   senderLabel,
   reply,
   replyLabel,
+  pinned,
+  onTogglePin,
   onJumpToReply,
   onOpenActions,
   onReply,
@@ -348,6 +352,16 @@ function MessageRow({
           >
             <Icon name="forward" size="sm" />
           </button>
+          <button
+            type="button"
+            className="uf-msg__act"
+            aria-label={pinned ? t('chat.unpinMessage') : t('chat.pinMessage')}
+            title={pinned ? t('chat.unpinMessage') : t('chat.pinMessage')}
+            disabled={!onTogglePin}
+            onClick={onTogglePin}
+          >
+            <Icon name={pinned ? 'pinOff' : 'pin'} size="sm" />
+          </button>
           {mine && message.text ? (
             <button
               type="button"
@@ -403,6 +417,9 @@ export interface MessageListProps {
   typing?: readonly number[];
   /** 首次历史尚未到达（显示同步中而非「暂无消息」） */
   loading?: boolean;
+  /** 已置顶消息 id（221 PIN） */
+  pinnedIds?: readonly number[];
+  onTogglePin?: (msgId: number, pinned: boolean) => void;
   onOpenActions?: (message: ChatMessage) => void;
   onRecall: (msgId: number) => void;
   onForward: (msgId: number) => void;
@@ -417,6 +434,8 @@ export function MessageList({
   senderName,
   typing = [],
   loading = false,
+  pinnedIds,
+  onTogglePin,
   onOpenActions,
   onRecall,
   onForward,
@@ -607,6 +626,7 @@ export function MessageList({
                 : t('msg.senderN', { id: reply.senderId })
             : undefined;
           const key = messageKey(message);
+          const pinned = Boolean(pinnedIds?.includes(message.msgId));
           return (
             <div key={key} className={showDay ? 'uf-msg-group uf-msg-group--day' : 'uf-msg-group'}>
               {showDay ? <div className="uf-daysep">{day}</div> : null}
@@ -616,6 +636,8 @@ export function MessageList({
                 senderLabel={senderLabel}
                 reply={reply}
                 replyLabel={replyLabel}
+                pinned={pinned}
+                onTogglePin={onTogglePin ? () => onTogglePin(message.msgId, !pinned) : undefined}
                 onJumpToReply={jumpToMessage}
                 onOpenActions={onOpenActions}
                 onReply={() => setReplyTo(message)}

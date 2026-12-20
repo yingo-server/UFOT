@@ -12,6 +12,7 @@ import { env } from '@/core/config/env';
 import { request } from '@/core/net/http';
 import type { MediaItem } from './types';
 import { t } from '@/core/i18n/messages';
+import { expireMedia, requestMediaPresign, sendMediaReady } from '@/core/store/bridge';
 
 export const MEDIA_LIMITS = {
   image: 8 * 1024 * 1024,
@@ -54,22 +55,63 @@ export function precheckFile(file: File): string | null {
   return null;
 }
 
-/** 上传单个文件，返回服务端登记的媒体条目。 */
+/** 上传单个文件，返回服务端登记的媒体条目。
+ *  优先走 WS 300 MEDIA_PRESIGN → 301 + HTTP POST ?presign_id= → 302 READY；
+ *  旧后端 / presign 失败时回退到直接 POST /api/media/upload。 */
 export async function uploadMedia(file: File): Promise<MediaItem> {
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  const mime = file.type || EXTENSION_MIME[ext] || 'application/octet-stream';
+  let presignMediaId = '';
+  let uploadPath = '/api/media/upload';
+  try {
+    const pre = await requestMediaPresign(mime, file.size, file.name);
+    const info = (pre.body ?? {}) as Record<string, unknown>;
+    const mediaId = typeof info.mediaId === 'string' ? info.mediaId : '';
+    const uploadUrl = typeof info.uploadUrl === 'string' ? info.uploadUrl : '';
+    if (pre.ok && mediaId && uploadUrl) {
+      presignMediaId = mediaId;
+      uploadPath = uploadUrl;
+    }
+  } catch {
+    /* 旧后端没有 300 handler → 走普通上传 */
+  }
   const form = new FormData();
   form.append('file', file, file.name);
-  const body = await request<UploadResult>('/api/media/upload', {
-    method: 'POST',
-    base: env.apiBase,
-    body: form,
-  });
-  return {
-    mediaId: body.media_id,
-    mtype: body.mtype,
-    mime: body.mime,
-    size: body.size,
-    name: file.name,
-  };
+  try {
+    const body = await request<UploadResult>(uploadPath, {
+      method: 'POST',
+      base: env.apiBase,
+      body: form,
+    });
+    if (presignMediaId) void sendMediaReady(body.media_id || presignMediaId);
+    return {
+      mediaId: body.media_id,
+      mtype: body.mtype,
+      mime: body.mime,
+      size: body.size,
+      name: file.name,
+    };
+  } catch (error) {
+    if (presignMediaId) {
+      void expireMedia(presignMediaId).catch(() => undefined);
+      // presign 上传被拒时再用普通上传兜底一次（例如 presign 已过期）。
+      const retry = new FormData();
+      retry.append('file', file, file.name);
+      const body = await request<UploadResult>('/api/media/upload', {
+        method: 'POST',
+        base: env.apiBase,
+        body: retry,
+      });
+      return {
+        mediaId: body.media_id,
+        mtype: body.mtype,
+        mime: body.mime,
+        size: body.size,
+        name: file.name,
+      };
+    }
+    throw error;
+  }
 }
 
 /** 媒体读取地址（需带鉴权，浏览器直接 <img src> 不带 Cookie → 用 fetch + blob URL）。 */

@@ -61,6 +61,7 @@ export function conversationFromPayload(payload: Record<string, unknown>): Conve
     version: Number(payload.version ?? 0) || undefined,
     lastSeq: Number(payload.lastSeq ?? 0) || undefined,
     unread: Number(payload.unread ?? 0) || undefined,
+    pinnedServer: payload.pinned === true ? true : undefined,
   };
 }
 
@@ -86,6 +87,7 @@ interface ConvState {
   applyMemberRole: (convId: number, userIds: number[], role: number) => void;
   /** 212 MEMBER_UPDATE 单条成员变更（add/remove/role）。 */
   applyMemberUpdate: (convId: number, payload: Record<string, unknown>) => void;
+  applyMemberMute: (convId: number, userId: number, until: number) => void;
   visible: () => Conversation[];
 }
 
@@ -93,10 +95,11 @@ export const useConvStore = create<ConvState>((set, get) => {
   // 每次应用偏好都重新读 localStorage：否则初始闭包里的 prefs 会覆盖运行期的置顶/静音变更。
   const applyPrefs = (conv: Conversation): Conversation => {
     const prefs = loadPrefs();
+    const serverPinned = conv.pinnedServer ?? (conv.convId ? get().conversations[conv.convId]?.pinnedServer : undefined);
     return {
       ...conv,
-      pinned: prefs.pinned.includes(conv.convId),
-      muted: prefs.muted.includes(conv.convId),
+      pinned: Boolean(serverPinned) || prefs.pinned.includes(conv.convId),
+      muted: prefs.muted.includes(conv.convId) || Boolean(conv.muted),
     };
   };
 
@@ -186,10 +189,11 @@ export const useConvStore = create<ConvState>((set, get) => {
       savePrefs({ ...prefsNow, pinned });
       const conv = get().conversations[convId];
       if (conv) {
+        const next = pinned.includes(convId);
         set({
           conversations: {
             ...get().conversations,
-            [convId]: { ...conv, pinned: pinned.includes(convId) },
+            [convId]: { ...conv, pinned: next, pinnedServer: next },
           },
         });
       }
@@ -326,6 +330,20 @@ export const useConvStore = create<ConvState>((set, get) => {
               op === 'add' && current.members.length === next.length
                 ? current.memberCount
                 : Math.max(next.length, (current.memberCount ?? current.members.length) - removed),
+          },
+        },
+      });
+    },
+
+    applyMemberMute(convId, userId, until) {
+      const current = get().conversations[convId];
+      if (!current) return;
+      set({
+        conversations: {
+          ...get().conversations,
+          [convId]: {
+            ...current,
+            members: current.members.map((m) => (m.userId === userId ? { ...m, mutedUntil: until } : m)),
           },
         },
       });

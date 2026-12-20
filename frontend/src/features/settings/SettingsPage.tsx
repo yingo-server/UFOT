@@ -1,13 +1,14 @@
 /** 我的：资料、改密、外观（语言/主题分段控件）、通知、连接状态、登出。 */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Icon } from '@/ui/primitives/Icon';
 import { Button, Field, IconButton, Tabs, TextInput } from '@/ui/primitives/controls';
 import { useConfirm } from '@/ui/primitives/confirm';
 import { useAuthStore } from '@/core/store/auth';
 import { useUiStore } from '@/core/store/ui';
 import { useProfileStore } from '@/core/store/profiles';
-import { useConnStore } from '@/core/store/bridge';
+import { useConnStore, requestListBlocks, requestBlock } from '@/core/store/bridge';
+import { userLabel } from '@/features/chat/titleUtil';
 import { env } from '@/core/config/env';
 import { request, userMessage } from '@/core/net/http';
 import { requestUpdateProfile } from '@/core/store/bridge';
@@ -38,9 +39,40 @@ export function SettingsPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const [passwordBusy, setPasswordBusy] = useState(false);
+  const [blockedIds, setBlockedIds] = useState<number[]>([]);
+  const [unblockBusy, setUnblockBusy] = useState(0);
   const [notifyPerm, setNotifyPerm] = useState<NotificationPermission | 'unsupported'>(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
   );
+
+  // 451/452：连接就绪后读取黑名单（940 op6）。
+  useEffect(() => {
+    if (conn.state !== 'open') return;
+    let alive = true;
+    requestListBlocks()
+      .then((ids) => {
+        if (!alive) return;
+        setBlockedIds(ids);
+        if (ids.length) useProfileStore.getState().ensure(ids);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [conn.state]);
+
+  const unblock = async (userId: number) => {
+    setUnblockBusy(userId);
+    try {
+      await requestBlock(userId, false);
+      setBlockedIds((prev) => prev.filter((id) => id !== userId));
+      pushToast(t('chat.unblocked'), 'info');
+    } catch {
+      pushToast(t('chat.blockFailed'), 'error');
+    } finally {
+      setUnblockBusy(0);
+    }
+  };
 
   const saveProfile = async () => {
     setProfileBusy(true);
@@ -331,6 +363,22 @@ export function SettingsPage() {
             </span>
           </div>
         </section>
+
+        {blockedIds.length > 0 ? (
+          <section className="uf-card">
+            <h3 className="uf-card__title">{t('settings.card.blocked')}</h3>
+            <p className="uf-faint" style={{ margin: '0 0 var(--sp-2)' }}>{t('settings.blockedHelp')}</p>
+            {blockedIds.map((uid) => (
+              <div key={uid} className="uf-row uf-statrow">
+                <Icon name="ban" />
+                <span className="uf-grow truncate">{userLabel(uid)}</span>
+                <Button small loading={unblockBusy === uid} onClick={() => void unblock(uid)}>
+                  {t('chat.unblock')}
+                </Button>
+              </div>
+            ))}
+          </section>
+        ) : null}
 
         <section className="uf-card uf-card--plain">
           <Button

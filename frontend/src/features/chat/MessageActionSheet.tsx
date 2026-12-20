@@ -30,6 +30,8 @@ export interface MessageActionSheetProps {
   onEdit: () => void;
   onForward: () => void;
   onRecall: () => void;
+  pinned?: boolean;
+  onTogglePin?: () => void;
 }
 
 export function MessageActionSheet({
@@ -40,6 +42,8 @@ export function MessageActionSheet({
   onEdit,
   onForward,
   onRecall,
+  pinned,
+  onTogglePin,
 }: MessageActionSheetProps) {
   const firstRef = useRef<HTMLButtonElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
@@ -93,6 +97,14 @@ export function MessageActionSheet({
   if (!message.tombstone) {
     actions.push({ key: 'reply', icon: 'reply', label: t('msg.action.reply'), run: onReply });
     actions.push({ key: 'forward', icon: 'forward', label: t('msg.action.forward'), run: onForward });
+  }
+  if (!message.tombstone && onTogglePin) {
+    actions.push({
+      key: 'pin',
+      icon: pinned ? 'pinOff' : 'pin',
+      label: pinned ? t('chat.unpinMessage') : t('chat.pinMessage'),
+      run: onTogglePin,
+    });
   }
   if (mine && !message.tombstone) {
     if (message.text) actions.push({ key: 'edit', icon: 'edit', label: t('msg.action.edit'), run: onEdit });

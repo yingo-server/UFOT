@@ -656,3 +656,20 @@
   .uf-msgsearch__hit { grid-template-columns: auto 1fr; }
   .uf-msgsearch__time { display: none; }
 }
+
+
+/* ---------- 置顶消息条（221 PIN / 930 op11） ---------- */
+.uf-pinnedbar {
+  flex: none; display: flex; flex-direction: column; gap: 2px;
+  padding: 6px var(--sp-4);
+  border-bottom: 1px solid var(--border-default);
+  background: var(--surface-soft);
+}
+.uf-pinnedbar__item { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.uf-pinnedbar__jump {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
+  padding: 4px 6px; border: none; border-radius: var(--r-8);
+  background: transparent; color: var(--text-primary); font-size: var(--fs-xs); text-align: left;
+}
+.uf-pinnedbar__jump:hover, .uf-pinnedbar__jump:focus-visible { background: var(--hover-bg); }
+.uf-pinnedbar__jump svg { flex: none; color: var(--text-tertiary); }

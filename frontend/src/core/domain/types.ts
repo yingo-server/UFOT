@@ -87,6 +87,8 @@ export interface Conversation {
   unread?: number;
   /** 客户端本地派生 */
   pinned?: boolean;
+  /** 服务端 221 PIN 投影（listMine ConvPayload.pinned） */
+  pinnedServer?: boolean;
   muted?: boolean;
   lastMessage?: ChatMessage;
   lastActivity?: number;
