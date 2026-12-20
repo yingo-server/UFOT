@@ -12,7 +12,7 @@ on:
       version:
         description: 'Release tag to install; must equal the newest published release'
         required: false
-        default: 'v2.4.6'
+        default: 'latest'
   push:
     paths:
       - 'deploy/**'
@@ -34,14 +34,14 @@ jobs:
           set -euo pipefail
           ROOT="$RUNNER_TEMP/ufot-deploy"
           SRC="$GITHUB_WORKSPACE"
-          VER="${{ github.event.inputs.version || 'v2.4.6' }}"
+          VER="${{ github.event.inputs.version || 'latest' }}"
           mkdir -p "$ROOT"/{prefix,etc,state,units,journald} "$ROOT/repo"
           # Download the ACTUAL published release tarball — no local build,
           # no mocks. This is the exact artifact users install.
           echo "=== downloading real release $VER (linux-amd64) ==="
-          curl -sfL --retry 3 -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/tags/$VER" \
-            -o "$ROOT/release.json"
+          REL_API="https://api.github.com/repos/${{ github.repository }}/releases/tags/$VER"
+          if [ "$VER" = "latest" ]; then REL_API="https://api.github.com/repos/${{ github.repository }}/releases/latest"; fi
+          curl -sfL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$REL_API" -o "$ROOT/release.json"
           URL=$(python3 -c "import json,sys; d=json.load(open('$ROOT/release.json')); print([a['browser_download_url'] for a in d['assets'] if 'linux-amd64.tar.gz' in a['name']][0])")
           echo "url=$URL"
           curl -sfL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$URL" -o "$ROOT/pkg.tar.gz"
